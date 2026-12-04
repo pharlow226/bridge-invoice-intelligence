@@ -23,7 +23,7 @@ Stage 2 accepted for Stage 3 preparation. The independent review reported matchi
 - [x] Prepare architecture and README for public review.
 - [x] Prepare and verify local homepage, privacy policy and terms for OAuth branding. See the [branding report](GOOGLE_OAUTH_BRANDING_REPORT.md).
 - [x] Finalize branding navigation, sharing metadata, policy disclosures and local screenshot evidence.
-- [ ] Approve public GitHub publication and add the verified repository link to the branding pages.
+- [x] Publish the MIT repository on GitHub and verify the branding links, public docs, and commit history. See the [publication report](GITHUB_PUBLICATION_REPORT.md).
 - [ ] Approve and validate the Coolify deployment, DNS and HTTPS before publishing OAuth branding.
 - [ ] Produce benchmark report and demo recording.
 
