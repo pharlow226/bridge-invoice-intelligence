@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How Bridge Invoice Intelligence uses Google Drive, sends invoices to Bridge, and handles storage and revocation.">
+  <title>Privacy Policy | Bridge Invoice Intelligence</title>
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="canonical" href="https://bridge.faloyesamuel.com/privacy">
+  <link rel="icon" href="/assets/favicon.png" type="image/png" sizes="32x32">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Privacy Policy | Bridge Invoice Intelligence">
+  <meta property="og:description" content="How Bridge Invoice Intelligence uses Google Drive, sends invoices to Bridge, and handles storage and revocation.">
+  <meta property="og:url" content="https://bridge.faloyesamuel.com/privacy">
+  <meta property="og:image" content="https://bridge.faloyesamuel.com/assets/social-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Bridge Invoice Intelligence project title on a green background">
+</head>
+<body>
+  <header class="site-header"><div class="wrap header-inner">
+    <a class="brand" href="/">Bridge Invoice Intelligence</a>
+    <nav aria-label="Main navigation"><a href="/">Home</a><a href="/#workflow">Workflow</a><a href="/privacy" aria-current="page">Privacy</a><a href="/terms">Terms</a></nav>
+  </div></header>
+  <main class="wrap legal">
+    <p class="eyebrow">Bridge Invoice AI · Independent demonstration</p>
+    <h1>Privacy Policy</h1>
+    <p class="lede">This policy covers the public project pages and the proposed operator-run invoice workflow. The public pages contain no sign-in, upload forms, analytics scripts or application cookies. The hosting server may keep ordinary request logs for operation and troubleshooting.</p>
+    <h2>Data the integration can access</h2>
+    <p>The Drive adapter uses an OAuth credential supplied by the operator. The current configuration requests the full Drive scope, which can technically access files beyond the dedicated folder. The intended workflow lists the configured inbox, reads file metadata and original invoice bytes, creates workflow folders and moves documents between them. Live access and the final scope are pending approval.</p>
+    <h2>Invoice processing and sharing</h2>
+    <p>If processing is enabled and the transfer is permitted, the original PDF or JPEG will be sent to Bridge by Wekoya to extract structured invoice fields. The file may contain supplier names, contact or tax details, line items and payment information. The application uses returned fields for invoice processing, with financial checks and human review planned. The extraction request contains the invoice and extraction instructions. It does not include the Google OAuth token. Provider handling, any onward processing and retention must be confirmed before processing real invoices.</p>
+    <h2>Storage, retention and deletion</h2>
+    <p>Originals remain in Drive and may be moved during processing. The local synthetic smoke tool writes a receipt containing extracted fields and request metadata. The operator stores OAuth credentials and receipts outside version control. The public site does not use those files. SQLite record storage is planned. There is currently no automated deletion or fixed retention schedule.</p>
+    <p>You can revoke this application's access in your <a href="https://myaccount.google.com/connections">Google Account connections</a>. Revocation prevents future authorized access. Existing copies need to be removed separately. The operator can remove local receipts and token files, and the Drive account owner can manage originals in Drive. Contact the project operator to request access to or deletion of project-held data. Requests concerning a provider-held copy will be handled under the provider's applicable terms.</p>
+    <h2>Google API data and Limited Use</h2>
+    <p>Use of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements. The project limits use and transfer to the disclosed invoice workflow and other purposes permitted by that policy. Google user data is not used for advertising, sale, or training general-purpose models. Any human access is limited to cases permitted by the applicable requirements, such as review of a specific record with the user's consent.</p>
+    <p>For access, retention or deletion questions, contact <a href="mailto:hello.automatrik.ai@gmail.com">hello.automatrik.ai@gmail.com</a>.</p>
+  </main>
+  <footer class="site-footer"><div class="wrap footer-inner"><p>Developed by Samuel Faloye. Independent project using Bridge by Wekoya.</p><nav aria-label="Footer"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="https://opensource.org/license/mit">MIT License</a></nav></div></footer>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An independent demonstration of supplier invoice extraction and financial review using Bridge by Wekoya.">
+  <title>Bridge Invoice Intelligence</title>
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="canonical" href="https://bridge.faloyesamuel.com/">
+  <link rel="icon" href="/assets/favicon.png" type="image/png" sizes="32x32">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Bridge Invoice Intelligence">
+  <meta property="og:description" content="An independent demonstration of supplier invoice extraction and financial review using Bridge by Wekoya.">
+  <meta property="og:url" content="https://bridge.faloyesamuel.com/">
+  <meta property="og:image" content="https://bridge.faloyesamuel.com/assets/social-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Bridge Invoice Intelligence project title on a green background">
+</head>
+<body>
+  <header class="site-header"><div class="wrap header-inner">
+    <a class="brand" href="/">Bridge Invoice Intelligence</a>
+    <nav aria-label="Main navigation"><a href="/" aria-current="page">Home</a><a href="#workflow">Workflow</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+  </div></header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">Independent engineering demonstration</p>
+        <h1 id="title">Automated supplier invoice processing</h1>
+        <p class="lede">A workflow for finance teams to extract supplier invoice data with Bridge by Wekoya, check the figures in Python, and route exceptions for review.</p>
+        <a class="button" href="#workflow">Explore the workflow</a>
+      </div>
+      <aside class="invoice" aria-label="Synthetic invoice example">
+        <div class="invoice-heading"><div><p class="eyebrow">Synthetic invoice</p><h2>Arovia Cable Supply</h2></div><p class="invoice-id">AC/26/041</p></div>
+        <dl class="amounts"><div><dt>Electrical conduit</dt><dd>₦15,000.00</dd></div><div><dt>Junction boxes</dt><dd>₦10,000.00</dd></div><div><dt>Printed tax · 7.5%</dt><dd>₦1,875.00</dd></div><div class="total"><dt>Printed total</dt><dd>₦26,875.00</dd></div></dl>
+        <p class="invoice-note">Illustrative fixture. No live extraction result.</p>
+      </aside>
+    </section>
+    <section id="workflow" class="workflow" aria-labelledby="workflow-title">
+      <p class="eyebrow">Project documentation</p>
+      <h2 id="workflow-title">From inbox to review</h2>
+      <ol class="steps">
+        <li><h3>Collect in Google Drive</h3><p>Finance staff drop PDFs or JPEGs into a dedicated incoming folder. The Drive adapter is implemented and mock-tested.</p></li>
+        <li><h3>Extract with Bridge</h3><p>Bridge receives the original document and returns structured JSON. The adapter preserves printed values. Live inference verification is pending.</p></li>
+        <li><h3>Check and route</h3><p>The planned Python validator checks totals and tax with Decimal arithmetic. Discrepancies go to human review. SQLite audit records and scheduling are planned.</p></li>
+      </ol>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="wrap footer-inner">
+    <p>Developed by Samuel Faloye. Independent project using Bridge by Wekoya.</p>
+    <nav aria-label="Footer"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="https://opensource.org/license/mit">MIT License</a></nav>
+  </div></footer>
+</body>
+</html>

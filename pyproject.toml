@@ -16,5 +16,8 @@ test = ["pytest>=8,<10", "Pillow>=11,<14", "pypdfium2==5.15.2"]
 [tool.setuptools.packages.find]
 include = ["app"]
 
+[tool.setuptools.package-data]
+app = ["public/*.html", "public/assets/*.css", "public/assets/*.png"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
