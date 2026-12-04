@@ -21,6 +21,10 @@ def test_public_branding_pages(route, heading):
     assert 'href="/">Home<' in response.text or 'href="/" aria-current="page">Home<' in response.text
     assert f'<link rel="canonical" href="https://bridge.faloyesamuel.com{route}">' in response.text
     assert 'content="https://bridge.faloyesamuel.com/assets/social-card.png"' in response.text
+    source = 'href="https://github.com/pharlow226/bridge-invoice-intelligence"'
+    assert response.text.count(source + ">GitHub</a>") == 2
+    if route == "/":
+        assert source + ">View source code</a>" in response.text
 
 
 def test_public_assets_are_scoped_and_processing_has_no_public_route():
