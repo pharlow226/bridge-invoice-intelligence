@@ -4,11 +4,17 @@ Bridge Invoice Intelligence is an independent demonstration for processing suppl
 
 **Planned public website** [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com).
 
-The current implementation includes local branding pages, a health endpoint, a reproducible synthetic practice dataset, and Bridge and Google Drive adapters exercised with mocked transports. Live PDF inference, live Drive verification, native evaluation and optimisation, financial validation, and deployment remain pending. See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
+The current implementation includes FastAPI branding pages and health endpoint, mock-tested Bridge and Google Drive adapters, a reproducible synthetic practice dataset, and a standalone SQLite job repository. Live PDF inference, live Drive verification, native evaluation and optimisation, financial validation, scheduling, and deployment remain pending. See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
 
 ## Architecture
 
-Finance staff place original invoices in a dedicated Google Drive inbox. The planned Python workflow discovers PDFs and JPEGs, passes unchanged document bytes to Bridge for structured extraction, and checks the returned printed values using Decimal arithmetic before routing exceptions for human review. SQLite is planned for durable processing state and audit records. Bridge is the sole inference provider. This workflow has no payment execution path. [Architecture and decisions](docs/ARCHITECTURE.md)
+Finance staff place original invoices in a dedicated Google Drive inbox. The planned Python workflow discovers PDFs and JPEGs, passes unchanged document bytes to Bridge for structured extraction, and checks the returned printed values using Decimal arithmetic before routing exceptions for human review. SQLite provides the initial durable job state. Persistent audit records are planned. Bridge is the sole inference provider. This workflow has no payment execution path. [Architecture and decisions](docs/ARCHITECTURE.md)
+
+## Verified reliability
+
+**61 tests passed locally.** A controlled test sent 100 duplicate invoice sightings across 10 concurrent threads and produced **one processing job, one mocked inference request, and one stored extraction**.
+
+The SQLite repository deduplicates identical bytes and repeated Drive file revisions. Atomic claims and fencing tokens prevent stale workers from committing results. Uncertain Bridge submissions enter quarantine for reconciliation, and extraction persistence is separate from Drive routing. Cross-process claims, business duplicate detection across different documents, native batch reconciliation, and end-to-end recovery remain activation gates. Exactly-once external execution is unverified. [Concurrency verification](docs/CONCURRENCY_VERIFICATION_REPORT.md) · [Failure recovery](docs/FAILURE_RECOVERY_REPORT.md)
 
 ## Run locally
 
@@ -21,6 +27,8 @@ python -m uvicorn app.main:app
 ```
 
 `GET http://127.0.0.1:8000/health` returns `{"status":"ok"}`. The local tests require no credentials or external services.
+
+The public Dockerfile serves the branding pages on port `8000` with no integration credentials or scheduler. Keep Bridge keys and OAuth files in ignored local paths or private runtime configuration. [Coolify deployment guide](docs/COOLIFY_DEPLOYMENT_GUIDE.md) · [Credential setup](docs/CREDENTIAL_SETUP_GUIDE.md)
 
 ## Evaluation data
 

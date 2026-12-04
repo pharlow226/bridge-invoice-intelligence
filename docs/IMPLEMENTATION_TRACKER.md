@@ -18,14 +18,32 @@ Stage 2 accepted for Stage 3 preparation. The independent review reported matchi
 - [ ] Evaluate alternatives and held-out cases; record actual recommendation and costs.
 - [ ] Publish Live Name if justified; test batch compatibility and fallback path.
 - [ ] Implement SQLite state machine, batch orchestration, validation and Drive routing.
+- [x] Implement the initial SQLite identity, claim, submission intent and uncertain-state recovery primitives. See the [concurrency results](CONCURRENCY_VERIFICATION_REPORT.md) and [recovery limitations](FAILURE_RECOVERY_REPORT.md).
+- [ ] Verify all [idempotency and recovery activation gates](IDEMPOTENCY_AND_CONCURRENCY_CONTRACT.md) before wiring or enabling automated processing.
 - [ ] Test malformed JSON, null fields, incorrect totals, duplicates, prompt injection, timeouts, 429, insufficient balance, partial batch failure, restart recovery and overlapping schedules.
 - [ ] Deploy single container on Coolify with persistent storage; test health and recovery.
+- [x] Prepare the container data directory, non-root ownership, and [Coolify configuration](COOLIFY_DEPLOYMENT_GUIDE.md) for review.
 - [x] Prepare architecture and README for public review.
 - [x] Prepare and verify local homepage, privacy policy and terms for OAuth branding. See the [branding report](GOOGLE_OAUTH_BRANDING_REPORT.md).
 - [x] Finalize branding navigation, sharing metadata, policy disclosures and local screenshot evidence.
 - [x] Publish the MIT repository on GitHub and verify the branding links, public docs, and commit history. See the [publication report](GITHUB_PUBLICATION_REPORT.md).
 - [ ] Approve and validate the Coolify deployment, DNS and HTTPS before publishing OAuth branding.
 - [ ] Produce benchmark report and demo recording.
+
+## Mandatory processing activation verification
+
+| Requirement | Automated evidence needed before activation |
+| --- | --- |
+| Business-level duplicates and corrections | Submit different files for the same normalized supplier and invoice number. Flag duplicate candidates while preserving deliberately corrected or revised invoices and their relationship to the originals. |
+| Claims across processes | Race separate processes against the same database. Verify one claim, stale-worker rejection, lease expiry, and database constraints under WAL, busy timeout, and contention. Assert that remote calls occur outside write transactions. |
+| Scheduler overlap | Overlap scheduled, manual, and retry entry points. Verify the job limit and backpressure, and that all entry points respect durable claims. |
+| Durable batch handling | Persist submission intent, remote IDs, and result correlations. Simulate repeated results, ambiguous acceptance, restart, and reconciliation without another billable submission. |
+| Recovery at every boundary | Inject crashes around intent, remote acceptance, extraction persistence, validation, and Drive movement. Verify recovered state, correct retry boundaries, and no duplicate records. |
+| Independent retries | Fail extraction, validation, and routing separately. Verify retries resume at the failed stage and that a routing or validation failure sends no further inference request. |
+| Uncertain provider outcomes | Simulate a billable request accepted before timeout. Verify quarantine, no blind resubmission, and an operator-visible reconciliation path. Document provider guarantees and where exactly-once execution remains unverified. |
+| Persistent audit | Verify an audit record for each attempt and transition, including known identifiers, costs, and outcomes, without secrets or document bytes in logs. |
+
+The 61 local tests cover the job repository and mocked adapter behavior. Live processing remains disabled until the remaining cases above pass.
 
 ## Evidence log template
 Date | stage | command/request (redacted) | expected | actual | pass/fail | artifact | next action

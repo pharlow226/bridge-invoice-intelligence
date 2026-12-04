@@ -43,6 +43,8 @@ Validate schema and allowed categories; parse numbers using Decimal with explici
 ## Persistence and reliability (proposed implementation)
 SQLite `/data/invoices.db` on persistent volume. Tables for documents, attempts, batches, batch items, extracted records, validation issues, audit events and usage. Unique file/hash keys and atomic state claims. States: discovered, queued, submitting, submitted, validating, accepted, review, failed. Persist remote batch ID and per-item correlation ID. On ambiguous submission timeout reconcile before retrying; do not promise exactly-once remote execution. Retry transient errors with bounded backoff; insufficient balance requires operator action. Recover unfinished jobs on restart. Track unknown costs as null, not zero.
 
+The [idempotency and concurrency contract](IDEMPOTENCY_AND_CONCURRENCY_CONTRACT.md) defines mandatory identity, ownership, fencing, bounded work and recovery gates. Automated processing remains disabled until these safeguards are integrated and verified. Persist inference outcome independently of Drive routing so a failed move cannot cause another inference call.
+
 ## Scheduling
 Africa/Lagos; scan Drive every 5 minutes, submit pending nonempty batches every 60 minutes, poll active batches every 5 minutes, retry eligible failures every 30 minutes, daily report 23:55. Validate and route immediately after result retrieval. Configurable environment values. Prevent overlapping runs; one scheduler process only. Batch completion may take up to 24 hours per supplied documentation; polling does not accelerate it. Manual demo trigger required.
 
