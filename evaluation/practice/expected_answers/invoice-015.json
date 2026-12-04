@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Revalo Event Hire",
+  "supplier_tax_id": "TEST-TIN-015",
+  "invoice_number": "REH/26/500",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Folding table hire",
+      "quantity": "10",
+      "unit_price": "3500.00",
+      "amount": "35000.00"
+    },
+    {
+      "description": "Projector hire",
+      "quantity": "1",
+      "unit_price": "26000.00",
+      "amount": "26000.00"
+    }
+  ],
+  "subtotal": "61000.00",
+  "tax_rate": "7.5%",
+  "tax": "4125.00",
+  "total": "59125.00",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

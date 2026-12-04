@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Nolavi Cleaning Supply",
+  "supplier_tax_id": "TEST-TIN-013",
+  "invoice_number": "NCS/026/34",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Floor cleaner canister",
+      "quantity": "8",
+      "unit_price": "6100.00",
+      "amount": "48800.00"
+    },
+    {
+      "description": "Mop head",
+      "quantity": "6",
+      "unit_price": "2200.00",
+      "amount": "13200.00"
+    }
+  ],
+  "subtotal": "62000.00",
+  "tax_rate": "7.5%",
+  "tax": "4650.00",
+  "total": "66650.00",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

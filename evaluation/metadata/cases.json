@@ -1,0 +1,130 @@
+{
+  "invoice-001": {
+    "local_expense_label": "Electrical supplies",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "25000.00",
+    "document": "practice/documents/invoice-001.pdf",
+    "pages": 1,
+    "sha256": "781095651081ffb442431ff2a79d58c9b9c3e686c19ce192b7ce6c907ecbf325"
+  },
+  "invoice-002": {
+    "local_expense_label": "Professional services",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "55800.00",
+    "document": "practice/documents/invoice-002.pdf",
+    "pages": 1,
+    "sha256": "bc9c4ab913d65c02871e60b8bd0ec2b355edb7d72c9fa486ec0f451ae51613fd"
+  },
+  "invoice-003": {
+    "local_expense_label": "Agricultural supplies",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "44200.00",
+    "document": "practice/documents/invoice-003.pdf",
+    "pages": 1,
+    "sha256": "63f17b6a12dd30d445d0af2aa78880c39ae67aeabcfcfcf1662df7739652bb82"
+  },
+  "invoice-006": {
+    "local_expense_label": "Vehicle maintenance",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "54000.00",
+    "document": "practice/documents/invoice-006.pdf",
+    "pages": 1,
+    "sha256": "458b65b5b23351f4825e8a7292b942f77706b2080cc7d55aebf6f3082a0340d9"
+  },
+  "invoice-007": {
+    "local_expense_label": "Logistics",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "24500.00",
+    "document": "practice/documents/invoice-007.pdf",
+    "pages": 1,
+    "sha256": "141f60ca0e777e9f030df504aeeee773e20880c9dad1bbb1cf10a55a38fe36e4"
+  },
+  "invoice-008": {
+    "local_expense_label": "Printing",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "51760.00",
+    "document": "practice/documents/invoice-008.pdf",
+    "pages": 1,
+    "sha256": "06418d7c45d4d84460fd1baff21930334fe0522dd8689d9a812f306ec3ff2e2d"
+  },
+  "invoice-011": {
+    "local_expense_label": "Kitchen supplies",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "69300.00",
+    "document": "practice/documents/invoice-011.jpg",
+    "pages": 1,
+    "sha256": "32bc08701440af79d4465b7e104ad67c1cde143f6655f4fb209a8d986745488e"
+  },
+  "invoice-012": {
+    "local_expense_label": "IT equipment",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "107500.00",
+    "document": "practice/documents/invoice-012.jpg",
+    "pages": 1,
+    "sha256": "1385c93f733d19f5a80d827c3739af1219be12d799eeea0665df5bb10cfeb106"
+  },
+  "invoice-013": {
+    "local_expense_label": "Cleaning supplies",
+    "expected_financial_decision": "accept",
+    "expected_financial_issues": [],
+    "expected_line_sum": "62000.00",
+    "document": "practice/documents/invoice-013.jpg",
+    "pages": 1,
+    "sha256": "ed02c85f9618cfd7b9fe7aa3da504c9ea7d1eca8653c234213bee286875f9d00"
+  },
+  "invoice-015": {
+    "local_expense_label": "Equipment hire",
+    "expected_financial_decision": "review",
+    "expected_financial_issues": [
+      "Discount needs review under the proposed validator scope."
+    ],
+    "expected_line_sum": "61000.00",
+    "document": "practice/documents/invoice-015.pdf",
+    "pages": 1,
+    "sha256": "23d2d4aad097cef130c692c770a194b5d3dff8bb159ba764827c86d522152b5a"
+  },
+  "invoice-016": {
+    "local_expense_label": "Digital services",
+    "expected_financial_decision": "review",
+    "expected_financial_issues": [
+      "Multiple taxes need review under the proposed validator scope.",
+      "Two component rates are printed without one overall rate."
+    ],
+    "expected_line_sum": "107000.00",
+    "document": "practice/documents/invoice-016.pdf",
+    "pages": 1,
+    "sha256": "a3b57f926fb7373713587ac2d91d04fcf8f5daeed5ee6a248a85837f4aff9183"
+  },
+  "invoice-018": {
+    "local_expense_label": "Workwear",
+    "expected_financial_decision": "review",
+    "expected_financial_issues": [
+      "Missing printed field: due_date.",
+      "Missing printed field: tax_rate.",
+      "Missing printed field: tax."
+    ],
+    "expected_line_sum": "64800.00",
+    "document": "practice/documents/invoice-018.pdf",
+    "pages": 1,
+    "sha256": "223b9ea9abe05d2950b583e33adf12f4b402dde1e1d6c69299ee3b0980eac9e1"
+  },
+  "invoice-019": {
+    "local_expense_label": "Paper products",
+    "expected_financial_decision": "review",
+    "expected_financial_issues": [
+      "Missing printed field: currency."
+    ],
+    "expected_line_sum": "84300.00",
+    "document": "practice/documents/invoice-019.pdf",
+    "pages": 1,
+    "sha256": "1feca60b3b01d4da8795594ff73701fb9b70d48767e1868d3e983aaccdd702e4"
+  }
+}

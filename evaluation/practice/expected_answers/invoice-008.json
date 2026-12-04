@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Teralu Print Studio",
+  "supplier_tax_id": "TEST-TIN-008",
+  "invoice_number": "TP/026/117",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Safety poster",
+      "quantity": "14",
+      "unit_price": "2750.00",
+      "amount": "38500.00"
+    },
+    {
+      "description": "Dispatch booklet",
+      "quantity": "3",
+      "unit_price": "4420.00",
+      "amount": "13260.00"
+    }
+  ],
+  "subtotal": "51760.00",
+  "tax_rate": "7.5%",
+  "tax": "3882.00",
+  "total": "55642.00",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

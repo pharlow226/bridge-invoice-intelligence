@@ -1,0 +1,25 @@
+{
+  "supplier_name": "Dovelu Kitchen Supply",
+  "supplier_tax_id": "TEST-TIN-011",
+  "invoice_number": "DKS/12/011",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Insulated serving tray",
+      "quantity": "3",
+      "unit_price": "23100.00",
+      "amount": "69300.00"
+    }
+  ],
+  "subtotal": "69300.00",
+  "tax_rate": "7.5%",
+  "tax": "5197.50",
+  "total": "74497.50",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

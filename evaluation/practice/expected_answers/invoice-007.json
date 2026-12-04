@@ -1,0 +1,25 @@
+{
+  "supplier_name": "Obirra Parcel Works",
+  "supplier_tax_id": "TEST-TIN-007",
+  "invoice_number": "OPW-712",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Local delivery",
+      "quantity": "7",
+      "unit_price": "3500.00",
+      "amount": "24500.00"
+    }
+  ],
+  "subtotal": "24500.00",
+  "tax_rate": "7.5%",
+  "tax": "1837.50",
+  "total": "26337.50",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Kivora Farm Inputs",
+  "supplier_tax_id": "TEST-TIN-003",
+  "invoice_number": "KF.26.147",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Seedling tray",
+      "quantity": "12",
+      "unit_price": "1250.00",
+      "amount": "15000.00"
+    },
+    {
+      "description": "Mulch sack",
+      "quantity": "4",
+      "unit_price": "7300.00",
+      "amount": "29200.00"
+    }
+  ],
+  "subtotal": "44200.00",
+  "tax_rate": "0%",
+  "tax": "0.00",
+  "total": "44200.00",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

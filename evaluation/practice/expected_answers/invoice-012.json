@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Fayori IT Supplies",
+  "supplier_tax_id": "TEST-TIN-012",
+  "invoice_number": "FIT-076",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Network switch",
+      "quantity": "1",
+      "unit_price": "84500.00",
+      "amount": "84500.00"
+    },
+    {
+      "description": "Patch cable",
+      "quantity": "10",
+      "unit_price": "2300.00",
+      "amount": "23000.00"
+    }
+  ],
+  "subtotal": "107500.00",
+  "tax_rate": "7.5%",
+  "tax": "8062.50",
+  "total": "115562.50",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Sovira Fleet Care",
+  "supplier_tax_id": "TEST-TIN-006",
+  "invoice_number": "SF/1226/09",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Brake inspection",
+      "quantity": "2",
+      "unit_price": "12000.00",
+      "amount": "24000.00"
+    },
+    {
+      "description": "Wiper blade",
+      "quantity": "4",
+      "unit_price": "7500.00",
+      "amount": "30000.00"
+    }
+  ],
+  "subtotal": "54000.00",
+  "tax_rate": "7.5%",
+  "tax": "4050.00",
+  "total": "58050.00",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

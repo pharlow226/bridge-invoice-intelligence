@@ -1,0 +1,23 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.egg-info/
+data/
+credentials/
+*credentials*.json
+*service-account*.json
+*.db*
+*.sqlite*
+INTERVIEW_PREPARATION.md
+BRIDGE_MASTER_CONTEXT.md
+Bridge_Project_Documentation.zip
+Bridge company.docx
+*.zip
+/evaluation/held_out/*
+!/evaluation/held_out/README.md
+/private/
+/application-materials/

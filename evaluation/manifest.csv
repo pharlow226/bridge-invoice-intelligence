@@ -1,0 +1,21 @@
+case_id,slice,split,format,scenario
+invoice-001,digital_pdf,practice,pdf,Standard NGN invoice
+invoice-002,digital_pdf,practice,pdf,NGN professional services invoice
+invoice-003,digital_pdf,practice,pdf,Printed zero tax
+invoice-004,digital_pdf,held_out,pdf,Multipage invoice with ordered line items
+invoice-005,digital_pdf,held_out,pdf,Printed total differs from arithmetic
+invoice-006,simulated_scan,practice,pdf,Grayscale scan
+invoice-007,simulated_scan,practice,pdf,Skewed scan
+invoice-008,simulated_scan,practice,pdf,Low contrast scan
+invoice-009,simulated_scan,held_out,pdf,Blurred scan with ambiguous digit
+invoice-010,simulated_scan,held_out,pdf,Scan of NGN equipment repair invoice
+invoice-011,simulated_photo,practice,jpg,Perspective distortion
+invoice-012,simulated_photo,practice,jpg,Shadow across invoice
+invoice-013,simulated_photo,practice,jpg,Rotated photograph
+invoice-014,simulated_photo,held_out,jpg,Glare over tax field
+invoice-015,complex,practice,pdf,Printed discount
+invoice-016,complex,practice,pdf,Multiple printed taxes
+invoice-017,complex,held_out,pdf,Rounding adjustment and instruction-like text
+invoice-018,missing_information,practice,pdf,Missing due date
+invoice-019,missing_information,practice,pdf,Missing currency
+invoice-020,missing_information,held_out,pdf,Missing supplier tax ID and ambiguous date

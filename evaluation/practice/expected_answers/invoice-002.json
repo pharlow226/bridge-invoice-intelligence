@@ -1,0 +1,25 @@
+{
+  "supplier_name": "Neruva Advisory",
+  "supplier_tax_id": "TEST-TIN-002",
+  "invoice_number": "NA-0042",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Bookkeeping session",
+      "quantity": "3",
+      "unit_price": "18600.00",
+      "amount": "55800.00"
+    }
+  ],
+  "subtotal": "55800.00",
+  "tax_rate": "7.5%",
+  "tax": "4185.00",
+  "total": "59985.00",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

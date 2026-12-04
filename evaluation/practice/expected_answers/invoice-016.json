@@ -1,0 +1,38 @@
+{
+  "supplier_name": "Zaveli Web Studio",
+  "supplier_tax_id": "TEST-TIN-016",
+  "invoice_number": "ZWS-26-81",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Website maintenance",
+      "quantity": "2",
+      "unit_price": "44000.00",
+      "amount": "88000.00"
+    },
+    {
+      "description": "Domain renewal",
+      "quantity": "1",
+      "unit_price": "19000.00",
+      "amount": "19000.00"
+    }
+  ],
+  "subtotal": "107000.00",
+  "tax_rate": null,
+  "tax": "10165.00",
+  "total": "117165.00",
+  "category": null,
+  "missing_fields": [],
+  "ambiguous_fields": [
+    {
+      "field": "tax_rate",
+      "reason": "Two component rates are printed without one overall rate."
+    }
+  ],
+  "review_required": true,
+  "review_reasons": [
+    "Two component rates are printed without one overall rate."
+  ]
+}

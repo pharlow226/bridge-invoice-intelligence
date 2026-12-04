@@ -1,0 +1,35 @@
+{
+  "supplier_name": "Omorvi Paper Supply",
+  "supplier_tax_id": "TEST-TIN-019",
+  "invoice_number": "OPS/26/419",
+  "invoice_date": "04/12/2026",
+  "due_date": "18/12/2026",
+  "currency": null,
+  "line_items": [
+    {
+      "description": "Copy paper ream",
+      "quantity": "10",
+      "unit_price": "6900.00",
+      "amount": "69000.00"
+    },
+    {
+      "description": "Packing label roll",
+      "quantity": "3",
+      "unit_price": "5100.00",
+      "amount": "15300.00"
+    }
+  ],
+  "subtotal": "84300.00",
+  "tax_rate": "7.5%",
+  "tax": "6322.50",
+  "total": "90622.50",
+  "category": null,
+  "missing_fields": [
+    "currency"
+  ],
+  "ambiguous_fields": [],
+  "review_required": true,
+  "review_reasons": [
+    "Missing printed field: currency."
+  ]
+}

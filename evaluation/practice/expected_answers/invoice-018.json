@@ -1,0 +1,33 @@
+{
+  "supplier_name": "Ilavon Uniform Works",
+  "supplier_tax_id": "TEST-TIN-018",
+  "invoice_number": "IU-018-B",
+  "invoice_date": "04/12/2026",
+  "due_date": null,
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Workshop apron",
+      "quantity": "9",
+      "unit_price": "7200.00",
+      "amount": "64800.00"
+    }
+  ],
+  "subtotal": "64800.00",
+  "tax_rate": null,
+  "tax": null,
+  "total": "64800.00",
+  "category": null,
+  "missing_fields": [
+    "due_date",
+    "tax_rate",
+    "tax"
+  ],
+  "ambiguous_fields": [],
+  "review_required": true,
+  "review_reasons": [
+    "Missing printed field: due_date.",
+    "Missing printed field: tax_rate.",
+    "Missing printed field: tax."
+  ]
+}
