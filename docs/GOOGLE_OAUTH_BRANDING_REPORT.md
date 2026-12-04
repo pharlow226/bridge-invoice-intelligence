@@ -49,7 +49,7 @@ Automatic intake needs to list children of the configured inbox, read original P
 1. After publication approval, create an empty **public** GitHub repository named `bridge-invoice-intelligence`. Leave the README, license and ignore templates unselected because this repository has its own. From the repository root, use the exact HTTPS URL returned by GitHub:
 
    ```powershell
-   $repoUrl = 'https://github.com/OWNER/bridge-invoice-intelligence.git'
+   $repoUrl = 'https://github.com/pharlow226/bridge-invoice-intelligence.git'
    git remote add origin $repoUrl
    git push -u origin main
    ```
