@@ -1,0 +1,33 @@
+# Implementation tracker
+Stage 2 accepted for Stage 3 preparation. The independent review reported matching archive integrity, 26 passing tests and inspection of all 21 previews at contact-sheet level. A raster field-by-field audit remains open.
+
+- [x] Define invoice use case and architecture direction.
+- [x] Explore Bridge Design a Solution and create native AI Task.
+- [x] Import one wrapped JSON pilot (import only).
+- [x] Review public Bridge documentation and historical console evidence. See [contract verification](BRIDGE_CONTRACT_VERIFICATION.md).
+- [ ] Recheck saved JSON task ID, input bindings, schema, categories and evaluation settings from a redacted export or screenshots.
+- [x] Generate and verify 20 synthetic invoices, split ground truth, and financial expectations. See the [generation report](DATASET_GENERATION_REPORT.md) and [verification report](DATASET_VERIFICATION_REPORT.md).
+- [ ] Finalize extraction categories and expected answers. Verify multimodal workload import before exporting practice-only JSONL or console JSON.
+- [x] Prepare the [single-PDF smoke test](SMOKE_TEST_PLAN.md).
+- [ ] Run one actual PDF inference after approval. Inspect response and cost, then verify images in a separately authorized test.
+- [x] Initialize Git repository, dependencies, secrets template, unit tests. See [foundation report](FOUNDATION_REPORT.md).
+- [x] Implement and mock-test Drive authentication, folder setup, discovery, metadata, download and movement. See the [Drive guide](GOOGLE_DRIVE_INTEGRATION_GUIDE.md).
+- [ ] Verify Drive on a dedicated authorized test folder.
+- [x] Implement and mock-test the Bridge adapter and single-call smoke command. See the [Bridge adapter report](BRIDGE_API_IMPLEMENTATION_REPORT.md).
+- [ ] Verify multimodal workload execution, then configure a practice-only baseline and obtain approval for an estimated run.
+- [ ] Evaluate alternatives and held-out cases; record actual recommendation and costs.
+- [ ] Publish Live Name if justified; test batch compatibility and fallback path.
+- [ ] Implement SQLite state machine, batch orchestration, validation and Drive routing.
+- [ ] Test malformed JSON, null fields, incorrect totals, duplicates, prompt injection, timeouts, 429, insufficient balance, partial batch failure, restart recovery and overlapping schedules.
+- [ ] Deploy single container on Coolify with persistent storage; test health and recovery.
+- [x] Prepare architecture and README for public review.
+- [ ] Produce benchmark report and demo recording.
+
+## Evidence log template
+Date | stage | command/request (redacted) | expected | actual | pass/fail | artifact | next action
+
+## Suggested repository
+`app/bridge_client.py`, `app/drive_client.py`, `app/batch_processor.py`, `app/schemas.py`, `app/financial_validator.py`, `app/repository.py`, `app/scheduler.py`, `app/main.py`, `evaluation/invoices/`, `evaluation/expected_answers/`, `evaluation/examples.jsonl`, `tests/`, `reports/`, `Dockerfile`, `docker-compose.yml`, `.env.example`, `README.md`.
+
+## First Codex task
+Read the documentation. Inspect repository. Create foundation and tests with mocked external calls, plus a dataset manifest and generator plan. Do not make paid calls or deploy. Report files changed, test results, unresolved contracts and next step. Stop at the first gate for review.

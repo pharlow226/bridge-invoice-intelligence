@@ -1,0 +1,6 @@
+# Coding agent instructions — Bridge Invoice Intelligence
+Read `docs/PROJECT_SPEC.md`, `docs/BRIDGE_INTEGRATION_FINDINGS.md` and `docs/IMPLEMENTATION_TRACKER.md` before coding. Keep private preparation, review archives, and held-out evidence out of version control until the final evaluation permits release of held-out material.
+
+Build a small invoice-processing demonstration. Bridge is the sole AI inference provider. Use native Bridge evaluation and optimisation. Python owns deterministic financial validation and orchestration. No automatic payments, frontend, RAG, external OCR, Redis or additional database service. Report only observed benchmarks and verified capabilities.
+
+Work one stage at a time; inspect existing files before changes. Write tests before marking a stage complete. Record commands, actual outputs, failures and changed files. Never expose API keys, invoice personal data, base64 documents or Google credentials in logs or Git. Use synthetic fixtures by default. Do not run paid evaluations, deploy, or push without approval. Verify current Bridge contracts before implementing uncertain endpoints. Preserve printed values separately from normalized values. Never silently correct financial discrepancies.

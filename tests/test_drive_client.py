@@ -1,0 +1,103 @@
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.drive_client import DRIVE_SCOPE, FOLDER_MIME_TYPE, FOLDER_NAMES, DriveClient
+
+
+@pytest.fixture
+def client():
+    service = MagicMock()
+    drive = DriveClient(service, "test-root")
+    return drive, service.files.return_value
+
+
+@pytest.mark.parametrize(("mode", "variable", "loader"), [
+    ("oauth", "GOOGLE_DRIVE_OAUTH_TOKEN_FILE", "google.oauth2.credentials.Credentials.from_authorized_user_file"),
+    ("service_account", "GOOGLE_APPLICATION_CREDENTIALS",
+     "google.oauth2.service_account.Credentials.from_service_account_file"),
+])
+def test_drive_selects_explicit_authentication(monkeypatch, mode, variable, loader):
+    monkeypatch.setenv("GOOGLE_DRIVE_ROOT_ID", "test-root")
+    monkeypatch.setenv("GOOGLE_DRIVE_AUTH_MODE", mode)
+    monkeypatch.setenv(variable, "test-config.json")
+    with patch(loader) as credentials, patch("googleapiclient.discovery.build") as build:
+        drive = DriveClient.from_environment()
+    credentials.assert_called_once_with("test-config.json", scopes=[DRIVE_SCOPE])
+    build.assert_called_once_with("drive", "v3", credentials=credentials.return_value, cache_discovery=False)
+    assert drive.root_id == "test-root"
+
+
+def test_drive_rejects_account_root_without_contacting_google(monkeypatch):
+    monkeypatch.setenv("GOOGLE_DRIVE_ROOT_ID", "root")
+    with patch("googleapiclient.discovery.build") as build, pytest.raises(ValueError, match="dedicated"):
+        DriveClient.from_environment()
+    build.assert_not_called()
+
+
+def test_drive_rejects_trashed_root(client):
+    drive, files = client
+    files.get.return_value.execute.return_value = {"mimeType": FOLDER_MIME_TYPE, "trashed": True}
+    with pytest.raises(ValueError, match="active folder"):
+        drive.resolve_root()
+    assert files.get.call_args.kwargs["fileId"] == "test-root"
+
+
+def test_drive_creates_only_missing_workflow_folder_and_reuses_it(client):
+    drive, files = client
+    files.get.return_value.execute.return_value = {
+        "id": "test-root", "mimeType": FOLDER_MIME_TYPE, "driveId": "shared-drive",
+    }
+    folders = [{"id": f"folder-{index}", "name": name} for index, name in enumerate(FOLDER_NAMES)]
+    files.list.return_value.execute.side_effect = [{"files": folders[:-1]}, {"files": folders}]
+    files.create.return_value.execute.return_value = {"id": folders[-1]["id"]}
+    assert drive.ensure_subfolders() == drive.ensure_subfolders()
+    files.create.assert_called_once_with(
+        body={"name": FOLDER_NAMES[-1], "mimeType": FOLDER_MIME_TYPE, "parents": ["test-root"]},
+        fields="id", supportsAllDrives=True,
+    )
+    assert files.list.call_args.kwargs["driveId"] == "shared-drive"
+
+
+def test_drive_rejects_duplicate_folders_before_creation(client):
+    drive, files = client
+    files.get.return_value.execute.return_value = {"id": "test-root", "mimeType": FOLDER_MIME_TYPE}
+    files.list.return_value.execute.return_value = {"files": [
+        {"id": "first", "name": FOLDER_NAMES[0]}, {"id": "second", "name": FOLDER_NAMES[0]},
+    ]}
+    with pytest.raises(ValueError, match="Duplicate"):
+        drive.ensure_subfolders()
+    files.create.assert_not_called()
+
+
+def test_drive_lists_all_invoice_pages_and_downloads_original_bytes(client):
+    drive, files = client
+    files.get.return_value.execute.return_value = {
+        "id": "incoming", "mimeType": FOLDER_MIME_TYPE, "parents": ["test-root"],
+        "name": FOLDER_NAMES[0],
+    }
+    files.list.return_value.execute.side_effect = [
+        {"files": [{"id": "pdf"}], "nextPageToken": "next"}, {"files": [{"id": "jpeg"}]},
+    ]
+    assert drive.discover_invoices("incoming") == [{"id": "pdf"}, {"id": "jpeg"}]
+    request = files.list.call_args.kwargs
+    assert request["pageToken"] == "next"
+    assert all(term in request["q"] for term in ("'incoming' in parents", "application/pdf", "image/jpeg"))
+    original = b"\xff\xd8synthetic jpeg"
+    files.get_media.return_value.execute.return_value = original
+    assert drive.download("jpeg") == original
+    files.get_media.assert_called_once_with(fileId="jpeg", supportsAllDrives=True)
+
+
+def test_drive_moves_using_parent_patch_and_reconciles_repeat(client):
+    drive, files = client
+    source, destination = {"parents": ["from"]}, {"parents": ["to"]}
+    files.get.return_value.execute.side_effect = [source, destination, {"parents": ["other"]}]
+    files.update.return_value.execute.return_value = destination
+    assert drive.move("invoice", "from", "to") == destination
+    assert drive.move("invoice", "from", "to") == destination
+    with pytest.raises(ValueError, match="expected source"):
+        drive.move("invoice", "from", "to")
+    files.update.assert_called_once()
+    assert files.update.call_args.kwargs["addParents"] == "to"
+    assert files.update.call_args.kwargs["removeParents"] == "from"
