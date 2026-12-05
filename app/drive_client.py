@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
 from app.bridge_client import DOCUMENT_TYPES
 
@@ -26,7 +27,7 @@ class DriveClient:
         self.root_id = root_id.strip()
 
     @classmethod
-    def from_environment(cls) -> "DriveClient":
+    def from_environment(cls, *, refresh: bool = False) -> "DriveClient":
         from google.oauth2 import credentials, service_account
         from googleapiclient.discovery import build
 
@@ -48,15 +49,19 @@ class DriveClient:
             )
         else:
             raise ValueError("GOOGLE_DRIVE_AUTH_MODE must be oauth or service_account")
+        if refresh:
+            from google.auth.transport.requests import Request
+
+            identity.refresh(Request())
         return cls(build("drive", "v3", credentials=identity, cache_discovery=False), root_id)
 
-    def metadata(self, file_id: str) -> dict:
+    def _get_metadata(self, file_id: str) -> dict:
         return self.files.get(
             fileId=file_id, fields=FILE_FIELDS, supportsAllDrives=True,
         ).execute()
 
     def resolve_root(self) -> dict:
-        folder = self.metadata(self.root_id)
+        folder = self._get_metadata(self.root_id)
         if folder.get("mimeType") != FOLDER_MIME_TYPE or folder.get("trashed"):
             raise ValueError("Configured Drive root must be an active folder")
         return folder
@@ -82,48 +87,115 @@ class DriveClient:
                 return
             options["pageToken"] = token
 
-    def ensure_subfolders(self) -> dict[str, str]:
+    def ensure_subfolders(self, state_path: Path) -> dict[str, str]:
+        from app.drive_state import DriveState
+
+        journal = DriveState(state_path, self.root_id)
+        with journal.locked() as state:
+            result = self._ensure_subfolders(journal, state)
+            journal.save()
+        return result
+
+    def _ensure_subfolders(self, journal, state: dict) -> dict[str, str]:
         root = self.resolve_root()
+        if root.get("name") != "Bridge Invoice Intelligence":
+            raise ValueError("Configured Drive root is not the named project folder")
         children = {name: [] for name in FOLDER_NAMES}
         for folder in self._children(root, f"mimeType = {_literal(FOLDER_MIME_TYPE)}"):
             if folder["name"] in children:
                 children[folder["name"]].append(folder["id"])
         if any(len(ids) > 1 for ids in children.values()):
             raise ValueError("Duplicate workflow folders require manual reconciliation")
-        result = {}
+        folders = state["folders"]
+        pending = state["pending"]
         for name, ids in children.items():
-            if ids:
-                result[name] = ids[0]
-            else:
-                folder = self.files.create(
-                    body={"name": name, "mimeType": FOLDER_MIME_TYPE, "parents": [root["id"]]},
-                    fields="id", supportsAllDrives=True,
-                ).execute()
-                result[name] = folder["id"]
-        return result
+            known = folders.get(name) or pending.get(name)
+            if ids and known and ids[0] != known:
+                raise ValueError("Drive workflow folder ID changed; manual reconciliation is required")
+            if not ids and name in folders:
+                raise ValueError("Recorded workflow folder is missing; manual reconciliation is required")
+        for name, ids in children.items():
+            if not ids:
+                if name not in pending:
+                    pending[name] = self._reserve_id()
+                    journal.save()
+                file_id = pending[name]
+                folder = self._create_reserved(
+                    {"id": file_id, "name": name, "mimeType": FOLDER_MIME_TYPE, "parents": [root["id"]]},
+                )
+                if (folder["id"] != file_id or folder.get("name") != name
+                        or folder.get("mimeType") != FOLDER_MIME_TYPE
+                        or folder.get("parents") != [root["id"]] or folder.get("trashed")):
+                    raise ValueError("Drive folder creation could not be reconciled")
+                ids.append(file_id)
+            folders[name] = ids[0]
+            pending.pop(name, None)
+            journal.save()
+        return dict(folders)
+
+    def _reserve_id(self) -> str:
+        return self.files.generateIds(count=1, space="drive", type="files").execute()["ids"][0]
+
+    def _create_reserved(self, body: dict, **kwargs) -> dict:
+        from googleapiclient.errors import HttpError
+
+        try:
+            return self.files.create(
+                body=body, fields=FILE_FIELDS, supportsAllDrives=True, **kwargs,
+            ).execute()
+        except HttpError as error:
+            if error.resp.status != 409:
+                raise
+            return self._get_metadata(body["id"])
+
+    def upload_smoke_pdf(self, inbox_id: str, name: str, document: bytes, file_id: str) -> dict:
+        from io import BytesIO
+
+        from googleapiclient.http import MediaIoBaseUpload
+
+        if self._workflow_folder(inbox_id)["name"] != FOLDER_NAMES[0]:
+            raise ValueError("Smoke test upload requires the workflow inbox")
+        media = MediaIoBaseUpload(BytesIO(document), mimetype="application/pdf", resumable=False)
+        return self._create_reserved(
+            {"id": file_id, "name": name, "mimeType": "application/pdf", "parents": [inbox_id]},
+            media_body=media,
+        )
 
     def discover_invoices(self, incoming_id: str) -> list[dict]:
-        folder = self.metadata(incoming_id)
-        if (folder.get("mimeType") != FOLDER_MIME_TYPE or folder.get("trashed")
-                or self.root_id not in folder.get("parents", [])
-                or folder.get("name") != FOLDER_NAMES[0]):
+        folder = self._workflow_folder(incoming_id)
+        if folder.get("name") != FOLDER_NAMES[0]:
             raise ValueError("Invoice discovery requires the active incoming folder under the configured root")
         types = " or ".join(f"mimeType = {_literal(kind)}" for kind in sorted(DOCUMENT_TYPES))
         return list(self._children(folder, types))
 
+    def _workflow_folder(self, folder_id: str) -> dict:
+        folder = self._get_metadata(folder_id)
+        if (folder.get("mimeType") != FOLDER_MIME_TYPE or folder.get("trashed")
+                or folder.get("parents") != [self.root_id] or folder.get("name") not in FOLDER_NAMES):
+            raise ValueError("Drive folder is outside the configured workflow")
+        return folder
+
+    def metadata(self, file_id: str) -> dict:
+        item = self._get_metadata(file_id)
+        parents = item.get("parents", [])
+        if item.get("trashed") or item.get("mimeType") not in DOCUMENT_TYPES or len(parents) != 1:
+            raise ValueError("Expected an active PDF or JPEG in a workflow folder")
+        self._workflow_folder(parents[0])
+        return item
+
     def download(self, file_id: str) -> bytes:
+        self.metadata(file_id)
         return self.files.get_media(fileId=file_id, supportsAllDrives=True).execute()
 
     def move(self, file_id: str, source_id: str, destination_id: str) -> dict:
         """Move after the caller has durably recorded the intended transition."""
         metadata = self.metadata(file_id)
-        if metadata.get("trashed"):
-            raise ValueError("Cannot move a trashed document")
         parents = metadata.get("parents", [])
         if parents == [destination_id]:
             return metadata
         if parents != [source_id]:
             raise ValueError("Document is no longer in the expected source folder")
+        self._workflow_folder(destination_id)
         return self.files.update(
             fileId=file_id, addParents=destination_id, removeParents=source_id,
             fields=FILE_FIELDS, supportsAllDrives=True,

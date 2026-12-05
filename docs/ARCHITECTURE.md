@@ -5,21 +5,33 @@ FastAPI exposes `GET /health` for a process check. A Python function exercises t
 ## Planned invoice processing
 
 ```mermaid
-flowchart LR
-    Drive[Google Drive] --> Python[Python orchestration]
+flowchart TD
+    Email[Supplier email] --> Gmail[Optional Gmail attachment intake]
+    Gmail --> Drive[Drive: 01_Incoming_Invoices]
+    Manual[Finance staff direct upload] --> Drive
+    Drive --> Python[Python discovery and SQLite atomic claims]
     Python --> Bridge[Bridge document inference]
     Bridge --> Verify[Python schema and Decimal checks]
-    Verify --> SQLite[SQLite records and audit]
-    SQLite --> Route[Drive routing and human review]
+    Verify --> Route[Drive: Processed, Human Review, or Failed]
+    Route --> Audit[SQLite audit and operational reporting]
 ```
 
 - **Bridge owns inference and model comparison.** Document understanding, expense classification, native evaluation, and optimisation belong to Bridge. Direct PDF chat and PDF support inside native evaluation have separate test gates.
 - **Python owns financial checks.** The planned validator will preserve printed strings alongside normalized values, check arithmetic with Decimal, and send discrepancies and uncertain duplicates to human review.
 - **SQLite owns durable processing state.** A single-instance deployment can use atomic claims and a persisted audit trail without a separate database. Recovery must reconcile ambiguous submissions and interrupted Drive moves.
 - **Original documents stay in Drive.** The planned workflow routes originals after a durable state transition. It has no payment execution path.
+- **Email is a separate intake module.** It uploads qualifying attachments to the same Drive inbox and has no inference or routing path of its own. Direct uploads work without Gmail credentials. Mailbox outages affect email intake only.
 - **Evaluation preserves independence.** Practice cases are available for tuning. Held-out inputs and ground truth stay private until a final benchmark is recorded.
 
 The [project specification](PROJECT_SPEC.md) describes the planned workflow. The [contract report](BRIDGE_CONTRACT_VERIFICATION.md) and [implementation tracker](IMPLEMENTATION_TRACKER.md) record what has been verified.
+
+## Planned email intake
+
+Use a dedicated finance mailbox, separate OAuth authorization, and read-only access unless mailbox mutation is separately approved. Poll at a configurable cadence with per-mailbox checkpoints and bounded backoff. Handle each attachment independently, including multiple PDFs or supported images in a single message. Validate type, file signature and size before accepting untrusted uploads. Keep only the sender and message metadata needed for intake and audit. Email bodies and unrelated mailbox contents stay out of Bridge requests. Leave original messages intact.
+
+Key email sightings by account, message ID, and attachment ID. Persist the attachment hash and upload intent before creating the Drive file, use a reserved Drive ID, and reconcile uncertain responses against that ID rather than uploading another copy. Advance checkpoints only after outcomes are durable. Gmail read state and labels are insufficient for deduplication.
+
+Store email and direct Drive sightings separately from the canonical job. Key direct observations by Drive file ID and revision. An email upload also gets a Drive observation, which links back to its email provenance. Compute SHA-256 on the original bytes from either channel so byte-identical uploads share one canonical job. Flag different-byte invoices with matching normalized supplier and invoice number for review, retaining correction and revision evidence. All downstream callers use the same SQLite claims, fences, retry rules and routing. A failed move retries routing without issuing another Bridge request.
 
 ## Fixture asset licensing
 

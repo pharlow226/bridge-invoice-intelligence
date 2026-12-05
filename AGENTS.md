@@ -7,6 +7,8 @@ Work one stage at a time; inspect existing files before changes. Write tests bef
 
 Treat idempotency, concurrency and restart recovery as activation gates. Follow the [processing contract](docs/IDEMPOTENCY_AND_CONCURRENCY_CONTRACT.md). Keep automation disabled until its mocked concurrency and failure-injection tests pass. Quarantine uncertain billable submissions and reconcile them before considering a retry.
 
+Treat Drive as the shared intake boundary. The optional Gmail module has separate credentials, checkpoints and failure handling. Direct Drive processing must work without Gmail credentials. Preserve email and Drive provenance, deduplicate unchanged bytes across channels, and use one downstream job, extraction, validation, routing and audit pipeline. Verify and release the Drive workflow first.
+
 ## Documentation and GitHub synchronization
 
 For every significant feature, architectural change, security improvement, integration, bug fix, or verification milestone:

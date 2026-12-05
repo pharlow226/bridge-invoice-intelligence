@@ -25,6 +25,13 @@ def test_public_branding_pages(route, heading):
     assert response.text.count(source + ">GitHub</a>") == 2
     if route == "/":
         assert source + ">View source code</a>" in response.text
+        assert "Implementation status" in response.text
+        assert "Live-verified folder setup" in response.text
+        assert "The live PDF smoke test is pending" in response.text
+    elif route == "/privacy":
+        assert "Gmail access is currently disabled" in response.text
+    else:
+        assert "Gmail access requires separate authorization" in response.text
 
 
 def test_public_assets_are_scoped_and_processing_has_no_public_route():

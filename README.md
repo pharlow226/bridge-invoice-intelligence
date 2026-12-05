@@ -4,15 +4,28 @@ Bridge Invoice Intelligence is an independent demonstration for processing suppl
 
 **Planned public website** [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com).
 
-The current implementation includes FastAPI branding pages and health endpoint, mock-tested Bridge and Google Drive adapters, a reproducible synthetic practice dataset, and a standalone SQLite job repository. Live PDF inference, live Drive verification, native evaluation and optimisation, financial validation, scheduling, and deployment remain pending. See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
+The current implementation includes FastAPI branding pages and health endpoint, a mock-tested Bridge adapter, a Google Drive adapter verified live with a synthetic invoice, a reproducible practice dataset, and a standalone SQLite job repository. Live Bridge PDF inference, native evaluation and optimisation, financial validation, scheduling, and HTTPS verification remain pending. See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
 
 ## Architecture
 
-Finance staff place original invoices in a dedicated Google Drive inbox. The planned Python workflow discovers PDFs and JPEGs, passes unchanged document bytes to Bridge for structured extraction, and checks the returned printed values using Decimal arithmetic before routing exceptions for human review. SQLite provides the initial durable job state. Persistent audit records are planned. Bridge is the sole inference provider. This workflow has no payment execution path. [Architecture and decisions](docs/ARCHITECTURE.md)
+Finance staff can upload invoices directly to the dedicated Google Drive inbox. A planned, optional Gmail module will copy eligible supplier attachments to the same inbox. Direct Drive intake needs no Gmail credentials, and mailbox failures must leave it available. Both channels share one Python and SQLite job queue, one Bridge extraction path, and the same financial checks, human review, routing and reports. [Architecture and decisions](docs/ARCHITECTURE.md)
+
+The shared design preserves Drive revisions and, for future email intake, mailbox, message and attachment identifiers. SHA-256 links identical bytes across channels to one canonical job while retaining each sighting. Different bytes with matching supplier and invoice number require business-duplicate or correction review. Python owns Decimal-based financial checks. This workflow has no payment execution path.
+
+## Implementation status
+
+| Capability | Evidence |
+| --- | --- |
+| Public pages and health | Implemented and tested locally |
+| Direct Google Drive operations | Live-verified with one synthetic PDF |
+| SQLite identity, claims and fencing | Implemented and tested locally with mocked inference |
+| Bridge PDF/JPEG adapter | Mock-tested. Live PDF inference remains pending |
+| Gmail invoice intake | Planned as an optional module after the Drive-first release |
+| Financial validation, native evaluation, scheduling and operational reports | Planned. Automated processing stays disabled |
 
 ## Verified reliability
 
-**61 tests passed locally.** A controlled test sent 100 duplicate invoice sightings across 10 concurrent threads and produced **one processing job, one mocked inference request, and one stored extraction**.
+**65 tests passed locally.** A controlled test sent 100 duplicate invoice sightings across 10 concurrent threads and produced **one processing job, one mocked inference request, and one stored extraction**. A separate live Drive check refreshed OAuth, verified seven folders across four initialization calls, and uploaded, discovered, downloaded, and moved one synthetic PDF. No Bridge inference was called. [Live Drive verification](docs/DRIVE_INTEGRATION_VERIFICATION_REPORT.md#stage-4b-live-drive-results)
 
 The SQLite repository deduplicates identical bytes and repeated Drive file revisions. Atomic claims and fencing tokens prevent stale workers from committing results. Uncertain Bridge submissions enter quarantine for reconciliation, and extraction persistence is separate from Drive routing. Cross-process claims, business duplicate detection across different documents, native batch reconciliation, and end-to-end recovery remain activation gates. Exactly-once external execution is unverified. [Concurrency verification](docs/CONCURRENCY_VERIFICATION_REPORT.md) · [Failure recovery](docs/FAILURE_RECOVERY_REPORT.md)
 
@@ -43,6 +56,7 @@ Practice cases are intended for native Bridge evaluation and optimisation after 
 - [Foundation report](docs/FOUNDATION_REPORT.md), [dataset generation](docs/DATASET_GENERATION_REPORT.md), and [dataset verification](docs/DATASET_VERIFICATION_REPORT.md)
 - [Console checklist](docs/BRIDGE_CONSOLE_VERIFICATION_CHECKLIST.md) and [planned single-PDF smoke test](docs/SMOKE_TEST_PLAN.md)
 - [Bridge adapter report](docs/BRIDGE_API_IMPLEMENTATION_REPORT.md), [Drive integration guide](docs/GOOGLE_DRIVE_INTEGRATION_GUIDE.md), and [credential setup](docs/CREDENTIAL_SETUP_GUIDE.md)
+- [Drive OAuth preparation and verification status](docs/DRIVE_INTEGRATION_VERIFICATION_REPORT.md)
 - [Public branding and Coolify preparation](docs/GOOGLE_OAUTH_BRANDING_REPORT.md)
 
 Licensed under the [MIT License](LICENSE). This independent project has no affiliation with or endorsement from Bridge by Wekoya.

@@ -47,6 +47,10 @@ nav a:hover, nav a[aria-current] { text-decoration: underline; }
 .steps li { border-top: 2px solid var(--accent); padding-top: 0.9rem; }
 .steps h3 { font-size: 1.12rem; margin-bottom: 0.45rem; }
 .steps p, .site-footer p { color: var(--muted); }
+.implementation-status { margin-top: 1.5rem; }
+.implementation-status div { display: grid; grid-template-columns: minmax(10rem, 1fr) 3fr; gap: 0.3rem 1rem; border-top: 1px solid var(--line); padding-block: 0.85rem; }
+.implementation-status dt { font-weight: 750; }
+.implementation-status dd { margin: 0; color: var(--muted); }
 .site-footer { border-top: 1px solid var(--line); font-size: 0.95rem; }
 .legal { max-width: 47rem; padding-block: clamp(2.75rem, 6vw, 5.5rem); overflow-wrap: anywhere; }
 .legal h1 { font-size: clamp(2.8rem, 6vw, 4.5rem); }
@@ -60,4 +64,5 @@ nav a:hover, nav a[aria-current] { text-decoration: underline; }
 @media (max-width: 38rem) {
   .wrap { width: calc(100% - 2rem); }
   .steps { grid-template-columns: 1fr; }
+  .implementation-status div { grid-template-columns: 1fr; }
 }

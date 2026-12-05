@@ -9,7 +9,13 @@ Google Drive → Python discovery/download → Bridge native document inference 
 
 Bridge AI Tasks → ground truth evaluation → model optimisation → recommendation → Live Name → production integration. Use a supported explicit model if Live Name batch compatibility is unavailable, documenting the limitation. A synchronous manual demo path may be used without pretending it is a batch run.
 
-Stack: Python, FastAPI, Pydantic, Decimal, SQLite, APScheduler, Google Drive API, OpenAI-compatible SDK, pytest, Docker, Coolify. Single instance. No new database account.
+Stack: Python, FastAPI, Pydantic, Decimal, SQLite, APScheduler, Google Drive API, optional Gmail API, Bridge's OpenAI-compatible API, pytest, Docker, Coolify. Single instance. No new database account.
+
+## Intake channels
+
+Finance staff can upload PDFs and supported images directly to `01_Incoming_Invoices`. The planned optional Gmail module retrieves qualifying attachments from a dedicated inbox and uploads the original bytes to that same folder. The Gmail module has separate configuration, consent, checkpoints and retries. Gmail errors or missing Gmail credentials must leave direct Drive intake available. Both channels use the same discovery, SQLite job claims, Bridge extraction, validation, routing and reporting.
+
+Preserve all intake sightings and link them to a single canonical job for each byte-identical document. Record Drive file IDs and revisions for direct sightings and mailbox, message and attachment identifiers for email sightings. Keep SHA-256 deduplication across channels and route same-supplier, same-invoice-number matches with different bytes for review before any duplicate financial record is accepted. Release and verify the direct Drive workflow first. See the [architecture](ARCHITECTURE.md) for the planned email checkpoint and upload reconciliation contract.
 
 ## Drive workflow
 Create or reuse root `Bridge Invoice Intelligence` and folders: `01_Incoming_Invoices`, `02_Processing`, `03_Processed`, `04_Human_Review`, `05_Failed`, `06_Evaluation_Dataset`, `07_Reports`. Persist folder IDs; setup must be idempotent. Use authorized credentials with minimum necessary access. Verify service account/shared-drive permissions before choosing authentication. Store originals unchanged. Move only after durable state transition; reconcile interrupted moves.

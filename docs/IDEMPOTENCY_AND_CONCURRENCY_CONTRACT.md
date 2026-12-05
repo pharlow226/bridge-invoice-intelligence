@@ -17,4 +17,6 @@ Keep one application replica and one scheduler for the pilot. All scheduler, man
 
 ## Activation gates
 
+Drive folder bootstrap is separate from inference job claiming. On the pilot host, serialize bootstrap calls using the same lock and durable state path. Save each Drive-reserved folder ID before the create call. On retry, reuse that ID and reconcile 409 responses by verifying the folder name, parent, and MIME type. Stop if a recorded ID disappears or disagrees with Drive. This mechanism cannot prevent duplicate names created by outside writers or hosts with a separate journal. See the [live Drive verification](DRIVE_INTEGRATION_VERIFICATION_REPORT.md#stage-4b-live-drive-results).
+
 The production worker must pass mocked tests for 100+ concurrent duplicate sightings, overlapping scheduler/manual paths, identical PDFs under different names, suspected business duplicates, crashes before and after submission, timeout after remote acceptance, repeated batch results, Drive movement failure, restart with unfinished jobs, expired leases and stale workers, SQLite contention, and retries that cannot duplicate financial records. Controlled acceptance targets are zero duplicate records or inference submissions, zero lost accepted results, zero invalid transitions and zero blind retries of uncertain requests. These targets do not describe production results.

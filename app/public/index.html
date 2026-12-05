@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An independent demonstration of supplier invoice extraction and financial review using Bridge by Wekoya.">
+  <meta name="description" content="An independent invoice processing demonstration using Bridge by Wekoya, with direct Drive intake and planned Gmail intake.">
   <title>Bridge Invoice Intelligence</title>
   <link rel="stylesheet" href="/assets/site.css">
   <link rel="canonical" href="https://bridge.faloyesamuel.com/">
   <link rel="icon" href="/assets/favicon.png" type="image/png" sizes="32x32">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Bridge Invoice Intelligence">
-  <meta property="og:description" content="An independent demonstration of supplier invoice extraction and financial review using Bridge by Wekoya.">
+  <meta property="og:description" content="An independent invoice processing demonstration using Bridge by Wekoya, with direct Drive intake and planned Gmail intake.">
   <meta property="og:url" content="https://bridge.faloyesamuel.com/">
   <meta property="og:image" content="https://bridge.faloyesamuel.com/assets/social-card.png">
   <meta property="og:image:width" content="1200">
@@ -43,10 +43,19 @@
       <p class="eyebrow">Project documentation</p>
       <h2 id="workflow-title">From inbox to review</h2>
       <ol class="steps">
-        <li><h3>Collect in Google Drive</h3><p>Finance staff drop PDFs or JPEGs into a dedicated incoming folder. The Drive adapter is implemented and mock-tested.</p></li>
-        <li><h3>Extract with Bridge</h3><p>Bridge receives the original document and returns structured JSON. The adapter preserves printed values. Live inference verification is pending.</p></li>
-        <li><h3>Check and route</h3><p>The planned Python validator checks totals and tax with Decimal arithmetic. Discrepancies go to human review. SQLite audit records and scheduling are planned.</p></li>
+        <li><h3>Collect in Google Drive</h3><p>Finance staff upload PDFs or JPEGs directly to the incoming folder. A planned Gmail module will copy supplier attachments to that same folder. Direct uploads work independently of Gmail.</p></li>
+        <li><h3>Claim once and extract</h3><p>Python and SQLite track duplicate bytes and claim jobs. The shared workflow will send the original document to Bridge for structured extraction and classification.</p></li>
+        <li><h3>Check, route and report</h3><p>The planned Python validator checks schema, totals, tax and business duplicates. It routes invoices to Processed, Human Review, or Failed and records results for audit and reporting.</p></li>
       </ol>
+    </section>
+    <section class="workflow" aria-labelledby="implementation-title">
+      <h2 id="implementation-title">Implementation status</h2>
+      <dl class="implementation-status">
+        <div><dt>Google Drive</dt><dd>Live-verified folder setup, discovery, download and movement with a synthetic PDF.</dd></div>
+        <div><dt>SQLite job claims</dt><dd>Locally tested for duplicate sightings and concurrent claims using mocked inference.</dd></div>
+        <div><dt>Bridge extraction</dt><dd>Mock-tested adapter. The live PDF smoke test is pending.</dd></div>
+        <div><dt>Gmail and automation</dt><dd>Gmail intake, financial validation, evaluation, reporting and scheduling are planned. Scheduled processing is disabled.</dd></div>
+      </dl>
     </section>
   </main>
   <footer class="site-footer"><div class="wrap footer-inner">

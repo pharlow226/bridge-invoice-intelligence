@@ -44,6 +44,14 @@ Automatic intake needs to list children of the configured inbox, read original P
 - The existing listener at `127.0.0.1:8000` served all four review routes and both branding image assets with HTTP 200. Chromium checked all three pages at 1440, 768, and 390 CSS pixels, verified their canonical and Open Graph URLs and local navigation, and clicked through the workflow anchor at each width.
 - The ignored `data/BRIDGE_STAGE_3B_BRANDING_REVIEW.zip` contains nine screenshots, 870,781 bytes, with SHA-256 `d6ea1eb36b8008a0857bba1d6492d2e13d7974aa3d73ace748265a36bdde113e`. A ZIP integrity check passed.
 
+## Dual-intake site revision
+
+The homepage now separates live-verified Google Drive operations, mock-tested Bridge extraction, and planned Gmail intake and automation. The privacy and terms pages describe separate Gmail consent and the proposed handling of invoice attachments and provenance. `python -m pytest -q` reported **65 passed in 3.69s**. Local headless Chromium loaded all three pages at 390, 768 and 1440 CSS pixels without horizontal overflow and verified the workflow link scroll and implementation status heading. Deployment of this revision remains pending.
+
+## Public TLS verification before redeployment
+
+DNS resolved the approved hostname to the configured IPv4 address. A direct connection to that address preserved the hostname for SNI, certificate validation, and HTTP routing. The server presented a valid Let's Encrypt certificate for the hostname, expiring 4 March 2027 UTC. HTTP returned a permanent 308 redirect to HTTPS. HTTPS GET returned 200 for the homepage, privacy policy, terms, health, favicon, and social card. The public homepage still served the previous content. These checks did not change DNS or proxy settings. A Coolify build log, container runtime verification, and deployment of the revised pages still require the deployment gate.
+
 ## Release checklist
 
 1. After publication approval, create an empty **public** GitHub repository named `bridge-invoice-intelligence`. Leave the README, license and ignore templates unselected because this repository has its own. From the repository root, use the exact HTTPS URL returned by GitHub:

@@ -12,7 +12,13 @@ Stage 2 accepted for Stage 3 preparation. The independent review reported matchi
 - [ ] Run one actual PDF inference after approval. Inspect response and cost, then verify images in a separately authorized test.
 - [x] Initialize Git repository, dependencies, secrets template, unit tests. See [foundation report](FOUNDATION_REPORT.md).
 - [x] Implement and mock-test Drive authentication, folder setup, discovery, metadata, download and movement. See the [Drive guide](GOOGLE_DRIVE_INTEGRATION_GUIDE.md).
-- [ ] Verify Drive on a dedicated authorized test folder.
+- [x] Verify the dedicated Drive folder, live refresh, concurrent and repeated setup, synthetic upload/discovery/download, and move reconciliation. See the [Stage 4B evidence](DRIVE_INTEGRATION_VERIFICATION_REPORT.md#stage-4b-live-drive-results).
+- [x] Prepare the offline OAuth consent helper and mock-test Drive folder guards. See the [Stage 4A pre-consent report](DRIVE_INTEGRATION_VERIFICATION_REPORT.md).
+- [x] Use the operator-authorized dedicated-account OAuth token for the synthetic Drive check.
+- [x] Define dual intake and update the public status and data disclosures. See [architecture](ARCHITECTURE.md).
+- [ ] Complete the direct Drive workflow and the approved live Bridge PDF smoke test before expanding Gmail implementation.
+- [ ] Implement optional Gmail intake with separate OAuth, attachment filtering, durable checkpoints, upload reconciliation, and independent retries. Test that mailbox failures leave direct Drive intake available.
+- [ ] Verify cross-channel provenance and SHA-256 deduplication with competing Gmail and direct Drive sightings. Verify different-byte business duplicates and corrected invoices through the shared workflow.
 - [x] Implement and mock-test the Bridge adapter and single-call smoke command. See the [Bridge adapter report](BRIDGE_API_IMPLEMENTATION_REPORT.md).
 - [ ] Verify multimodal workload execution, then configure a practice-only baseline and obtain approval for an estimated run.
 - [ ] Evaluate alternatives and held-out cases; record actual recommendation and costs.

@@ -17,19 +17,7 @@ For the authorized ingestion test, enable Drive API in the Google Cloud project 
 - **Workspace shared drive.** If the organization permits it, add the service account to an approved shared drive with the least role that permits creation and moves within the test workflow. Store its credential file privately and set `GOOGLE_DRIVE_AUTH_MODE=service_account` and `GOOGLE_APPLICATION_CREDENTIALS=credentials/drive-service-account.json`. Confirm access and the needed role before requesting or creating a key. [Google shared drives overview](https://developers.google.com/workspace/drive/api/guides/about-shareddrives)
 
 ```powershell
-@'
-from pathlib import Path
-from google_auth_oauthlib.flow import InstalledAppFlow
-from app.drive_client import DRIVE_SCOPE
-
-token = Path("credentials/drive-oauth-token.json")
-if token.exists():
-    raise SystemExit("An OAuth token file already exists.")
-flow = InstalledAppFlow.from_client_secrets_file("credentials/drive-oauth-client.json", [DRIVE_SCOPE])
-credentials = flow.run_local_server(port=0)
-with token.open("x", encoding="utf-8") as output:
-    output.write(credentials.to_json())
-'@ | python -
+python -m app.drive_oauth --approve-full-drive
 ```
 
-Keep key material, tokens, private category files and smoke receipts under ignored paths. Share only redacted console evidence. No Google consent flow, file listing, creation or movement occurred during preparation.
+Run the command only after reviewing and approving the scope on the dedicated account. It requests offline access, requires a refresh token, and refuses to replace an existing file. Keep key material, tokens, private category files and smoke receipts under ignored paths. On Windows, the token file inherits access from the credentials directory, so keep that directory under a private user profile and check its permissions before moving it elsewhere. No Google consent flow, file listing, creation or movement occurred during preparation.
