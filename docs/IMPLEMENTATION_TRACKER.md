@@ -141,3 +141,10 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [x] Verify actual scheduled task wiring without browser sessions, manual Drive with scheduling off, and delayed portal uploads using mocks.
 - [x] Verify administrator Drive dashboard results and native batch schedule gating with mocks.
 - [ ] Confirm hosted restart and approved live scheduled discovery and batch runs. See [scheduler acceptance](SCHEDULER_ACCEPTANCE.md).
+
+## Release acceptance
+
+- [x] Separate administrator Drive and Gmail queue admission from direct queue processing.
+- [x] Connect the administrator shared Drive queue to native batch settlement and routing.
+- [ ] Complete the approved live gates and hosted acceptance checks in the [release acceptance report](RELEASE_ACCEPTANCE.md).
+- [ ] Publish the audited release and update recorded demonstration evidence after hosted verification.

@@ -98,3 +98,9 @@ Gmail intake uses bounded read-only discovery, local attachment screening and a 
 The optional [reviewer Drive storage](docs/REVIEWER_DRIVE_STORAGE.md) keeps originals in private per-reviewer Drive workspaces. The portal authorizes and proxies originals, and SQLite retains the queue, results and usage evidence. Live reviewer activation remains gated.
 
 The daemon discovers configured Drive and Gmail intake without a browser session. The portal reports worker availability and refreshes persisted invoice states in the background. [Scheduler acceptance and live gates](docs/SCHEDULER_ACCEPTANCE.md)
+
+### Release candidate queue and batch routing
+
+One administrator Drive scan durably queues every eligible PDF. The private worker checks the direct queue every five seconds by default. Gmail handoffs enter that queue during the Gmail task, and a disabled Gmail task leaves direct Drive intake available. Administrator batch jobs wait for native submission and route their original Drive files after result persistence. The loopback smoke workflow still permits one new request per approved run.
+
+The full local suite passed 140 tests. The earlier Bridge and Drive pilot remains the live evidence. Current release evidence, credential gates and Compose settings are in the [release acceptance report](docs/RELEASE_ACCEPTANCE.md).

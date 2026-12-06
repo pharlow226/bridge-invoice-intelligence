@@ -79,3 +79,9 @@
 ## 2026-12-06 — Autonomous execution acceptance
 
 - Added worker-offline status, background invoice refresh and administrator Drive result visibility. Fixed filtered Gmail checkpoints lacking Drive file IDs. Verified browser-independent task execution and deferred batch submission with mocks.
+
+## 2026-12-06 — Release integration
+
+- Separated administrator Drive and Gmail discovery from direct inference. Eligible documents enter a durable queue and drain independently of discovery intervals.
+- Connected the administrator shared Drive workspace to native batch submission and result routing. Persisted mode determines the inference path.
+- Added mocked acceptance coverage for queue recovery after a single three-document scan and administrator batch routing after restart.

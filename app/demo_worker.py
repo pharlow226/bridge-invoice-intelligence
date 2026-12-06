@@ -58,13 +58,14 @@ class DemoRun:
             raise ValueError("Drive file changed during verification")
         return new, document, hashlib.sha256(document).hexdigest()
 
-    def _collect(self, folders, scheduled_at=None, eligible_file_ids=None):
+    def _collect(self, folders, scheduled_at=None, eligible_file_ids=None, *, enqueue_mode=None):
         snapshot = self.jobs.demo_snapshot()
         jobs = {row["sha256"]: row for row in snapshot["jobs"]}
         candidates = {}
         used = set()
         for row in snapshot["jobs"]:
             if (row["file_id"] and row["state"] in {"queued", "claimed"} and row["sha256"] in self.hashes
+                    and enqueue_mode is None and row["mode"] == "direct"
                     and (eligible_file_ids is None or row["file_id"] in eligible_file_ids)):
                 _, _, digest = self._document(row["file_id"], (folders[INBOX], folders[PROCESSING]))
                 if digest != row["sha256"]:
@@ -97,12 +98,80 @@ class DemoRun:
             job = jobs.get(digest)
             if file_id in candidates:
                 continue
-            if digest in used or (job and (job["file_id"] or job["state"] != "queued")):
+            if digest in used or (job and (job["file_id"] or job["state"] != "queued"
+                                          or (enqueue_mode is None and job["mode"] != "direct"))):
                 self.jobs.demo_event(job_id, file_id, "duplicate_seen")
                 continue
             candidates[file_id] = digest
             used.add(digest)
+            if enqueue_mode:
+                self.jobs.bind_demo_file(job_id, file_id, metadata["name"], mode=enqueue_mode)
+        if enqueue_mode:
+            return candidates
         return dict(list(candidates.items())[:MAX_REQUESTS])
+
+    def enqueue(self, mode, *, scheduled_at=None, eligible_file_ids=None):
+        if mode not in {"direct", "batch"}:
+            raise ValueError("ADMIN_DRIVE_PROCESSING_MODE must be direct or batch")
+        with self.journal.locked() as state:
+            return len(self._collect(self._folders(state), scheduled_at, eligible_file_ids, enqueue_mode=mode))
+
+    def drain(self, bridge):
+        with self.journal.locked() as state:
+            folders = self._folders(state)
+            self.jobs.recover_expired(self.clock())
+            processed = 0
+            failed = False
+            for row in self.jobs.demo_snapshot()["jobs"]:
+                if not row["file_id"] or row["mode"] != "direct":
+                    continue
+                job = row["id"]
+                try:
+                    if row["state"] == "extracted" and row["outcome_json"]:
+                        outcome = json.loads(row["outcome_json"])
+                        self._record_usage(job, outcome)
+                        self._route(folders, job, row["file_id"], row["sha256"], outcome["decision"]["folder"])
+                    elif row["state"] == "queued":
+                        self._process(folders, row["file_id"], row["sha256"], uuid4().hex, bridge,
+                                      portal_upload=self.jobs.first_source(job) == "portal")
+                        processed += 1
+                except Exception:
+                    self.jobs.trace(f"drive-queue:{job}", "failure", job=job,
+                                    source="drive", status="failed", code="DRIVE_QUEUE_ITEM_FAILED")
+                    failed = True
+            if failed:
+                raise RuntimeError("One or more Drive jobs require recovery")
+            return processed
+
+    def batch_candidates(self):
+        with self.journal.locked() as state:
+            folders = self._folders(state)
+            for row in self.jobs.demo_snapshot()["jobs"]:
+                if row["mode"] != "batch" or row["state"] != "queued" or not row["file_id"]:
+                    continue
+                file_id = row["file_id"]
+                try:
+                    _, _, digest = self._document(file_id, (folders[INBOX], folders[PROCESSING]))
+                    if digest != row["sha256"] or (digest not in self.hashes
+                                                   and self.jobs.first_source(row["id"]) != "portal"):
+                        raise ValueError("Batch document changed or lacks approval")
+                    self.drive.move(file_id, folders[INBOX], folders[PROCESSING])
+                    _, document, digest = self._document(file_id, (folders[PROCESSING],))
+                    if digest != row["sha256"]:
+                        raise ValueError("Batch document changed before submission")
+                except Exception:
+                    self.jobs.trace(f"drive-batch:{row['id']}", "failure", job=row["id"],
+                                    source="drive", status="failed", code="DRIVE_PREPARATION_FAILED")
+                    continue
+                yield row["id"], document
+
+    def route_batch(self, job, outcome):
+        with self.journal.locked() as state:
+            row = next(row for row in self.jobs.demo_snapshot()["jobs"] if row["id"] == job)
+            if row["state"] == "routed":
+                return
+            self._route(self._folders(state), job, row["file_id"], row["sha256"],
+                        outcome["decision"]["folder"])
 
     def preview(self, *, scheduled_at=None, eligible_file_ids=None):
         with self.journal.locked() as state:
@@ -116,7 +185,7 @@ class DemoRun:
             folders = self._folders(state)
             self.jobs.recover_expired(self.clock())
             for row in self.jobs.demo_snapshot()["jobs"]:
-                if row["file_id"] and row["state"] == "extracted" and row["outcome_json"]:
+                if row["mode"] == "direct" and row["file_id"] and row["state"] == "extracted" and row["outcome_json"]:
                     outcome = json.loads(row["outcome_json"])
                     self._record_usage(row["id"], outcome)
                     self._route(folders, row["id"], row["file_id"], row["sha256"],
@@ -126,9 +195,9 @@ class DemoRun:
             for file_id, digest in approved.items():
                 self._process(folders, file_id, digest, owner, bridge)
 
-    def _process(self, folders, file_id, digest, owner, bridge):
+    def _process(self, folders, file_id, digest, owner, bridge, *, portal_upload=False):
         metadata, document, actual = self._document(file_id, (folders[INBOX], folders[PROCESSING]))
-        if actual != digest or digest not in self.hashes:
+        if actual != digest or (digest not in self.hashes and not portal_upload):
             raise ValueError("Approved document changed")
         job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
         if not self.jobs.bind_demo_file(job_id, file_id, metadata["name"]):

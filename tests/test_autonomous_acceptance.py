@@ -236,15 +236,78 @@ def test_manual_drive_scan_works_with_automatic_scheduling_disabled(tmp_path, mo
     drive.files["incoming"] = INBOX
     bridge = BridgeDouble()
     settings = RuntimeSettings()
-    worker = Scheduler(tmp_path, tasks_for(tmp_path, settings, bridge), lambda: 1000,
+    now = [1000]
+    worker = Scheduler(tmp_path, tasks_for(tmp_path, settings, bridge), lambda: now[0],
                        scheduled=False, manual=True)
     assert not worker.tick()["scheduler_enabled"]
     assert bridge.calls == 0
     request, _ = OperatorRequests(tmp_path / "operator.sqlite").enqueue(
         "drive", {"workspace": "test-admin", "email": "admin@example.test"}, 1000,
     )
+    now[0] += 5
     worker.tick()
     assert drive.files["incoming"] == FAILED and bridge.calls == 1
     repo = InvoiceJobRepository(path.with_suffix(".sqlite"))
     assert any(row["metadata"].get("trigger_id") == request for row in repo.events(job=1))
     assert OperatorRequests(tmp_path / "operator.sqlite").get(request, "test-admin")["state"] == "completed"
+
+
+def test_one_drive_scan_queues_three_documents_and_restart_drains_all(tmp_path, monkeypatch):
+    drive, path = drive_setup(tmp_path, monkeypatch)
+    drive.files.update({f"invoice-{i}": INBOX for i in range(3)})
+    documents = {name: PDF.replace(b"%%EOF", name.encode() + b"\n%%EOF") for name in drive.files}
+    monkeypatch.setattr(drive, "download", documents.__getitem__)
+    monkeypatch.setenv("DRIVE_APPROVED_PDF_SHA256",
+                       ",".join(hashlib.sha256(pdf).hexdigest() for pdf in documents.values()))
+    bridge = BridgeDouble()
+    tasks = tasks_for(tmp_path, RuntimeSettings(), bridge)
+    assert tasks["drive"][1]() == 3
+    repo = InvoiceJobRepository(path.with_suffix(".sqlite"))
+    assert [row["state"] for row in repo.demo_snapshot()["jobs"]] == ["queued"] * 3
+    assert bridge.calls == 0
+    restarted = Scheduler(tmp_path, tasks_for(tmp_path, RuntimeSettings(), bridge),
+                          lambda: 1000, scheduled=False)
+    assert restarted.tick()["tasks"]["drive_queue"]["count"] == 3
+    assert drive.scans == 1 and bridge.calls == 3
+    assert set(drive.files.values()) == {FAILED}
+
+
+def test_administrator_shared_drive_native_batch_routes_original(tmp_path, monkeypatch):
+    import httpx
+
+    from app.bridge_client import BridgeClient
+
+    drive, path = drive_setup(tmp_path, monkeypatch)
+    drive.files["original"] = INBOX
+    monkeypatch.setenv("ADMIN_DRIVE_PROCESSING_MODE", "batch")
+    monkeypatch.setenv("WORKER_BATCH_PDF_VERIFIED", "true")
+    calls = []
+
+    def provider(request):
+        calls.append((request.method, request.url.path))
+        if request.method == "POST":
+            assert drive.files["original"] == PROCESSING
+            assert json.loads(request.content)["requests"][0]["custom_id"] == "1"
+            return httpx.Response(200, json={"id": "admin_batch"})
+        if request.url.path.endswith("/results"):
+            return httpx.Response(200, text=json.dumps({
+                "custom_id": "1", "response": {"request_id": "admin-item", "status_code": 200,
+                "body": {"model": "mock", "choices": [{"message": {"content": "{}"}}]}}}))
+        return httpx.Response(200, json={"status": "completed"})
+
+    with httpx.Client(transport=httpx.MockTransport(provider)) as client:
+        bridge = BridgeClient(client=client, api_key="mock", base_url="https://example.test/v1",
+                              model="mock", prompt="extract")
+        settings = RuntimeSettings(batch_enabled=True, admin_password=PASSWORD)
+        create_portal(tmp_path, settings=settings)
+        tasks = tasks_for(tmp_path, settings, bridge)
+        assert tasks["drive"][1]() == 1
+        assert tasks["drive_queue"][1]() == 0 and calls == []
+        assert tasks["batch_submit"][1]() == 1
+        restarted = tasks_for(tmp_path, settings, bridge)
+        assert restarted["batch_poll"][1]() == 1
+        assert restarted["batch_poll"][1]() == 0
+    assert drive.files["original"] == FAILED
+    repo = InvoiceJobRepository(path.with_suffix(".sqlite"))
+    assert repo.demo_snapshot()["jobs"][0]["state"] == "routed"
+    assert [url for method, url in calls if method == "POST"] == ["/v1/batches"]

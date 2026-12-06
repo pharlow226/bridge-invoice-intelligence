@@ -244,9 +244,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "worker_online": bool(runtime.get("online")),
                 "scheduler_enabled": bool(runtime.get("scheduler_enabled")),
                 "batch_enabled": bool(settings.batch_enabled and runtime.get("scheduler_enabled")
-                                      and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")
-                                      and not (session["role"] == "admin"
-                                               and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"))),
+                                      and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")),
                 "live_inference": bool(settings.live_inference and not usage.summary()["paused"]
                                        and runtime["ready"])}
 

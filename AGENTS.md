@@ -36,3 +36,5 @@ Keep Gmail discovery explicitly scoped and bounded. Filter and screen locally be
 Use the separately configured reviewer Drive container only after approval. Verify owner-only permissions and scoped parentage. Keep reviewer Drive IDs and credentials out of browser responses and preserve usage when expiring sensitive originals and results.
 
 Keep portal submission and rendering independent of the scheduler and private worker. Test offline queueing, browser reconnect, manual work with scheduling disabled, and scheduled ingestion without a browser. Distinguish mocked worker restart evidence from a verified Coolify restart.
+
+Keep discovery independent from queue draining. Persist the canonical Drive reference and inference mode before processing. Administrator batch jobs settle through native batch reconciliation and route the persisted original. Preserve the single-request limit for controlled live verification.

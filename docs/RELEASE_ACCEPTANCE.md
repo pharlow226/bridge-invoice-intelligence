@@ -1,0 +1,121 @@
+# Release acceptance
+
+## Evidence
+
+| Capability | Highest verified evidence | Open gate |
+| --- | --- | --- |
+| Administrator Drive OAuth, workflow folders, hash, upload and routing | Historical live provider pilot | Hosted worker with dedicated mounts and restart |
+| Bridge direct PDF and Decimal decision | Historical live pilot, 2.601 s and NGN 1.74 reported | One fresh synthetic request |
+| Single discovery, multiple queued invoices, worker restart | Local integration with Drive and Bridge doubles | One hosted scan and verified queue drain |
+| Gmail filtering, upload reconciliation and handoff, independent Drive scheduling | Local integration with mocks | Read-only Gmail OAuth and inbox, live handoff |
+| Administrator and reviewer batch selection and settlement | Local integration with mocks | One native PDF canary with the approved Gemini model |
+| Authentication, quota, workspace access and expenditure | Local HTTP integration and existing browser evidence | Hosted reviewer sign-in and scoped invoice |
+| Reviewer private Drive originals and retention | Local integration with mocks | Dedicated OAuth, owner-only folders, expiry |
+| Inspector, durable manual commands and browser refresh | Local integration and existing browser evidence | Hosted reconnect and scheduled run |
+| Web and private worker Compose | Inspected image, mounts and health checks | Docker build, process UID, storage permissions, HTTPS, heartbeat, restart |
+| Git publication, hosted release and recruiter handoff | Pending release approval | Push reviewed commit, then deploy and record |
+
+Local regression command in PowerShell
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path '.venv/stage4a').Path
+python -m pytest -q
+```
+
+The regression suite passed 140 tests. The two new cases exercised the private worker entry points with Drive and Bridge doubles.
+
+Docker and Podman were unavailable in this Windows environment. The base interpreter lacked the Google OAuth package. Use the existing dependency directory above for local verification. The history audit checked tracked paths for local credentials, SQLite files, private documents, archives and held-out answers, and searched reachable revisions for common Bridge, Google OAuth and private-key signatures. The private interview dossier and recording script are ignored. The existing untracked Word document was left out of the release.
+
+## Separate live approval gates
+
+Use fresh synthetic documents. Keep automatic discovery, direct inference and batch submission off outside the scoped gate. Treat a lost provider response as uncertain and reconcile the saved intent before considering a retry.
+
+| Gate | Exact external action | Bridge requests |
+| --- | --- | --- |
+| Gmail consent | Enable Gmail API in the selected Cloud project. Store the Desktop JSON in ignored `credentials/gmail-oauth-client.json`. Run `python -m app.gmail_intake --approve-gmail-readonly` and grant `https://www.googleapis.com/auth/gmail.readonly` for the dedicated inbox. Store the resulting token privately. | 0 |
+| Reviewer Drive consent | Configure the distinct owner-only folder ID and `REVIEWER_DRIVE_OAUTH_TOKEN_FILE=credentials/reviewer-drive-oauth-token.json` locally. Place the Desktop client at `credentials/reviewer-drive-oauth-client.json`. Run `python -m app.drive_oauth --reviewer --approve-full-drive`. Use a dedicated Drive account. OAuth scope `https://www.googleapis.com/auth/drive` grants account-wide access, while the application enforces parentage and ownership checks. | 0 |
+| Reviewer folders | Enable isolated storage for a test reviewer and upload one synthetic PDF with inference disabled. Verify the six application-created folders, expected parents and owner-only permissions. | 0 |
+| Reviewer retention | Expire only the synthetic reviewer document and run the retention task. Verify the original and sensitive records are removed and usage remains. | 0 |
+| Fresh direct inference | Select one approved SHA-256 original, run `python -m app.bridge_smoke --pdf <verified-synthetic-pdf> --approve-live` once, and retain the sanitized receipt. Historical cost is illustrative. | ≤1 |
+| Native PDF canary | In an isolated candidate queue, admit one fresh synthetic original in batch mode. With explicit approval, submit one item through `POST /v1/batches`, poll its returned ID and read its results once terminal. Verify usage and Drive routing. Bridge documents a temporary hold based on maximum tokens. | ≤1 batch item |
+| Gmail handoff | Apply `Bridge-Invoices` via a narrow sender/filter, deliver one permitted synthetic attachment, then run the Gmail scan once with inference disabled. Check Gmail provenance, preserved bytes, one canonical Drive original and immediate SQLite eligibility. | 0 |
+| Duplicate replay | Replay the same bytes through Gmail, direct Drive and administrator portal with inference disabled. Assert the same job, separate sightings and unchanged expenditure. | 0 |
+
+The first external approval is for the dedicated Gmail inbox and read-only scope. Use the Gmail canary only after OAuth and label configuration. Bridge API batch contract and limits are documented by the provider. [Bridge batch documentation](https://bridge.wekoya.tech/docs/batches)
+
+## Coolify acceptance procedure
+
+1. Validate the supplied Compose with `docker compose config --quiet`. Build with `docker compose build`. Route HTTPS only to web port 8000. Keep one worker replica and keep automatic redeploy disabled during canaries.
+2. Create private host credential directories for the bind mounts. Provision only approved credentials, readable by UID/GID `10001:10001`. Use directory mode `0700` and token mode `0600` with matching ownership. Keep worker credentials in the worker-only mount. The reviewer token is mounted read-only in both services because web can stage reviewer uploads.
+3. Confirm both containers report `id -u` as `10001`, both can write `/data`, and the expected private token mounts are readable without printing contents. Check `/health` over HTTPS and check worker heartbeat age is under five minutes.
+4. Queue a synthetic document, restart the worker, verify preserved state and inspector cursor history, then complete the approved canary. Confirm that reviewer access remains scoped and an overlapping manual and scheduled scan retains one job per document.
+5. Record commit, deployment time, health output and sanitized public screenshots. Mark production verification after the hosted checks.
+
+## Compose runtime environment
+
+The table lists the resolved Compose defaults. An empty value delegates to the adapter default when available. Feature-specific requirements apply when the corresponding feature is enabled. Credentials and configuration belong at runtime. The images require no provider build secrets.
+
+| Name | Purpose and runtime effect | Requirement | Default | Scope | Secret |
+| --- | --- | --- | --- | --- | --- |
+| `PORTAL_DATA_DIR` | Portal state and heartbeat | Optional | `/data/portal` | Web + worker | No |
+| `REVIEWER_DRIVE_ENABLED` | Use isolated reviewer Drive storage | Optional | `false` | Web + worker | No |
+| `REVIEWER_DRIVE_ROOT_ID` | Owner-only reviewer storage container | Reviewer Drive | `(empty)` | Web + worker | No |
+| `REVIEWER_DRIVE_OAUTH_TOKEN_FILE` | Reviewer token mount path | Optional | `/run/reviewer-credentials/reviewer-drive-oauth-token.json` | Web + worker | No |
+| `GOOGLE_DRIVE_ROOT_ID` | Administrator workflow container | Admin Drive | `(empty)` | Web + worker | No |
+| `ADMIN_EMAIL` | Administrator account identity | Optional | `samuel@faloyesamuel.com` | Web + worker | No |
+| `DEMO_EMAIL` | Reviewer account identity | Optional | `demo@faloyesamuel.com` | Web + worker | No |
+| `MANUAL_TRIGGER_ENABLED` | Enable administrator manual operations | Optional | `false` | Web + worker | No |
+| `DEMO_ENABLED` | Enable reviewer account access | Optional | `false` | Web + worker | No |
+| `DEMO_LIVE_INFERENCE_ENABLED` | Allow live portal inference | Optional | `false` | Web + worker | No |
+| `DEMO_MAX_FILES_PER_UPLOAD` | PDF count per upload | Optional | `3` | Web + worker | No |
+| `DEMO_MAX_FILES_PER_DAY` | Daily per-reviewer allowance | Optional | `5` | Web + worker | No |
+| `DEMO_MAX_FILE_SIZE_MB` | PDF size limit in MiB | Optional | `5` | Web + worker | No |
+| `DEMO_MAX_PDF_PAGES` | PDF page limit | Optional | `5` | Web + worker | No |
+| `DEMO_MAX_CONCURRENT_JOBS` | Shared reviewer active-job limit | Optional | `1` | Web + worker | No |
+| `DEMO_RETENTION_HOURS` | Reviewer retention period | Optional | `24` | Web + worker | No |
+| `WEKOYA_BATCH_ENABLED` | Enable native batch mode | Optional | `false` | Web + worker | No |
+| `ADMIN_SHARED_DRIVE_QUEUE` | Use shared administrator Drive database | Optional | `true` | Web + worker | No |
+| `DRIVE_STATE_FILE` | Drive journal and sibling SQLite path | Optional | `/data/drive-state.json` | Web + worker | No |
+| `APP_TIMEZONE` | Reporting and quota timezone | Optional | `Africa/Lagos` | Web + worker | No |
+| `ADMIN_PASSWORD` | Provision administrator password | Admin login | `(empty)` | Web | Yes |
+| `DEMO_PASSWORD` | Provision reviewer password | Reviewer login | `(empty)` | Web | Yes |
+| `SESSION_SECRET` | Sign portal sessions | Required | `(empty)` | Web | Yes |
+| `SESSION_EXPIRY_HOURS` | Session lifetime | Optional | `8` | Web | No |
+| `SCHEDULER_ENABLED` | Enable periodic discovery and submission | Optional | `true` | Worker | No |
+| `RETENTION_CLEANUP_INTERVAL_SECONDS` | Reviewer cleanup cadence | Optional | `3600` | Worker | No |
+| `WORKER_ENABLED` | Enable processing worker | Optional | `true` | Worker | No |
+| `WORKER_DIRECT_ENABLED` | Enable direct portal processing | Optional | `false` | Worker | No |
+| `WORKER_DRIVE_INFERENCE_ENABLED` | Enable direct Drive queue drain | Optional | `false` | Worker | No |
+| `WORKER_BATCH_PDF_VERIFIED` | Enable native PDF batch worker after canary | Optional | `false` | Worker | No |
+| `WEKOYA_API_KEY` | Authorize Bridge inference | Inference | `(empty)` | Worker | Yes |
+| `WEKOYA_BASE_URL` | Bridge API endpoint | Optional | `https://wekoya-api.wekoya.tech/v1` | Worker | No |
+| `WEKOYA_MODEL` | Exact Bridge model identifier | Inference | `(empty)` | Worker | No |
+| `GOOGLE_DRIVE_AUTH_MODE` | Administrator Drive auth mode | Optional | `oauth` | Worker | No |
+| `GOOGLE_DRIVE_OAUTH_TOKEN_FILE` | Administrator token mount path | Optional | `/run/credentials/drive-oauth-token.json` | Worker | No |
+| `DRIVE_DISCOVERY_ENABLED` | Enable administrator Drive discovery | Optional | `false` | Worker | No |
+| `ADMIN_DRIVE_PROCESSING_MODE` | Persist direct or batch for newly admitted Drive and Gmail PDFs | Optional | `direct` | Worker | No |
+| `GMAIL_DISCOVERY_ENABLED` | Legacy Gmail toggle | Optional | `false` | Worker | No |
+| `GMAIL_OAUTH_TOKEN_FILE` | Gmail read-only token mount path | Optional | `/run/credentials/gmail-oauth-token.json` | Worker | No |
+| `GMAIL_QUERY` | Legacy Gmail query fallback | Optional | `(empty)` | Worker | No |
+| `GMAIL_ENABLED` | Enable Gmail independently of Drive scan | Optional | `(empty)` | Worker | No |
+| `GMAIL_AUTH_MODE` | Gmail OAuth auth mode | Optional | `oauth` | Worker | No |
+| `GMAIL_SEARCH_QUERY` | Scoped Gmail search; adapter falls back to label:Bridge-Invoices | Optional | `(empty)` | Worker | No |
+| `GMAIL_ALLOWED_SENDERS` | Allowed sender addresses | Optional | `(empty)` | Worker | No |
+| `GMAIL_MAX_MESSAGES_PER_SCAN` | Message scan cap | Optional | `20` | Worker | No |
+| `GMAIL_MAX_ATTACHMENTS_PER_SCAN` | Attachment inspection cap | Optional | `20` | Worker | No |
+| `GMAIL_LOOKBACK_DAYS` | Discovery lookback | Optional | `7` | Worker | No |
+| `GMAIL_IGNORE_INLINE_ATTACHMENTS` | Skip inline content | Optional | `true` | Worker | No |
+| `GMAIL_ALLOWED_FILE_TYPES` | Attachment file types | Optional | `pdf` | Worker | No |
+| `GMAIL_RELEVANCE_SCREENING_ENABLED` | Enable local document screening | Optional | `true` | Worker | No |
+| `GMAIL_UNCERTAIN_POLICY` | Disposition for uncertain attachments | Optional | `review` | Worker | No |
+| `GMAIL_SCAN_INTERVAL_SECONDS` | Override Gmail cadence in seconds | Optional | `(empty)` | Worker | No |
+| `GMAIL_LABEL_IDS` | Restrict discovery to Gmail label IDs | Optional | `(empty)` | Worker | No |
+| `DRIVE_SCAN_INTERVAL_MINUTES` | Drive discovery cadence | Optional | `5` | Worker | No |
+| `GMAIL_SCAN_INTERVAL_MINUTES` | Gmail discovery fallback cadence | Optional | `5` | Worker | No |
+| `PORTAL_POLL_SECONDS` | Direct work polling cadence | Optional | `5` | Worker | No |
+| `BATCH_SUBMIT_INTERVAL_MINUTES` | Native batch submission cadence | Optional | `60` | Worker | No |
+| `BATCH_POLL_INTERVAL_MINUTES` | Native batch reconciliation cadence | Optional | `5` | Worker | No |
+| `RETRY_INTERVAL_MINUTES` | Recovery cadence | Optional | `30` | Worker | No |
+| `DAILY_REPORT_CRON` | Daily report schedule in APP_TIMEZONE | Optional | `55 23 * * *` | Worker | No |
+| `OAUTH_HOST_DIR` | Host directory for admin Drive and Gmail tokens | Mount must exist | `/var/lib/bridge-invoice/credentials` | Worker | No |
+| `REVIEWER_OAUTH_HOST_DIR` | Host directory for reviewer Drive token | Mount must exist | `/var/lib/bridge-invoice/reviewer-credentials` | Web + worker | No |

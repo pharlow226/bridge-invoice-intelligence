@@ -118,7 +118,7 @@ class Scheduler:
                 self.initialized = True
             self._manual(previous)
             for name, (interval, run) in self.tasks.items():
-                if not self.scheduled and name not in {"portal", "recovery", "retention", "batch_poll"}:
+                if not self.scheduled and name not in {"portal", "drive_queue", "recovery", "retention", "batch_poll"}:
                     continue
                 now = self.clock()
                 prior = previous.get(name, {})
@@ -313,6 +313,14 @@ def tasks_for(root, settings, bridge):
              "retention": (integer(os.environ, "RETENTION_CLEANUP_INTERVAL_SECONDS", 3600, 1, 86400), queue.retain)}
     zone = ZoneInfo(settings.timezone)
 
+    def drive_runner():
+        return DemoRun(DriveClient.from_environment(), state_path=Path(os.getenv("DRIVE_STATE_FILE") or STATE),
+                       usage=queue.usage, admin_account=settings.admin_email)
+
+    drive_mode = os.getenv("ADMIN_DRIVE_PROCESSING_MODE") or "direct"
+    if drive_mode not in {"direct", "batch"}:
+        raise ValueError("ADMIN_DRIVE_PROCESSING_MODE must be direct or batch")
+
     def daily_report(now, previous):
         fields = settings.daily_report_cron.split()
         if len(fields) != 5 or fields[2:] != ["*", "*", "*"]:
@@ -352,6 +360,11 @@ def tasks_for(root, settings, bridge):
             submitted = 0
             for account, jobs in queue.jobs():
                 if account["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                    runner = drive_runner()
+                    handoff_portal(jobs, runner.drive, runner.journal)
+                    with closing(runner.batch_candidates()) as candidates:
+                        if native.submit(account, jobs, candidates):
+                            submitted += 1
                     continue
                 candidates = []
                 for row in jobs.portal_documents():
@@ -371,7 +384,11 @@ def tasks_for(root, settings, bridge):
             workspaces = {account["workspace"]: (account, jobs) for account, jobs in queue.jobs()}
 
             def route(batch, jobs, job, outcome):
-                storage = queue.storage(workspaces[batch["workspace"]][0])
+                account = workspaces[batch["workspace"]][0]
+                if account["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                    drive_runner().route_batch(job, outcome)
+                    return
+                storage = queue.storage(account)
                 if storage:
                     item = next(row for row in jobs.portal_documents() if row["job_id"] == job)
                     storage.route(jobs, item, outcome["decision"]["folder"])
@@ -390,13 +407,11 @@ def tasks_for(root, settings, bridge):
             scheduled_at = stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None
             intake = GmailIntake.from_environment(settings)
             count = intake.ingest(engine, drive, journal, scheduled_at=scheduled_at)
-            if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
-                with journal.locked() as saved:
-                    eligible = {row["file_id"] for row in saved.get("gmail_attachments", {}).values()
-                                if row.get("complete") and row.get("file_id")}
-                runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
-                plan = runner.preview(scheduled_at=scheduled_at, eligible_file_ids=eligible)
-                runner.run(plan, bridge, eligible_file_ids=eligible)
+            with journal.locked() as saved:
+                eligible = {row["file_id"] for row in saved.get("gmail_attachments", {}).values()
+                            if row.get("complete") and row.get("file_id")}
+            runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
+            runner.enqueue(drive_mode, scheduled_at=scheduled_at, eligible_file_ids=eligible)
             return {**intake.stats, "uploaded": count}
 
         gmail_seconds = integer(os.environ, "GMAIL_SCAN_INTERVAL_SECONDS", settings.gmail_scan_minutes * 60,
@@ -409,12 +424,18 @@ def tasks_for(root, settings, bridge):
             runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
             if flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
                 handoff_portal(runner.jobs, drive, DriveState(state, drive.root_id))
-            plan = runner.preview(scheduled_at=stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None)
-            if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
-                runner.run(plan, bridge)
-            return len(plan)
+            scheduled_at = stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None
+            return runner.enqueue(drive_mode, scheduled_at=scheduled_at)
 
         tasks["drive"] = (settings.drive_scan_minutes * 60, discover_drive)
+    if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
+        def drain_drive():
+            runner = drive_runner()
+            if flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                handoff_portal(runner.jobs, runner.drive, runner.journal)
+            return runner.drain(bridge)
+
+        tasks["drive_queue"] = (integer(os.environ, "PORTAL_POLL_SECONDS", 5, 1, 300), drain_drive)
     return tasks
 
 

@@ -384,7 +384,7 @@ class InvoiceJobRepository:
             (job_id, owner, fence),
         )
 
-    def bind_demo_file(self, job_id: int, file_id: str, name: str) -> bool:
+    def bind_demo_file(self, job_id: int, file_id: str, name: str, *, mode=None) -> bool:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(
@@ -392,9 +392,12 @@ class InvoiceJobRepository:
                    SELECT id, ?, ? FROM invoice_jobs WHERE id = ? AND state = 'queued'""",
                 (file_id, name, job_id),
             )
-            return db.execute(
+            bound = db.execute(
                 "SELECT file_id FROM demo_work WHERE job_id = ?", (job_id,),
             ).fetchone() == (file_id,)
+            if bound and mode:
+                db.execute("INSERT OR IGNORE INTO portal_processing_modes VALUES (?,?)", (job_id, mode))
+            return bound
 
     def demo_event(self, job_id: int, file_id: str, event: str) -> None:
         self._update("INSERT OR IGNORE INTO demo_events (job_id,file_id,event) VALUES (?,?,?)",
@@ -407,9 +410,10 @@ class InvoiceJobRepository:
             jobs = [dict(row) for row in db.execute(
                 """SELECT j.id, j.sha256, j.state, j.cost_ngn, j.request_id,
                           w.file_id, w.name, COALESCE(p.outcome_json,w.outcome_json) AS outcome_json,
-                          r.evidence_json
+                          r.evidence_json, COALESCE(m.mode, 'direct') AS mode
                    FROM invoice_jobs j LEFT JOIN demo_work w ON w.job_id=j.id
                    LEFT JOIN imported_receipts r ON r.job_id=j.id
+                   LEFT JOIN portal_processing_modes m ON m.job_id=j.id
                    LEFT JOIN processing_outcomes p ON p.job_id=j.id ORDER BY j.id""")]
             events = [dict(row) for row in db.execute("SELECT * FROM demo_events ORDER BY id DESC")]
         return {"jobs": jobs, "events": events}

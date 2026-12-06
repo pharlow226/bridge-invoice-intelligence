@@ -82,3 +82,7 @@ The optional reviewer backend uses a dedicated owner-only Drive container with o
 ### Browser-independent operation
 
 The private worker runs on its own cadence and the portal reads durable queue and outcome state. Administrator Drive and Gmail discovery share fenced jobs with manual operations. Direct upload polling and recovery continue independently of automatic discovery. [Scheduler acceptance](SCHEDULER_ACCEPTANCE.md)
+
+## Discovery and processing cadence
+
+Gmail and Drive scan independently within one private worker. Gmail activates the canonical Drive job during the same task that transfers the attachment. Drive discovery binds all eligible originals to persistent jobs. Both paths reuse SHA-256 sightings. The direct queue drains on its own polling interval even when scheduled discovery is disabled. Portal jobs retain their selected processing mode, while first admission for Drive and Gmail uses `ADMIN_DRIVE_PROCESSING_MODE`. Batch submission claims only batch jobs. Result reconciliation persists the extraction and usage before moving the original into its configured Drive destination. Missing results and uncertain submissions require reconciliation before replay.

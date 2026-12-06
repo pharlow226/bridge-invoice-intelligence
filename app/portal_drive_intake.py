@@ -11,10 +11,12 @@ def handoff_portal(jobs, drive, journal):
         pending_files = state.setdefault("content_handoffs", {})
         for document in jobs.portal_documents():
             job = document["job_id"]
-            if document["state"] != "queued" or document["mode"] != "direct":
+            if document["state"] != "queued":
                 continue
             source = document["document_id"]
-            if jobs.drive_reference(job):
+            reference = jobs.drive_reference(job)
+            if reference:
+                jobs.bind_demo_file(job, reference, f"Portal invoice {job}.pdf", mode=document["mode"])
                 jobs.trace(source, "drive_link", job=job, source="portal", once=True)
                 continue
             pdf = jobs.portal_pdf(source)
@@ -34,6 +36,7 @@ def handoff_portal(jobs, drive, journal):
             recorded = jobs.discover(file_id, result["modifiedTime"], pdf)
             if recorded != job:
                 raise RuntimeError("Drive provenance did not match the portal job")
+            jobs.bind_demo_file(job, file_id, f"Portal invoice {job}.pdf", mode=document["mode"])
             jobs.trace(source, "drive_link", job=job, source="portal", started=started, once=True)
             journal.save()
             uploaded += 1

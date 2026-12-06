@@ -5,6 +5,7 @@ import re
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict
+from itertools import islice
 from uuid import uuid4
 
 import httpx
@@ -51,7 +52,7 @@ class NativeBatches:
         requested = []
         items = {}
         size = 0
-        for job, document in candidates[:2000]:
+        for job, document in islice(candidates, 2000):
             key = str(job)
             if key in items:
                 continue
@@ -217,7 +218,7 @@ class NativeBatches:
             self.usage.record_response(attempt, outcome["receipt"], batch_id=batch["remote_id"])
         else:
             self.usage.record_admin_response(workspace=batch["workspace"], account=batch["account"], job=job,
-                                             source="portal", mode="batch", receipt=outcome["receipt"],
+                                             source=jobs.first_source(job) or "portal", mode="batch", receipt=outcome["receipt"],
                                              timestamp=outcome["completed_at"], batch_id=batch["remote_id"])
         jobs.trace(execution, "expenditure", job=job, once=True)
         if route:

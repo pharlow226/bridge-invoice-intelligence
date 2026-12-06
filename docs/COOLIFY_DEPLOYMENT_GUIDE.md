@@ -106,3 +106,7 @@ Use the [Gmail runtime and provenance reference](GMAIL_INTAKE_VERIFICATION.md) f
 For optional reviewer Drive storage, provision the separate reviewer token mount and owner-only container documented in [reviewer Drive storage](REVIEWER_DRIVE_STORAGE.md). Keep reviewer storage and live inference disabled pending approved verification.
 
 Use the [scheduler acceptance guide](SCHEDULER_ACCEPTANCE.md) to distinguish initial portal availability from active private execution. After approval, verify the running worker, persistent state, scheduled trigger history and restart behavior independently of a browser session.
+
+## Integrated release candidate
+
+Use `compose.yaml` for the authenticated web and private worker services. Keep both on the same Docker host with one worker replica and the shared `state:/data` volume. Only web receives ingress. Set worker feature switches explicitly during each approved gate. See the [release acceptance report and environment reference](RELEASE_ACCEPTANCE.md).
