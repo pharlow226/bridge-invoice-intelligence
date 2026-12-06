@@ -1,0 +1,250 @@
+"""Acceptance checks for browser-independent worker and scheduler execution."""
+
+import hashlib
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+
+from app import background_worker
+from app.background_worker import PortalQueue, Scheduler, tasks_for
+from app.bridge_client import BridgeError, BridgeResult
+from app.drive_client import FOLDER_NAMES
+from app.drive_state import DriveState
+from app.job_repository import InvoiceJobRepository
+from app.portal import LOCAL_ORIGIN, create_portal
+from app.runtime_settings import RuntimeSettings
+
+PASSWORD = "local-test-only-password"
+PDF = b"%PDF-1.4\nsynthetic administrator fixture\n%%EOF"
+INBOX, PROCESSING, PROCESSED, REVIEW, FAILED, *_ = FOLDER_NAMES
+
+
+class DriveDouble:
+    root_id = "admin-root"
+
+    def __init__(self):
+        self.files = {}
+        self.scans = 0
+
+    def discover_invoices(self, folder):
+        self.scans += 1
+        return [self.metadata(key) for key, parent in self.files.items() if parent == folder]
+
+    def metadata(self, file_id):
+        return {"id": file_id, "name": file_id + ".pdf", "mimeType": "application/pdf",
+                "modifiedTime": "v1", "parents": [self.files[file_id]]}
+
+    def verify_workflow_folder(self, folder, name):
+        assert folder == name
+
+    def download(self, file_id):
+        return PDF
+
+    def move(self, file_id, source, target):
+        assert self.files[file_id] in {source, target}
+        self.files[file_id] = target
+
+
+class BridgeDouble:
+    model = "mock"
+
+    def __init__(self, error=None):
+        self.calls, self.error = 0, error
+
+    def complete(self, document, mime_type):
+        assert mime_type == "application/pdf"
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return BridgeResult({}, 5, self.model, f"mock-request-{self.calls}", {}, "0.10")
+
+
+def login(client, email):
+    result = client.post("/portal/login", headers={"origin": LOCAL_ORIGIN},
+                         json={"email": email, "password": PASSWORD})
+    assert result.status_code == 204
+    return {"origin": LOCAL_ORIGIN, "x-csrf-token": client.get("/portal/state").json()["csrf"]}
+
+
+def drive_setup(tmp_path, monkeypatch):
+    drive = DriveDouble()
+    state = tmp_path / "drive.json"
+    journal = DriveState(state, drive.root_id)
+    with journal.locked() as value:
+        value["folders"] = {name: name for name in FOLDER_NAMES}
+        journal.save()
+    monkeypatch.setenv("DRIVE_STATE_FILE", str(state))
+    monkeypatch.setenv("DRIVE_DISCOVERY_ENABLED", "true")
+    monkeypatch.setenv("WORKER_DRIVE_INFERENCE_ENABLED", "true")
+    monkeypatch.setenv("DRIVE_APPROVED_PDF_SHA256", hashlib.sha256(PDF).hexdigest())
+    monkeypatch.setenv("ADMIN_SHARED_DRIVE_QUEUE", "true")
+    monkeypatch.setattr(background_worker.DriveClient, "from_environment", lambda: drive)
+    return drive, state
+
+
+def test_scheduled_drive_without_browser_and_later_admin_result(tmp_path, monkeypatch):
+    drive, state = drive_setup(tmp_path, monkeypatch)
+    drive.files["incoming"] = INBOX
+    bridge = BridgeDouble()
+    settings = RuntimeSettings(admin_password=PASSWORD, demo_password=PASSWORD)
+    now = [1000]
+    scheduler = Scheduler(tmp_path, tasks_for(tmp_path, settings, bridge), lambda: now[0])
+    assert scheduler.tick()["tasks"]["drive"]["status"] == "ok"
+    assert bridge.calls == 1 and drive.files["incoming"] == FAILED
+    now[0] += 300
+    scheduler.tick()
+    assert bridge.calls == 1
+    repo = InvoiceJobRepository(state.with_suffix(".sqlite"))
+    assert any(e["metadata"].get("trigger") == "scheduled" for e in repo.events(job=1))
+    app = create_portal(tmp_path, settings=settings)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as admin, TestClient(app, base_url=LOCAL_ORIGIN) as reviewer:
+        login(admin, settings.admin_email)
+        login(reviewer, settings.demo_email)
+        rows = admin.get("/portal/state").json()["records"]
+        assert rows[0]["destination"] == FAILED
+        assert admin.get("/portal/documents/drive-job:1").json()["download_available"] is False
+        assert reviewer.get("/portal/documents/drive-job:1").status_code == 404
+        assert reviewer.get("/portal/state").json()["records"] == []
+
+
+def test_scheduled_gmail_skipped_attachment_does_not_block_handoff(tmp_path, monkeypatch):
+    drive, state = drive_setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("GMAIL_ENABLED", "true")
+    monkeypatch.setenv("DRIVE_DISCOVERY_ENABLED", "false")
+    bridge = BridgeDouble()
+    intake = Mock(stats={"messages": 1, "inspected": 2, "uploaded": 1, "skipped": 1})
+
+    def receive(engine, adapter, journal, scheduled_at=None):
+        assert scheduled_at is not None
+        engine.receive("gmail", "message:pdf", "1", PDF)
+        adapter.files["gmail-original"] = INBOX
+        with journal.locked() as saved:
+            saved["gmail_attachments"] = {
+                "message:image": {"complete": True, "outcome": "INLINE_ATTACHMENT"},
+                "message:pdf": {"complete": True, "file_id": "gmail-original"},
+            }
+            journal.save()
+        return 1
+
+    intake.ingest.side_effect = receive
+    monkeypatch.setattr(background_worker.GmailIntake, "from_environment", lambda _: intake)
+    settings = RuntimeSettings()
+    result = Scheduler(tmp_path, tasks_for(tmp_path, settings, bridge), lambda: 1000).tick()
+    assert result["tasks"]["gmail"]["status"] == "ok"
+    assert bridge.calls == 1 and drive.files["gmail-original"] == FAILED
+    assert InvoiceJobRepository(state.with_suffix(".sqlite")).first_source(1) == "gmail"
+
+
+def test_offline_upload_processes_after_browser_closes_and_scheduler_disabled(tmp_path):
+    settings = RuntimeSettings(live_inference=True, demo_password=PASSWORD)
+    app = create_portal(tmp_path, settings=settings)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        headers = login(client, settings.demo_email)
+        assert client.get("/portal/state").json()["records"] == []
+        first = client.post("/portal/sample", headers=headers).json()["queued"][0]
+        repeated = client.post("/portal/sample", headers=headers).json()["queued"][0]
+        assert repeated["job_id"] == first["job_id"] and not repeated["new_job"]
+        state = client.get("/portal/state").json()
+        assert state["counts"]["queued"] == 1 and not state["limits"]["worker_online"]
+    bridge = BridgeDouble()
+    queue = PortalQueue(tmp_path, settings)
+    worker = Scheduler(tmp_path, {"portal": (5, lambda: queue.process(bridge))}, scheduled=False)
+    assert worker.tick()["tasks"]["portal"]["status"] == "ok"
+    assert bridge.calls == 1
+    with TestClient(app, base_url=LOCAL_ORIGIN) as reopened:
+        login(reopened, settings.demo_email)
+        result = reopened.get("/portal/state").json()
+        assert result["counts"]["routed"] == 1 and result["limits"]["worker_online"]
+        events = reopened.get(f"/portal/traces/job:{first['job_id']}").json()["events"]
+        assert any(e["stage"] == "completed" for e in events)
+
+
+def test_insufficient_credit_is_visible_and_never_resubmitted(tmp_path):
+    settings = RuntimeSettings(live_inference=True, demo_password=PASSWORD)
+    app = create_portal(tmp_path, settings=settings)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        headers = login(client, settings.demo_email)
+        job = client.post("/portal/sample", headers=headers).json()["queued"][0]["job_id"]
+        bridge = BridgeDouble(BridgeError("insufficient_balance", status=402))
+        now = [1000]
+        queue = PortalQueue(tmp_path, settings)
+        tasks = {"portal": (5, lambda: queue.process(bridge))}
+        assert Scheduler(tmp_path, tasks, lambda: now[0]).tick()["tasks"]["portal"]["status"] == "unavailable"
+        now[0] += 5
+        Scheduler(tmp_path, tasks, lambda: now[0]).tick()
+        assert bridge.calls == 1
+        data = client.get(f"/portal/traces/job:{job}").json()
+        assert data["summary"]["state"] == "uncertain"
+        assert any(e["code"] == "INSUFFICIENT_CREDITS" for e in data["events"])
+
+def test_reviewer_batch_waits_for_next_scheduled_submission(tmp_path, monkeypatch):
+    import httpx
+
+    from app.bridge_client import BridgeClient
+
+    monkeypatch.setenv("WORKER_BATCH_PDF_VERIFIED", "true")
+    settings = RuntimeSettings(demo_password=PASSWORD, live_inference=True, batch_enabled=True,
+                               batch_submit_minutes=1, batch_poll_minutes=1)
+    fixture = Path(__file__).resolve().parents[1] / "evaluation/demo/clear-invoice.pdf"
+    calls = []
+
+    def provider(request):
+        calls.append((request.method, request.url.path))
+        if request.method == "POST":
+            item = json.loads(request.content)["requests"][0]
+            assert item["custom_id"] == "1"
+            return httpx.Response(200, json={"id": "batch_scheduled"})
+        if request.url.path.endswith("/results"):
+            item = {"custom_id": "1", "response": {"request_id": "batch-item", "status_code": 200,
+                "body": {"model": "mock", "choices": [{"finish_reason": "stop",
+                    "message": {"content": "{}"}}], "wekoya": {"cost": "0.10"}}}}
+            return httpx.Response(200, text=json.dumps(item))
+        return httpx.Response(200, json={"status": "completed"})
+
+    now = [1000]
+    app = create_portal(tmp_path, settings=settings, clock=lambda: now[0])
+    with httpx.Client(transport=httpx.MockTransport(provider)) as http:
+        bridge = BridgeClient(client=http, api_key="mock", base_url="https://example.test/v1",
+                              model="mock", prompt="extract")
+        scheduler = Scheduler(tmp_path, tasks_for(tmp_path, settings, bridge), lambda: now[0])
+        scheduler.tick()
+        with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+            headers = login(client, settings.demo_email)
+            assert client.get("/portal/config").json()["limits"]["batch_enabled"]
+            reply = client.post("/portal/upload", headers=headers, data={"authorized": "yes", "mode": "batch"},
+                                files={"files": ("demo.pdf", fixture.read_bytes(), "application/pdf")})
+            assert reply.status_code == 200
+        now[0] += 59
+        scheduler.tick()
+        assert not calls
+        now[0] += 1
+        scheduler.tick()
+        assert [path for method, path in calls if method == "POST"] == ["/v1/batches"]
+    with TestClient(app, base_url=LOCAL_ORIGIN) as reopened:
+        login(reopened, settings.demo_email)
+        assert reopened.get("/portal/state").json()["counts"]["routed"] == 1
+        data = reopened.get("/portal/traces/job:1").json()
+        assert data["summary"]["mode"] == "batch"
+        assert any(row["stage"] == "batch_active" for row in data["events"])
+
+def test_manual_drive_scan_works_with_automatic_scheduling_disabled(tmp_path, monkeypatch):
+    from app.operator_requests import OperatorRequests
+
+    drive, path = drive_setup(tmp_path, monkeypatch)
+    drive.files["incoming"] = INBOX
+    bridge = BridgeDouble()
+    settings = RuntimeSettings()
+    worker = Scheduler(tmp_path, tasks_for(tmp_path, settings, bridge), lambda: 1000,
+                       scheduled=False, manual=True)
+    assert not worker.tick()["scheduler_enabled"]
+    assert bridge.calls == 0
+    request, _ = OperatorRequests(tmp_path / "operator.sqlite").enqueue(
+        "drive", {"workspace": "test-admin", "email": "admin@example.test"}, 1000,
+    )
+    worker.tick()
+    assert drive.files["incoming"] == FAILED and bridge.calls == 1
+    repo = InvoiceJobRepository(path.with_suffix(".sqlite"))
+    assert any(row["metadata"].get("trigger_id") == request for row in repo.events(job=1))
+    assert OperatorRequests(tmp_path / "operator.sqlite").get(request, "test-admin")["state"] == "completed"

@@ -34,3 +34,5 @@ Use the same private worker and fenced processing paths for manual and scheduled
 Keep Gmail discovery explicitly scoped and bounded. Filter and screen locally before Bridge. Link administrator Gmail, portal and Drive sightings in their authorized workspace and reuse the canonical reserved Drive ID. Reviewer uploads remain isolated.
 
 Use the separately configured reviewer Drive container only after approval. Verify owner-only permissions and scoped parentage. Keep reviewer Drive IDs and credentials out of browser responses and preserve usage when expiring sensitive originals and results.
+
+Keep portal submission and rendering independent of the scheduler and private worker. Test offline queueing, browser reconnect, manual work with scheduling disabled, and scheduled ingestion without a browser. Distinguish mocked worker restart evidence from a verified Coolify restart.

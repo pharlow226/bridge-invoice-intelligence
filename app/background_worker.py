@@ -393,7 +393,7 @@ def tasks_for(root, settings, bridge):
             if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
                 with journal.locked() as saved:
                     eligible = {row["file_id"] for row in saved.get("gmail_attachments", {}).values()
-                                if row["complete"]}
+                                if row.get("complete") and row.get("file_id")}
                 runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
                 plan = runner.preview(scheduled_at=scheduled_at, eligible_file_ids=eligible)
                 runner.run(plan, bridge, eligible_file_ids=eligible)

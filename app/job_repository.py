@@ -280,6 +280,27 @@ class InvoiceJobRepository:
                    LEFT JOIN portal_processing_modes m ON m.job_id=j.id ORDER BY d.rowid DESC"""
             )]
 
+    def administrator_drive_documents(self) -> list[dict]:
+        """Read-only dashboard rows for jobs with a Drive sighting and no portal row."""
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute(
+                """SELECT 'drive-job:' || j.id AS document_id,
+                          COALESCE(w.name,'Drive invoice #' || j.id) AS filename,j.id AS job_id,
+                          j.state,j.request_id,j.cost_ngn,
+                          COALESCE(p.outcome_json,r.evidence_json) AS outcome_json,
+                          (SELECT source FROM document_sightings s WHERE s.job_id=j.id ORDER BY rowid LIMIT 1)
+                              AS source
+                   FROM invoice_jobs j
+                   LEFT JOIN demo_work w ON w.job_id=j.id
+                   LEFT JOIN processing_outcomes p ON p.job_id=j.id
+                   LEFT JOIN imported_receipts r ON r.job_id=j.id
+                   WHERE EXISTS (SELECT 1 FROM drive_sightings s WHERE s.job_id=j.id)
+                   AND NOT EXISTS (SELECT 1 FROM portal_documents d WHERE d.job_id=j.id)
+                   ORDER BY j.id DESC"""
+            )
+            return [dict(row) for row in rows]
+
     def portal_pdf(self, document_id: str) -> bytes | None:
         with closing(self._connect()) as db:
             row = db.execute("SELECT document FROM portal_documents WHERE document_id=?",

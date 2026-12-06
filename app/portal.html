@@ -45,7 +45,8 @@ background:#f7faf8;padding:1.4rem;border-left:1px solid #cadfd1;box-shadow:-12px
 <section><h2>Overview</h2><div id="counts"></div><p id="cost"></p><p id="allowance"></p></section>
 <section><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
 <label>PDF files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
-<label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Scheduled batch</option></select></label>
+<label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Next scheduled batch</option></select></label>
+<p id="batchAvailability"></p>
 <label><input type="checkbox" name="authorized" value="yes" required> These documents are synthetic or authorized for this demonstration.</label>
 <button id="uploadSubmit">Process now</button>
 <button type="button" id="sample">Queue synthetic sample</button>
@@ -82,7 +83,7 @@ background:#f7faf8;padding:1.4rem;border-left:1px solid #cadfd1;box-shadow:-12px
 </aside>
 <script>
 const find=id=>document.getElementById(id), message=text=>find("message").textContent=text;
-let csrf="", offset=0, paused=false;
+let csrf="", offset=0, paused=false, viewGeneration=0;
 let traces=[], selectedTrace="", traceVersion=0, stream=null, polling=null, cursor=0, seenEvents=new Set();
 let firstEvent=Infinity,lastEvent=0;
 const mobileInspector=matchMedia("(max-width:600px)");
@@ -106,12 +107,14 @@ function clearPrivateView(){
   find("usageSummary").textContent="";find("operations").replaceChildren();find("operationHistory").replaceChildren();
 }
 function signOutView(){
-  csrf="";closeInspector();selectedTrace="";traces=[];find("inspect").hidden=true;clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
+  viewGeneration++;csrf="";closeInspector();selectedTrace="";traces=[];find("inspect").hidden=true;clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
 }
 const naira=minor=>minor===null?"Unavailable":"NGN "+(minor/100).toFixed(2);
 async function loadUsage(){
+  const generation=viewGeneration;
   const params=new URLSearchParams(new FormData(find("usageFilter")));
   const data=await api("admin/usage?"+params);
+  if(generation!==viewGeneration)return;
   const t=data.totals, control=data.control;
   paused=control.paused;
   find("demoToggle").textContent=paused?"Resume reviewer admissions":"Pause reviewer inference";
@@ -132,7 +135,9 @@ function runtimeTime(seconds,zone){
   }).format(new Date(seconds*1000))+" "+(zone==="Africa/Lagos"?"WAT":zone);
 }
 async function loadOperations(){
+  const generation=viewGeneration;
   const data=await api("admin/operations");
+  if(generation!==viewGeneration)return;
   const runtime=data.runtime;
   const time=seconds=>runtimeTime(seconds,data.timezone);
   find("settings").textContent=`${runtime.online?"Worker online":"Worker offline"} · Scheduler ${runtime.scheduler_enabled?"enabled":"disabled or unavailable"} · Last heartbeat: ${time(runtime.heartbeat)} · Active reviewer attempts: ${data.active_jobs}`;
@@ -175,14 +180,28 @@ async function loadOperations(){
     row.append(button);return row;
   }));
 }
-async function load(){
+async function load({background=false}={}){
   const params=new URLSearchParams(new FormData(find("filter")));
   params.set("offset",offset);
+  const generation=viewGeneration;
   const state=await api("state?"+params);
+  if(generation!==viewGeneration)return;
   find("retry").hidden=true;
   find("batchMode").disabled=!state.limits.batch_enabled;
+  if(!state.limits.batch_enabled&&find("processingMode").value==="batch"){
+    find("processingMode").value="direct";
+  }
+  updateUploadButton();
+  find("batchAvailability").textContent=!state.limits.batch_enabled
+    ? "Scheduled batches are unavailable. Choose direct processing."
+    : !state.limits.worker_online ? "Batch uploads wait in the queue until the worker is back online."
+    : "Batch uploads wait for the next eligible scheduled submission.";
+  if(!state.limits.scheduler_enabled&&state.records.some(record=>record.mode==="batch"&&record.state==="queued")){
+    find("batchAvailability").textContent+=" Existing batch jobs stay queued until scheduling resumes.";
+  }
   csrf=state.csrf;
   find("loginPanel").hidden=true;find("workspace").hidden=false;find("logout").hidden=false;find("inspect").hidden=false;
+  const recordsChanged=JSON.stringify(traces)!==JSON.stringify(state.records);
   traces=state.records;
   find("counts").replaceChildren(...Object.entries(state.counts).map(([name,count])=>{
     const card=element("div",name);card.append(element("strong",count));return card;
@@ -191,7 +210,9 @@ async function load(){
   find("cost").textContent=state.reported_total_ngn===null
     ?"No inference costs recorded."
     :"Known reported cost: NGN "+state.reported_total_ngn;
-  const service=state.limits.live_inference
+  const service=!state.limits.worker_online
+    ? "The worker is offline. Submitted invoices stay queued and processing resumes when the worker returns."
+    : state.limits.live_inference
     ?"Eligible uploads wait in the queue until a slot is available."
     :"Live inference is temporarily unavailable. Uploads stay queued and existing results remain accessible.";
   const reset=state.usage?.resets_at?.replace("T"," ");
@@ -201,13 +222,17 @@ async function load(){
   const quota = state.usage?.remaining_documents === 0
     ? " Daily allowance reached. Existing results remain available and queued items can proceed after reset." : "";
   find("allowance").textContent += " " + service + quota;
-  find("records").replaceChildren(...state.records.map(record=>{
+  if(!background||recordsChanged) {
+    find("records").replaceChildren(...state.records.map(record=>{
     const row=element("li",[record.filename,record.invoice_number,record.destination||record.state].filter(Boolean).join(" · ")+" ");
     const button=element("button","Details");
     button.onclick=async()=>{try{
+      const generation=viewGeneration;
       const data=await api("documents/"+record.document_id);
+      if(generation!==viewGeneration)return;
       find("detailTitle").textContent=data.filename;
       find("pdf").href="/portal/documents/"+data.document_id+"/pdf";
+      find("pdf").hidden=!data.download_available;
       find("json").textContent=JSON.stringify(data,null,2);
       find("detail").hidden=false;
     }catch(error){message(error.message)}};
@@ -215,10 +240,11 @@ async function load(){
     inspect.onclick=()=>openInspector("job:"+record.job_id);
     row.append(button," ",inspect);return row;
   }));
-  if(!state.records.length)find("records").append(element("li","No invoices match."));
+    if(!state.records.length)find("records").append(element("li","No invoices match."));
+  }
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
   find("settingsPanel").hidden=state.role!=="admin";
-  if(state.role==="admin"){
+  if(state.role==="admin"&&!background){
     await loadOperations();
     await loadUsage();
   }
@@ -232,7 +258,7 @@ function handler(id, action){
 handler("login",async()=>{const form=find("login"),data=new FormData(form);
   form.reset();
   await api("login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(data))});
-  offset=0;await refreshWorkspace();
+  viewGeneration++;offset=0;await refreshWorkspace();
 });
 handler("logout",async()=>{await api("logout",{method:"POST"});signOutView()});
 handler("filter",async()=>{offset=0;await load()});
@@ -248,7 +274,10 @@ handler("upload",async()=>{
     await openInspector(item.new_job?"job:"+item.job_id:item.execution);
   }
 });
-find("processingMode").onchange=()=>{find("uploadSubmit").textContent=find("processingMode").value==="batch"?"Queue native batch":"Process now";};
+function updateUploadButton(){
+  find("uploadSubmit").textContent=find("processingMode").value==="batch"?"Upload & queue for scheduled batch":"Upload & process now";
+}
+find("processingMode").onchange=updateUploadButton;
 handler("sample",async()=>{const data=await api("sample",{method:"POST"});message(data.queued[0].new_job?"Synthetic invoice queued.":"Sample linked to its existing job.");offset=0;await load()});
 handler("usageFilter",loadUsage);
 handler("refreshOperations",loadOperations);
@@ -426,4 +455,19 @@ async function refreshWorkspace(){
 }
 handler("retry",refreshWorkspace);
 refreshWorkspace();
+let refreshing=false;
+setInterval(async()=>{
+  if(!csrf||refreshing||document.visibilityState==="hidden")return;
+  refreshing=true;
+  const generation=viewGeneration;
+  try{await load({background:true});}
+  catch(error){
+    if(generation!==viewGeneration)return;
+    if(error.status===401)signOutView();
+    else{
+      find("retry").hidden=false;
+      find("allowance").textContent="Dashboard status is temporarily unavailable. Retry to refresh it.";
+    }
+  }finally{refreshing=false;}
+},5000);
 </script></body></html>

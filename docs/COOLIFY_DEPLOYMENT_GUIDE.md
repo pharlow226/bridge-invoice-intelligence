@@ -104,3 +104,5 @@ For scheduler and administrator manual controls, use the supported Compose envir
 Use the [Gmail runtime and provenance reference](GMAIL_INTAKE_VERIFICATION.md) for the dedicated inbox filter, separate token, administrator Drive handoff, and synthetic allowlist. Keep intake off until authorized.
 
 For optional reviewer Drive storage, provision the separate reviewer token mount and owner-only container documented in [reviewer Drive storage](REVIEWER_DRIVE_STORAGE.md). Keep reviewer storage and live inference disabled pending approved verification.
+
+Use the [scheduler acceptance guide](SCHEDULER_ACCEPTANCE.md) to distinguish initial portal availability from active private execution. After approval, verify the running worker, persistent state, scheduled trigger history and restart behavior independently of a browser session.

@@ -116,7 +116,7 @@ class DemoRun:
             folders = self._folders(state)
             self.jobs.recover_expired(self.clock())
             for row in self.jobs.demo_snapshot()["jobs"]:
-                if row["state"] == "extracted" and row["outcome_json"]:
+                if row["file_id"] and row["state"] == "extracted" and row["outcome_json"]:
                     outcome = json.loads(row["outcome_json"])
                     self._record_usage(row["id"], outcome)
                     self._route(folders, row["id"], row["file_id"], row["sha256"],

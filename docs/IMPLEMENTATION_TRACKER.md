@@ -135,3 +135,9 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 
 - [x] Implement private per-workspace Drive provisioning, storage handoff, scoped proxy access, routing and retention.
 - [ ] Approve dedicated reviewer OAuth, verify real folder isolation and cleanup, then approve controlled live reviewer inference. See [reviewer Drive storage](REVIEWER_DRIVE_STORAGE.md).
+
+## Scheduler acceptance
+
+- [x] Verify actual scheduled task wiring without browser sessions, manual Drive with scheduling off, and delayed portal uploads using mocks.
+- [x] Verify administrator Drive dashboard results and native batch schedule gating with mocks.
+- [ ] Confirm hosted restart and approved live scheduled discovery and batch runs. See [scheduler acceptance](SCHEDULER_ACCEPTANCE.md).

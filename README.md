@@ -96,3 +96,5 @@ Administrator manual operations and scheduled execution use the same private wor
 Gmail intake uses bounded read-only discovery, local attachment screening and a resumable Drive handoff. The administrator portal shares the Drive queue when configured. Reviewer uploads remain workspace-isolated. See [Gmail intake verification](docs/GMAIL_INTAKE_VERIFICATION.md).
 
 The optional [reviewer Drive storage](docs/REVIEWER_DRIVE_STORAGE.md) keeps originals in private per-reviewer Drive workspaces. The portal authorizes and proxies originals, and SQLite retains the queue, results and usage evidence. Live reviewer activation remains gated.
+
+The daemon discovers configured Drive and Gmail intake without a browser session. The portal reports worker availability and refreshes persisted invoice states in the background. [Scheduler acceptance and live gates](docs/SCHEDULER_ACCEPTANCE.md)

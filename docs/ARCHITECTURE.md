@@ -78,3 +78,7 @@ Gmail filters and checks each attachment locally. Eligible administrator uploads
 ### Reviewer Drive originals
 
 The optional reviewer backend uses a dedicated owner-only Drive container with one private child per workspace. Web uploads are staged in SQLite until verified transfer. The private worker uses the shared fenced engine and confines routing to that child's folder set. The web portal serves originals through the existing authorization boundary. [Storage and retention](REVIEWER_DRIVE_STORAGE.md)
+
+### Browser-independent operation
+
+The private worker runs on its own cadence and the portal reads durable queue and outcome state. Administrator Drive and Gmail discovery share fenced jobs with manual operations. Direct upload polling and recovery continue independently of automatic discovery. [Scheduler acceptance](SCHEDULER_ACCEPTANCE.md)

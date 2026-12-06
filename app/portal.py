@@ -241,7 +241,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         return {"files": settings.max_files, "size": settings.max_file_bytes, "pages": settings.max_pages,
                 "daily": settings.daily_files, "concurrent": settings.max_concurrent,
                 "retention_hours": settings.retention_hours,
-                "batch_enabled": bool(settings.batch_enabled and runtime.get("online")
+                "worker_online": bool(runtime.get("online")),
+                "scheduler_enabled": bool(runtime.get("scheduler_enabled")),
+                "batch_enabled": bool(settings.batch_enabled and runtime.get("scheduler_enabled")
                                       and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")
                                       and not (session["role"] == "admin"
                                                and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"))),
@@ -254,10 +256,16 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         return {"limits": configuration(session),
                 "usage": usage.summary(session["email"]) if session["role"] == "reviewer" else None}
 
+    def dashboard_documents(session, repository):
+        records = repository.portal_documents()
+        if session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+            records.extend(repository.administrator_drive_documents())
+        return records
+
     @portal.get("/portal/state")
     def state(request: Request, offset: int = 0, q: str = "", status: str = ""):
         session = identity(request)
-        records = jobs(session).portal_documents()
+        records = dashboard_documents(session, jobs(session))
         counts = {key: 0 for key in ("queued", "claimed", "submitting", "uncertain", "extracted", "routed")}
         seen = set()
         known_costs = []
@@ -409,9 +417,10 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def detail(request: Request, doc_id: str):
         session = identity(request)
         repository = jobs(session)
-        document = next((d for d in repository.portal_documents() if d["document_id"] == doc_id), None)
+        document = next((d for d in dashboard_documents(session, repository) if d["document_id"] == doc_id), None)
         if document is None or expired(session, document):
             raise HTTPException(404, "Invoice not found.")
+        document["download_available"] = not doc_id.startswith("drive-job:")
         document.pop("sha256", None)
         document.pop("first_received", None)
         document["outcome"] = json.loads(document.pop("outcome_json") or "null")

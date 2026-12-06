@@ -75,3 +75,7 @@
 ## 2026-12-06 — Isolated reviewer Drive storage
 
 - Added private reviewer workspace provisioning, verified Drive originals, idempotent routing, server-side PDF access and retention cleanup. Kept the existing administrator Drive integration unchanged.
+
+## 2026-12-06 — Autonomous execution acceptance
+
+- Added worker-offline status, background invoice refresh and administrator Drive result visibility. Fixed filtered Gmail checkpoints lacking Drive file IDs. Verified browser-independent task execution and deferred batch submission with mocks.
