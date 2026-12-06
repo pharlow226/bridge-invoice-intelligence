@@ -7,7 +7,7 @@
 | Administrator Drive OAuth, workflow folders, hash, upload and routing | Historical live provider pilot | Hosted worker with dedicated mounts and restart |
 | Bridge direct PDF and Decimal decision | Historical live pilot, 2.601 s and NGN 1.74 reported | One fresh synthetic request |
 | Single discovery, multiple queued invoices, worker restart | Local integration with Drive and Bridge doubles | One hosted scan and verified queue drain |
-| Gmail filtering, upload reconciliation and handoff, independent Drive scheduling | Local integration with mocks | Live refresh verified from operator output. Synthetic inbox screening and handoff pending |
+| Gmail filtering, upload reconciliation and handoff, independent Drive scheduling | Local integration with mocks | Live refresh verified from operator output. Exact-message synthetic screening verified. Broad discovery and handoff pending |
 | Administrator and reviewer batch selection and settlement | Local integration with mocks | One native PDF canary with the approved Gemini model |
 | Authentication, quota, workspace access and expenditure | Local HTTP integration and existing browser evidence | Hosted reviewer sign-in and scoped invoice |
 | Reviewer private Drive originals and retention | Local integration with mocks | Dedicated OAuth, owner-only folders, expiry |
@@ -119,3 +119,7 @@ The table lists the resolved Compose defaults. An empty value delegates to the a
 | `DAILY_REPORT_CRON` | Daily report schedule in APP_TIMEZONE | Optional | `55 23 * * *` | Worker | No |
 | `OAUTH_HOST_DIR` | Host directory for admin Drive and Gmail tokens | Mount must exist | `/var/lib/bridge-invoice/credentials` | Worker | No |
 | `REVIEWER_OAUTH_HOST_DIR` | Host directory for reviewer Drive token | Mount must exist | `/var/lib/bridge-invoice/reviewer-credentials` | Web + worker | No |
+
+On 6 December 2026 the first live screen reported one inspected attachment, zero eligible and one skip. The MIME filter treated any Content-ID as inline and applied INLINE_ATTACHMENT to a PDF explicitly marked as an attachment. The corrected filter honors the disposition and uses Content-ID as an inline hint for images without a disposition. The isolated live rerun reported messages=1, inspected=1, eligible=1, uploaded=0, skipped=0, duplicates=0, review=0, previous=0, skip_reasons=none and fixture_sha256=match. This verifies authentication, exact Message-ID lookup, attachment retrieval, PDF validation, fingerprinting and relevance screening. The screen made zero Bridge requests.
+
+Next approval gate: transfer the same hash-verified synthetic PDF to the configured Drive inbox with inference disabled and a query scoped to the exact message. Verify original bytes, one canonical job, Gmail provenance and replay without another upload. Broad mailbox discovery remains a separate check.

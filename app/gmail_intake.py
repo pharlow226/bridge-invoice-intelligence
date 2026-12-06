@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import time
+from collections import Counter
 from email.utils import parseaddr
 from pathlib import Path
 
@@ -40,6 +41,8 @@ class GmailIntake:
         self.max_messages, self.max_attachments, self.lookback = max_messages, max_attachments, lookback
         self.ignore_inline, self.screen, self.uncertain = ignore_inline, screen, uncertain
         self.stats = {}
+        self.skip_reasons = Counter()
+        self.screened_digests = set()
 
     @classmethod
     def from_environment(cls, settings):
@@ -98,6 +101,8 @@ class GmailIntake:
 
     def ingest(self, engine, drive, journal, *, scheduled_at=None):
         repo = engine.jobs
+        self.skip_reasons.clear()
+        self.screened_digests.clear()
         self.stats = dict(messages=0, inspected=0, eligible=0, uploaded=0, skipped=0, duplicates=0, review=0, previous=0)
         with journal.locked() as state:
             inbox = state["folders"]["01_Incoming_Invoices"] if drive is not None else None
@@ -142,6 +147,7 @@ class GmailIntake:
                     payload, eligible = self._message(message_id)
                     repo.trace(message_trace, "gmail_message", source="gmail", once=True)
                     if not eligible:
+                        self.skip_reasons["SENDER_FILTER"] += 1
                         repo.trace(message_trace, "gmail_skip", source="gmail", status="skipped",
                                    code="SENDER_FILTER", once=True)
                     else:
@@ -186,13 +192,16 @@ class GmailIntake:
         repo.trace(trace, "gmail_message", source="gmail", once=True)
         repo.trace(trace, "gmail_inspected", source="gmail", once=True)
         headers = {h["name"].casefold(): h["value"] for h in part.get("headers", [])}
-        inline = headers.get("content-disposition", "").lower().startswith("inline") or "content-id" in headers
+        disposition = headers.get("content-disposition", "").partition(";")[0].strip().casefold()
+        inline = disposition == "inline" or (not disposition and "content-id" in headers
+                                              and part.get("mimeType", "").startswith("image/"))
         pdf_hint = part.get("filename", "").lower().endswith(".pdf") or part.get("mimeType") == "application/pdf"
         code = ("INLINE_ATTACHMENT" if inline and self.ignore_inline else
                 "UNSUPPORTED_ATTACHMENT" if not pdf_hint else
                 "SIZE_LIMIT" if not 0 < body.get("size", 0) <= self.max_bytes else None)
 
         def skip(reason, *, review=False):
+            self.skip_reasons[reason] += 1
             repo.trace(trace, "gmail_skip", source="gmail", status="skipped", code=reason, once=True)
             checkpoints[source] = {"complete": True, "outcome": reason}
             self.stats["review" if review else "skipped"] += 1
@@ -216,6 +225,8 @@ class GmailIntake:
         repo.trace(trace, "file_validated", source="gmail", started=started, once=True)
         started = stamp()
         digest = hashlib.sha256(pdf).hexdigest()
+        if drive is None:
+            self.screened_digests.add(digest)
         repo.trace(trace, "fingerprint", source="gmail", started=started, once=True)
         started = stamp()
         known = repo.job_for_digest(digest)
@@ -273,7 +284,10 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--approve-gmail-readonly", action="store_true")
     mode.add_argument("--inspect-message-id", help="Screen one synthetic email by its Message-ID without transferring it.")
+    parser.add_argument("--expected-pdf", type=Path, help="Compare the screened attachment with this local synthetic fixture.")
     args = parser.parse_args()
+    if args.expected_pdf and not args.inspect_message_id:
+        parser.error("--expected-pdf requires --inspect-message-id.")
     if args.inspect_message_id:
         from app.drive_state import DriveState
         from app.job_repository import InvoiceJobRepository
@@ -285,6 +299,7 @@ def main():
             parser.error("Use the single Message-ID from the synthetic email's Show original page.")
         logging.disable(logging.CRITICAL)
         try:
+            expected_digest = hashlib.sha256(args.expected_pdf.read_bytes()).hexdigest() if args.expected_pdf else None
             os.environ.update(
                 GMAIL_SEARCH_QUERY=f"in:inbox rfc822msgid:{message_id}", GMAIL_LABEL_IDS="",
                 GMAIL_ALLOWED_SENDERS="", GMAIL_MAX_MESSAGES_PER_SCAN="1", GMAIL_LOOKBACK_DAYS="1",
@@ -301,6 +316,13 @@ def main():
         except Exception:
             parser.exit(1, "Gmail screening failed. Check the credential and synthetic email.\n")
         print(", ".join(f"{key}={value}" for key, value in intake.stats.items()))
+        print("skip_reasons=" + (", ".join(f"{code}:{count}" for code, count in sorted(intake.skip_reasons.items()))
+                                 or "none"))
+        if expected_digest:
+            matches = intake.screened_digests == {expected_digest}
+            print("fixture_sha256=" + ("match" if matches else "mismatch_or_unavailable"))
+            if not matches:
+                parser.exit(2)
         if not intake.stats["messages"]:
             parser.exit(2, "No matching inbox message was found.\n")
         return

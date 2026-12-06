@@ -150,4 +150,6 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [ ] Publish the audited release and update recorded demonstration evidence after hosted verification.
 
 - [x] On 6 December 2026 the operator's PowerShell output confirmed that the separate Gmail OAuth client and saved token exist and that live token refresh succeeded. The credential paths are ignored and untracked. Gmail discovery and Drive handoff remain separate live checks.
-- [ ] Approve and run the read-only synthetic Gmail screening gate. See [Gmail verification](GMAIL_INTAKE_VERIFICATION.md).
+
+- [x] Verify isolated live Gmail screening and fixture hash. See [Gmail verification](GMAIL_INTAKE_VERIFICATION.md).
+- [ ] Next approval gate: transfer the same hash-verified synthetic PDF to the configured Drive inbox with inference disabled and a query scoped to the exact message. Verify original bytes, one canonical job, Gmail provenance and replay without another upload. Broad mailbox discovery remains a separate check.

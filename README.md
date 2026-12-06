@@ -108,3 +108,5 @@ The full local suite passed 140 tests. The earlier Bridge and Drive pilot remain
 Production Gmail discovery defaults to `in:inbox has:attachment filename:pdf -in:spam -in:trash` for the business mailbox. Labels and sender allowlists are optional. The adapter screens PDF attachments locally before Drive handoff and records uncertain PDFs for intake review. Discovery defaults to a seven-day window and up to 50 messages and 50 attachments per pass. An interrupted scan retains its date bounds and cursor. A subsequent scan can extend the lower bound to cover time since the last completed scan. Messages must satisfy the current Inbox policy.
 
 See the [Gmail verification guide](docs/GMAIL_INTAKE_VERIFICATION.md).
+
+Live Gmail screening verified one synthetic PDF against its fixture hash. Inbox-wide discovery and Drive transfer are pending. [Gmail verification guide](docs/GMAIL_INTAKE_VERIFICATION.md)

@@ -1,10 +1,12 @@
 import base64
+import hashlib
 import io
 import json
 from pathlib import Path
 from unittest.mock import Mock
 
 import pypdfium2 as pdfium
+import pytest
 
 from app.drive_state import DriveState
 from app.execution_events import triggered
@@ -138,22 +140,35 @@ def test_portal_reuses_uncertain_gmail_transfer_for_same_bytes(tmp_path):
     assert {call.args[-1] for call in drive.upload_smoke_pdf.call_args_list} == {"reserved"}
     assert repo.first_source(first) == "gmail"
 
-def test_default_inbox_screen_accepts_unknown_sender_and_generic_subject(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pdf_headers", [
+    [],
+    [{"name": "Content-Disposition", "value": 'Attachment; filename="clear-.pdf"'},
+     {"name": "Content-ID", "value": "<pdf-id>"}],
+    [{"name": "Content-ID", "value": "<pdf-id>"}],
+])
+def test_default_inbox_screen_accepts_unknown_sender_and_generic_subject(tmp_path, monkeypatch, pdf_headers):
     api, gmail, drive, journal, repo = fixture(tmp_path)
     gmail.get.return_value.execute.return_value = {"payload": {
         "headers": [{"name": "From", "value": "unknown@example.test"},
                     {"name": "Subject", "value": "Documents"}],
         "parts": [
-            {"filename": "document.pdf", "body": {"size": len(PDF), "data": encode(PDF)}},
+            {"filename": "clear-.pdf", "mimeType": "application/pdf", "headers": pdf_headers,
+             "body": {"size": len(PDF), "data": encode(PDF)}},
             {"filename": "brochure.pdf", "body": {"size": len(PDF), "data": encode(PDF)}},
-            {"filename": "signature.png", "body": {"size": 10}},
+            {"filename": "signature.png", "mimeType": "image/png",
+             "headers": [{"name": "Content-ID", "value": "<image-id>"}], "body": {"size": 10}},
         ],
     }}
     screening = Mock(side_effect=["likely", "irrelevant"])
     monkeypatch.setattr("app.gmail_intake.screen_pdf", screening)
     intake = GmailIntake(api, query=DEFAULT_QUERY)
-    assert intake.ingest(ProcessingEngine(repo, lambda: 10), None, journal) == 0
+    with triggered("manual", "op:screening"):
+        assert intake.ingest(ProcessingEngine(repo, lambda: 10), None, journal) == 0
     assert intake.stats["eligible"] == 1 and intake.stats["skipped"] == 2
+    assert intake.screened_digests == {hashlib.sha256(PDF).hexdigest()}
+    assert intake.skip_reasons == {"INLINE_ATTACHMENT": 1, "IRRELEVANT_PDF": 1}
+    events = repo.events(execution="op:screening")
+    assert {event["code"] for event in events if event["stage"] == "gmail_skip"} == set(intake.skip_reasons)
     assert not repo.demo_snapshot()["jobs"]
     assert gmail.list.call_args.kwargs["labelIds"] == []
     assert DEFAULT_QUERY in gmail.list.call_args.kwargs["q"]

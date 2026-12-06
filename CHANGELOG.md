@@ -89,3 +89,7 @@
 ## 2026-12-06 — Gmail release verification
 
 - Recorded successful live Gmail OAuth token refresh. Added optional sender and label filters for business Inbox discovery and an isolated single-message screening command.
+
+## 2026-12-06 — Gmail MIME attachment screening
+
+- Honor explicit MIME attachment disposition. Show safe reason counts and optional fixture hash verification in the isolated screening command.
