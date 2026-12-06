@@ -59,3 +59,7 @@ Dockerfile, compose configuration, `.env.example`, `.gitignore`, health endpoint
 
 ## Acceptance
 Demonstrate real Bridge inference on a document, verified JSON, deterministic acceptance/review, duplicate prevention, persisted audit, Drive routing and restart recovery. Show actual model/cost/latency evidence. Publish clean repository and short demo only after tests. No claims of production readiness from synthetic data alone.
+
+## Commercial roadmap
+
+Prioritize the manually triggered Drive demonstration and preserve the current release baseline. Planned autonomous operations add structured exceptions, Gmail intake, scheduling, batch inference, reporting and a private worker. A later Accounts Payable Intelligence extension would integrate trusted procurement and accounting records. See the [exception roadmap](INVOICE_EXCEPTION_ROADMAP.md).

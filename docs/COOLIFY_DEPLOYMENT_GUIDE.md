@@ -92,3 +92,9 @@ GOOGLE_DRIVE_OAUTH_TOKEN_FILE=/run/credentials/drive-oauth-token.json
 The Dockerfile and settings have been prepared locally. `python -m pytest -q` with the local evaluation dependency path returned **55 passed in 4.11s**. The first `pip wheel --no-deps` attempt could not reach PyPI from the sandbox (WinError 10013). The approved retry built the wheel from a workspace copy containing only `app/` and `pyproject.toml`. A local Uvicorn process started from that wheel on `0.0.0.0` with Bridge and Google environment variables removed. The check confirmed `/health`, the three branding pages, canonical and Open Graph metadata, the image assets, and GitHub link destinations.
 
 Docker is unavailable in this workspace, so no image build, Linux permission test, or container launch was performed here. Coolify configuration, DNS, deployment, OAuth consent, and paid requests remain pending.
+
+## Authenticated portal and reviewer ledger
+
+The public Coolify site remains credential-free. Keep the portal runtime template dormant until the authenticated deployment is reviewed. The administrator and reviewer password variables, session secret, upload limits, unified admission ledger and response-based expenditure reports are detailed in [portal runtime and billing](PORTAL_RUNTIME_AND_BILLING.md). Preserve the account, workspace and usage SQLite files across redeployments. Supply the future worker with the inference key only at runtime.
+
+See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.

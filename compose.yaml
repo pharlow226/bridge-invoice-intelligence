@@ -1,0 +1,88 @@
+x-reviewer: &reviewer
+  PORTAL_DATA_DIR: /data/portal
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-samuel@faloyesamuel.com}
+  DEMO_EMAIL: ${DEMO_EMAIL:-demo@faloyesamuel.com}
+  DEMO_ENABLED: ${DEMO_ENABLED:-false}
+  DEMO_LIVE_INFERENCE_ENABLED: ${DEMO_LIVE_INFERENCE_ENABLED:-false}
+  DEMO_MAX_FILES_PER_UPLOAD: ${DEMO_MAX_FILES_PER_UPLOAD:-3}
+  DEMO_MAX_FILES_PER_DAY: ${DEMO_MAX_FILES_PER_DAY:-5}
+  DEMO_MAX_FILE_SIZE_MB: ${DEMO_MAX_FILE_SIZE_MB:-5}
+  DEMO_MAX_PDF_PAGES: ${DEMO_MAX_PDF_PAGES:-5}
+  DEMO_MAX_CONCURRENT_JOBS: ${DEMO_MAX_CONCURRENT_JOBS:-1}
+  DEMO_RETENTION_HOURS: ${DEMO_RETENTION_HOURS:-24}
+  WEKOYA_BATCH_ENABLED: ${WEKOYA_BATCH_ENABLED:-false}
+  ADMIN_SHARED_DRIVE_QUEUE: ${ADMIN_SHARED_DRIVE_QUEUE:-true}
+  DRIVE_STATE_FILE: /data/drive-state.json
+  APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Lagos}
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.portal
+    command: ["python", "-m", "app.portal", "--origin", "https://bridge.faloyesamuel.com", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *reviewer
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:?Configure a private runtime session secret}
+      SESSION_EXPIRY_HOURS: ${SESSION_EXPIRY_HOURS:-8}
+    expose: ["8000"]
+    volumes:
+      - state:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/health',headers={'Host':'bridge.faloyesamuel.com'}),timeout=5).close()"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+    restart: unless-stopped
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.portal
+    command: ["python", "-m", "app.background_worker"]
+    environment:
+      <<: *reviewer
+      WORKER_ENABLED: ${WORKER_ENABLED:-true}
+      WORKER_DIRECT_ENABLED: ${WORKER_DIRECT_ENABLED:-false}
+      WORKER_DRIVE_INFERENCE_ENABLED: ${WORKER_DRIVE_INFERENCE_ENABLED:-false}
+      WORKER_BATCH_PDF_VERIFIED: ${WORKER_BATCH_PDF_VERIFIED:-false}
+      WEKOYA_API_KEY: ${WEKOYA_API_KEY:-}
+      WEKOYA_BASE_URL: ${WEKOYA_BASE_URL:-https://wekoya-api.wekoya.tech/v1}
+      WEKOYA_MODEL: ${WEKOYA_MODEL:-}
+      GOOGLE_DRIVE_ROOT_ID: ${GOOGLE_DRIVE_ROOT_ID:-}
+      GOOGLE_DRIVE_AUTH_MODE: ${GOOGLE_DRIVE_AUTH_MODE:-oauth}
+      GOOGLE_DRIVE_OAUTH_TOKEN_FILE: ${GOOGLE_DRIVE_OAUTH_TOKEN_FILE:-/run/credentials/drive-oauth-token.json}
+      DRIVE_DISCOVERY_ENABLED: ${DRIVE_DISCOVERY_ENABLED:-false}
+      GMAIL_DISCOVERY_ENABLED: ${GMAIL_DISCOVERY_ENABLED:-false}
+      GMAIL_OAUTH_TOKEN_FILE: ${GMAIL_OAUTH_TOKEN_FILE:-/run/credentials/gmail-oauth-token.json}
+      GMAIL_QUERY: ${GMAIL_QUERY:-}
+      GMAIL_LABEL_IDS: ${GMAIL_LABEL_IDS:-}
+      DRIVE_SCAN_INTERVAL_MINUTES: ${DRIVE_SCAN_INTERVAL_MINUTES:-5}
+      GMAIL_SCAN_INTERVAL_MINUTES: ${GMAIL_SCAN_INTERVAL_MINUTES:-5}
+      PORTAL_POLL_SECONDS: ${PORTAL_POLL_SECONDS:-5}
+      BATCH_SUBMIT_INTERVAL_MINUTES: ${BATCH_SUBMIT_INTERVAL_MINUTES:-60}
+      BATCH_POLL_INTERVAL_MINUTES: ${BATCH_POLL_INTERVAL_MINUTES:-5}
+      RETRY_INTERVAL_MINUTES: ${RETRY_INTERVAL_MINUTES:-30}
+      DAILY_REPORT_CRON: "${DAILY_REPORT_CRON:-55 23 * * *}"
+    volumes:
+      - state:/data
+      - type: bind
+        source: ${OAUTH_HOST_DIR:-/var/lib/bridge-invoice/credentials}
+        target: /run/credentials
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; from pathlib import Path; from app.background_worker import read_status; now=time.time(); s=read_status(Path(os.environ['PORTAL_DATA_DIR']),now); assert 0<=now-s.get('heartbeat',0)<=300"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+    stop_grace_period: 3m
+    restart: unless-stopped
+
+volumes:
+  state:

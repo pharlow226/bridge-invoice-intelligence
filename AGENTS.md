@@ -18,3 +18,11 @@ For every significant feature, architectural change, security improvement, integ
 3. Commit the implementation and its documentation together. Push only changes approved for public release. An approved publication milestone remains open until the approved changes are synchronized with GitHub.
 
 Keep the README current on the business problem, architecture, workflow, stack, Bridge and Drive integration, SQLite safeguards, duplicate prevention, failure recovery, financial validation, credential security, verified tests, measured evaluation and inference metrics, demonstration URL, setup and deployment. Identify pending functionality and limitations. Never publish credentials, OAuth tokens, private interview materials, or held-out answers.
+
+Run the Stage 5E dashboard on loopback only. Keep operational endpoints separate from the public FastAPI app. Allow only approved synthetic bytes in demonstration runs and require a fresh preview and explicit live approval. The strict limit is one new Bridge request per run.
+
+Preserve the 16-field Bridge schema, saved task configuration, evaluation dataset and verified receipts for the application release. Bridge supplies document observations. Python owns validation, structured business decisions and routing. Processed records have passed configured validation. Payment authorization and execution remain outside scope. Never use uncalibrated model confidence to accept invoices automatically. Future schema changes require versioning, migration, regression tests and fresh approved evaluation.
+
+Use the shared Stage 6A processing engine for future Drive, Gmail and portal adapters. Keep workspace scope explicit. Future accounts, model or quota changes require scoped tests and the applicable authorization gate. Do not expose new upload or inference surfaces before reviewer isolation and billing controls are verified.
+
+Preserve the frozen interactive release scope and the reviewer limits documented in docs/REVIEWER_PORTAL_RELEASE.md. Apply daily document quotas per reviewer and the shared active-job limit across inference modes before enabling billable processing. Keep portal sessions and documents workspace-scoped. Derive operational health from runtime evidence and keep credentials out of the UI.

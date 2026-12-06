@@ -6,6 +6,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from app.invoice_policy import add_business_duplicate, invoice_identity
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS invoice_jobs (
     id INTEGER PRIMARY KEY,
@@ -25,10 +27,72 @@ CREATE TABLE IF NOT EXISTS drive_sightings (
     job_id INTEGER NOT NULL REFERENCES invoice_jobs(id),
     PRIMARY KEY (file_id, revision)
 );
+CREATE TABLE IF NOT EXISTS document_sightings (
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    job_id INTEGER NOT NULL REFERENCES invoice_jobs(id),
+    PRIMARY KEY (source, external_id, revision)
+);
+CREATE TABLE IF NOT EXISTS portal_documents (
+    document_id TEXT PRIMARY KEY,
+    job_id INTEGER NOT NULL REFERENCES invoice_jobs(id),
+    filename TEXT NOT NULL,
+    document BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS portal_processing_modes (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
+    mode TEXT NOT NULL CHECK(mode IN ('direct','batch'))
+);
+INSERT OR IGNORE INTO document_sightings (source, external_id, revision, job_id)
+SELECT 'drive', file_id, revision, job_id FROM drive_sightings;
+CREATE TABLE IF NOT EXISTS invoice_identity (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
+    supplier TEXT NOT NULL,
+    invoice_number TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS invoice_identity_match ON invoice_identity (supplier, invoice_number);
+CREATE TABLE IF NOT EXISTS processing_outcomes (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
+    outcome_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS job_transitions (
+    id INTEGER PRIMARY KEY,
+    job_id INTEGER NOT NULL REFERENCES invoice_jobs(id),
+    previous_state TEXT,
+    next_state TEXT NOT NULL,
+    fence INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER IF NOT EXISTS audit_job_creation AFTER INSERT ON invoice_jobs
+BEGIN
+    INSERT INTO job_transitions (job_id, next_state, fence) VALUES (NEW.id, NEW.state, NEW.fence);
+END;
+CREATE TRIGGER IF NOT EXISTS audit_job_transition AFTER UPDATE OF state, fence ON invoice_jobs
+WHEN OLD.state != NEW.state OR OLD.fence != NEW.fence
+BEGIN
+    INSERT INTO job_transitions (job_id, previous_state, next_state, fence)
+    VALUES (NEW.id, OLD.state, NEW.state, NEW.fence);
+END;
 CREATE TABLE IF NOT EXISTS imported_receipts (
     job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
     request_id TEXT NOT NULL UNIQUE,
     evidence_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS demo_work (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
+    file_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    outcome_json TEXT
+);
+CREATE TABLE IF NOT EXISTS demo_events (
+    id INTEGER PRIMARY KEY,
+    job_id INTEGER NOT NULL REFERENCES invoice_jobs(id),
+    file_id TEXT NOT NULL,
+    event TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(job_id, file_id, event)
 );
 """
 
@@ -42,6 +106,16 @@ class InvoiceJobRepository:
             if connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
                 raise RuntimeError("SQLite job repository requires WAL mode")
             connection.executescript(SCHEMA)
+            with connection:
+                for job_id, extraction in connection.execute(
+                    """SELECT j.id,j.extraction_json FROM invoice_jobs j
+                       JOIN imported_receipts r ON r.job_id=j.id
+                       LEFT JOIN invoice_identity i ON i.job_id=j.id WHERE i.job_id IS NULL"""
+                ):
+                    identity = invoice_identity(json.loads(extraction))
+                    if identity:
+                        connection.execute("INSERT OR IGNORE INTO invoice_identity VALUES (?,?,?)",
+                                           (job_id, *identity))
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=5)
@@ -49,32 +123,81 @@ class InvoiceJobRepository:
         return connection
 
     def discover(self, file_id: str, revision: str, document: bytes) -> int:
+        return self.register_document("drive", file_id, revision, document)[0]
+
+    def register_document(self, source: str, external_id: str, revision: str, document: bytes,
+                          *, filename: str | None = None, mode: str = "direct") -> tuple[int, bool]:
+        if source not in {"drive", "gmail", "portal"} or not external_id.strip() or not revision.strip():
+            raise ValueError("Document source, identifier and revision are required")
         digest = hashlib.sha256(document).hexdigest()
         with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
-                """SELECT job.id, job.sha256 FROM drive_sightings AS sighting
+                """SELECT job.id, job.sha256 FROM document_sightings AS sighting
                    JOIN invoice_jobs AS job ON job.id = sighting.job_id
-                   WHERE sighting.file_id = ? AND sighting.revision = ?""",
-                (file_id, revision),
+                   WHERE sighting.source = ? AND sighting.external_id = ? AND sighting.revision = ?""",
+                (source, external_id, revision),
             ).fetchone()
             if existing is not None:
                 job_id, previous_digest = existing
                 if previous_digest != digest:
-                    raise ValueError("Drive file revision already refers to different content")
-                return job_id
-            connection.execute(
+                    raise ValueError("Source revision already refers to different content")
+                return job_id, False
+            created = connection.execute(
                 "INSERT INTO invoice_jobs (sha256) VALUES (?) ON CONFLICT(sha256) DO NOTHING",
                 (digest,),
-            )
+            ).rowcount == 1
             job_id, = connection.execute(
                 "SELECT id FROM invoice_jobs WHERE sha256 = ?", (digest,),
             ).fetchone()
+            known_source = connection.execute(
+                """SELECT 1 FROM document_sightings
+                   WHERE source = ? AND external_id = ? AND job_id = ?""", (source, external_id, job_id),
+            ).fetchone()
             connection.execute(
-                "INSERT INTO drive_sightings (file_id, revision, job_id) VALUES (?, ?, ?)",
-                (file_id, revision, job_id),
+                "INSERT INTO document_sightings VALUES (?, ?, ?, ?)",
+                (source, external_id, revision, job_id),
             )
-            return job_id
+            if source == "drive":
+                connection.execute("INSERT INTO drive_sightings VALUES (?, ?, ?)",
+                                   (external_id, revision, job_id))
+            if source == "portal" and filename is not None:
+                connection.execute(
+                    "INSERT INTO portal_documents (document_id,job_id,filename,document) VALUES (?,?,?,?)",
+                    (external_id, job_id, filename, document),
+                )
+                connection.execute("INSERT OR IGNORE INTO portal_processing_modes VALUES (?,?)", (job_id, mode))
+            if not created and not known_source:
+                connection.execute(
+                    """INSERT OR IGNORE INTO demo_events (job_id,file_id,event)
+                       VALUES (?,?,'DUPLICATE_CONTENT')""", (job_id, f"{source}:{external_id}"),
+                )
+            return job_id, created
+
+    def portal_documents(self) -> list[dict]:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute(
+                """SELECT d.document_id,d.filename,d.created_at,j.id AS job_id,j.state,
+                          j.request_id,j.cost_ngn,p.outcome_json,COALESCE(m.mode,'direct') AS mode
+                   FROM portal_documents d JOIN invoice_jobs j ON j.id=d.job_id
+                   LEFT JOIN processing_outcomes p ON p.job_id=j.id
+                   LEFT JOIN portal_processing_modes m ON m.job_id=j.id ORDER BY d.rowid DESC"""
+            )]
+
+    def portal_pdf(self, document_id: str) -> bytes | None:
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT document FROM portal_documents WHERE document_id=?",
+                             (document_id,)).fetchone()
+        return row[0] if row and row[0] else None
+
+    def expire_portal_pdfs(self, cutoff: str) -> int:
+        with closing(self._connect()) as db, db:
+            return db.execute(
+                """UPDATE portal_documents SET document=X'' WHERE created_at<=? AND length(document)>0
+                   AND job_id IN (SELECT id FROM invoice_jobs WHERE state NOT IN ('claimed','submitting'))""",
+                (cutoff,),
+            ).rowcount
 
     def claim(self, job_id: int, owner: str, now: int, lease_seconds: int) -> int | None:
         if not owner.strip() or lease_seconds <= 0:
@@ -89,36 +212,116 @@ class InvoiceJobRepository:
             ).fetchone()
             return result[0] if result is not None else None
 
-    def start_submission(self, job_id: int, owner: str, fence: int, now: int) -> bool:
-        return self._update(
-            """UPDATE invoice_jobs SET state = 'submitting'
-               WHERE id = ? AND owner = ? AND fence = ? AND state = 'claimed' AND lease_until > ?""",
-            (job_id, owner, fence, now),
-        )
+    def start_submission(self, job_id: int, owner: str, fence: int, now: int,
+                         *, digest: str | None = None) -> bool:
+        with closing(self._connect()) as db, db:
+            updated = db.execute(
+                """UPDATE invoice_jobs SET state = 'submitting'
+                   WHERE id = ? AND owner = ? AND fence = ? AND state = 'claimed' AND lease_until > ?
+                   AND sha256 = COALESCE(?, sha256)""",
+                (job_id, owner, fence, now, digest),
+            ).rowcount
+            if updated:
+                db.execute(
+                    """INSERT INTO demo_events (job_id,file_id,event)
+                       SELECT job_id,file_id,'submission_intent' FROM demo_work WHERE job_id = ?""",
+                    (job_id,),
+                )
+            return updated == 1
 
-    def record_extraction(
-        self, job_id: int, owner: str, fence: int, now: int, extraction: dict,
-        *, request_id: str | None = None, cost_ngn: str | None = None,
-    ) -> bool:
-        payload = json.dumps(extraction, ensure_ascii=False, allow_nan=False)
+    def release_claim(self, job_id: int, owner: str, fence: int) -> bool:
         return self._update(
-            """UPDATE invoice_jobs
-               SET state = 'extracted', extraction_json = ?, request_id = ?, cost_ngn = ?,
-                   owner = NULL, lease_until = NULL
-               WHERE id = ? AND owner = ? AND fence = ? AND state = 'submitting' AND lease_until > ?""",
-            (payload, request_id, cost_ngn, job_id, owner, fence, now),
-        )
-
-    def quarantine_submission(self, job_id: int, owner: str, fence: int) -> bool:
-        return self._update(
-            """UPDATE invoice_jobs
-               SET state = 'uncertain', owner = NULL, lease_until = NULL, fence = fence + 1
-               WHERE id = ? AND owner = ? AND fence = ? AND state = 'submitting'""",
+            """UPDATE invoice_jobs SET state='queued', owner=NULL, lease_until=NULL
+               WHERE id=? AND owner=? AND fence=? AND state='claimed'""",
             (job_id, owner, fence),
         )
 
+    def bind_demo_file(self, job_id: int, file_id: str, name: str) -> bool:
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT OR IGNORE INTO demo_work (job_id, file_id, name)
+                   SELECT id, ?, ? FROM invoice_jobs WHERE id = ? AND state = 'queued'""",
+                (file_id, name, job_id),
+            )
+            return db.execute(
+                "SELECT file_id FROM demo_work WHERE job_id = ?", (job_id,),
+            ).fetchone() == (file_id,)
+
+    def demo_event(self, job_id: int, file_id: str, event: str) -> None:
+        self._update("INSERT OR IGNORE INTO demo_events (job_id,file_id,event) VALUES (?,?,?)",
+                     (job_id, file_id, event))
+
+    def demo_snapshot(self) -> dict:
+        with closing(self._connect()) as db:
+            db.execute("BEGIN")
+            db.row_factory = sqlite3.Row
+            jobs = [dict(row) for row in db.execute(
+                """SELECT j.id, j.sha256, j.state, j.cost_ngn, j.request_id,
+                          w.file_id, w.name, COALESCE(p.outcome_json,w.outcome_json) AS outcome_json,
+                          r.evidence_json
+                   FROM invoice_jobs j LEFT JOIN demo_work w ON w.job_id=j.id
+                   LEFT JOIN imported_receipts r ON r.job_id=j.id
+                   LEFT JOIN processing_outcomes p ON p.job_id=j.id ORDER BY j.id""")]
+            events = [dict(row) for row in db.execute("SELECT * FROM demo_events ORDER BY id DESC")]
+        return {"jobs": jobs, "events": events}
+
+    def record_extraction(
+        self, job_id: int, owner: str, fence: int, now: int, extraction: dict,
+        *, request_id: str | None = None, cost_ngn: str | None = None, outcome: dict | None = None,
+        identity: tuple[str, str] | None = None,
+    ) -> bool:
+        payload = json.dumps(extraction, ensure_ascii=False, allow_nan=False)
+        with closing(self._connect()) as db, db:
+            updated = db.execute(
+                """UPDATE invoice_jobs
+                   SET state = 'extracted', extraction_json = ?, request_id = ?, cost_ngn = ?,
+                       owner = NULL, lease_until = NULL
+                   WHERE id = ? AND owner = ? AND fence = ? AND state = 'submitting' AND lease_until > ?""",
+                (payload, request_id, cost_ngn, job_id, owner, fence, now),
+            ).rowcount
+            if updated and outcome is not None:
+                if identity:
+                    matches = db.execute(
+                        "SELECT job_id FROM invoice_identity WHERE supplier=? AND invoice_number=? ORDER BY job_id",
+                        identity,
+                    ).fetchall()
+                    db.execute("INSERT INTO invoice_identity VALUES (?,?,?)", (job_id, *identity))
+                    if matches:
+                        outcome = {**outcome, "decision": add_business_duplicate(
+                            outcome["decision"], [row[0] for row in matches],
+                        )}
+                db.execute("INSERT INTO processing_outcomes VALUES (?,?)",
+                           (job_id, json.dumps(outcome, allow_nan=False)))
+            return updated == 1
+
+    def processing_outcome(self, job_id: int) -> dict:
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (job_id,)).fetchone()
+        if row is None:
+            raise ValueError("No persisted processing outcome")
+        return json.loads(row[0])
+
+    def quarantine_submission(self, job_id: int, owner: str, fence: int, *, outcome=None) -> bool:
+        with closing(self._connect()) as db, db:
+            updated = db.execute(
+                """UPDATE invoice_jobs
+                   SET state = 'uncertain', owner = NULL, lease_until = NULL, fence = fence + 1
+                   WHERE id = ? AND owner = ? AND fence = ? AND state = 'submitting'""",
+                (job_id, owner, fence),
+            ).rowcount
+            if updated and outcome is not None:
+                db.execute("INSERT INTO processing_outcomes VALUES (?,?)", (job_id, json.dumps(outcome)))
+            return updated == 1
+
     def recover_expired(self, now: int) -> int:
         with closing(self._connect()) as connection, connection:
+            connection.execute(
+                """INSERT OR IGNORE INTO processing_outcomes (job_id, outcome_json)
+                   SELECT id, ? FROM invoice_jobs WHERE state='submitting' AND lease_until<=?""",
+                (json.dumps({"quarantined": True, "reason_codes": ["UNCERTAIN_API_SUBMISSION"],
+                             "provider_error": "submission_lease_expired"}), now),
+            )
             return connection.execute(
                 """UPDATE invoice_jobs
                    SET state = CASE state WHEN 'claimed' THEN 'queued' ELSE 'uncertain' END,

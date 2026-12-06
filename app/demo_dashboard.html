@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Operations</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light; background: #f4f8f5; color: #1b3428; font: 16px system-ui,sans-serif }
+body { margin: 0; }
+main { max-width: 68rem; margin: auto; padding: clamp(1rem,4vw,3rem); }
+h1,h2,p { margin-block-start: 0; }
+section { margin-top: 1.5rem; padding: 1.2rem; background: white; border: 1px solid #dbe7de; border-radius: .7rem; }
+#counts { display: grid; grid-template-columns: repeat(auto-fit,minmax(7rem,1fr)); gap: .75rem; }
+#counts div { background: #e7f1ea; padding: .9rem; border-radius: .5rem; }
+#counts strong { display: block; font-size: 1.7rem; }
+button { background: #225b3f; color: white; border: 0; border-radius: .4rem; padding: .7rem 1rem; font: inherit; cursor: pointer; }
+button:disabled { opacity: .55; }
+form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; }
+details { border-top: 1px solid #dbe7de; padding: .75rem 0; }
+summary { cursor: pointer; }
+</style>
+</head>
+<body><main>
+<h1>Invoice Operations</h1>
+<p>Local demonstration for approved synthetic PDFs. Counts represent persisted jobs.</p>
+<div id="counts"></div>
+<section aria-labelledby="run-heading">
+<h2 id="run-heading">Process incoming invoices</h2>
+<form id="controls">
+<button id="preview" type="button">Preview run</button>
+<label id="consent" hidden><input id="approve" type="checkbox"> Approve the displayed billable request limit</label>
+<button id="run" disabled>Process incoming invoices</button>
+</form>
+<p id="message" role="status"></p>
+</section>
+<section><h2>Invoice history</h2><p id="totals"></p><div id="history"></div></section>
+<section><h2>Activity</h2><ul id="events"></ul></section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const headers = {"X-Demo-Token": "__LOCAL_TOKEN__"};
+let plan, busy = false;
+async function api(path, method = "GET") {
+  const response = await fetch(path, {method, headers, cache: "no-store"});
+  const result = await response.json();
+  if (!response.ok) throw Error(result.detail);
+  return result;
+}
+function element(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+async function refresh() {
+  const state = await api("/status");
+  byId("counts").replaceChildren(...Object.entries(state.counts).map(([name, count]) => {
+    const card = element("div", name);
+    card.append(element("strong", count));
+    return card;
+  }));
+  const cost = state.reported_total_ngn === null ? "unavailable" : "NGN " + state.reported_total_ngn;
+  byId("totals").textContent = `Recorded responses: ${state.completed_responses + state.historical_receipts}. Demo submission intents: ${state.submission_intents}. Known reported costs: ${cost}.`;
+  byId("events").replaceChildren(...state.events.map(event =>
+    element("li", `${event.created_at} · Job ${event.job_id} · ${event.event.replaceAll("_", " ")}`)));
+  const open = new Set([...byId("history").querySelectorAll("details[open]")].map(node => node.dataset.job));
+  byId("history").replaceChildren(...state.history.map(job => {
+    const details = document.createElement("details");
+    details.dataset.job = job.job;
+    details.open = open.has(String(job.job));
+    const invoice = job.receipt?.extraction;
+    details.append(element("summary", `${invoice?.invoice_number || job.name || "Job " + job.job} · ${job.status} (${job.state})`));
+    if (invoice) details.append(element("p", `${invoice.supplier_name || "Unknown supplier"} · ${invoice.currency || ""} ${invoice.total || ""}`));
+    details.append(element("pre", JSON.stringify(job, null, 2)));
+    return details;
+  }));
+}
+function updateControls() {
+  byId("preview").disabled = busy;
+  byId("run").disabled = busy || !plan || (plan.maximum_new_requests > 0 && !byId("approve").checked);
+}
+byId("approve").onchange = updateControls;
+byId("preview").onclick = async () => {
+  busy = true;
+  plan = null;
+  updateControls();
+  byId("message").textContent = "Checking the Drive inbox…";
+  try {
+    plan = await api("/preview", "POST");
+    byId("approve").checked = false;
+    byId("consent").hidden = !plan.maximum_new_requests;
+    byId("message").textContent = `Maximum new billable requests: ${plan.maximum_new_requests}. Preview expires after two minutes.`;
+    await refresh();
+  } catch (error) { byId("message").textContent = error.message; }
+  finally { busy = false; updateControls(); }
+};
+byId("controls").onsubmit = async event => {
+  event.preventDefault();
+  if (byId("run").disabled) return;
+  const params = new URLSearchParams({ticket: plan.ticket, approve_live: byId("approve").checked});
+  plan = null;
+  busy = true;
+  updateControls();
+  byId("message").textContent = "Checking and processing the approved plan…";
+  try {
+    await api("/run?" + params, "POST");
+    byId("message").textContent = "Run finished. Check the job state and activity.";
+    await refresh();
+  } catch (error) { byId("message").textContent = error.message; }
+  finally { busy = false; updateControls(); }
+};
+refresh().catch(error => { byId("message").textContent = error.message; });
+setInterval(() => refresh().catch(() => {}), 2000);
+</script>
+</body>
+</html>

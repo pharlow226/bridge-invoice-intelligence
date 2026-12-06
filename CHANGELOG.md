@@ -27,3 +27,33 @@
 
 - Added the synthetic receipt replay, durable review decision and Drive reconciliation tests. Live routing verified one move to Human Review and an idempotent replay with one persisted extraction.
 - Updated public developer attribution, email and single-invoice Bridge evidence.
+
+## 2026-12-06 — Stage 5E review
+
+- Added the loopback demonstration dashboard and one-request manual pipeline with synthetic byte allowlisting, explicit approval and durable recovery.
+- Added a separate clear synthetic invoice and mocked workflow verification. Full suite reported 82 passed. The unified worker awaits live approval.
+
+## 2026-12-06 — Invoice exception roadmap
+
+- Documented proposed exception codes, trusted-record dependencies, payment boundaries and future schema migration requirements.
+
+## 2026-12-06 — Stage 6A engine
+
+- Reused the Drive pilot entry point with a shared intake and direct Bridge engine. Added additive provenance and transition audit storage, versioned exception decisions, and candidate business-duplicate review.
+- Verified cross-source byte deduplication and fenced claims with local and mocked tests. Live authorization and release gates remain open.
+
+## 2026-12-06 — Local reviewer portal
+
+- Added local administrator and reviewer sign-in, isolated workspaces, checked PDF uploads, a synthetic sample and persisted invoice views.
+- Recorded the revised reviewer limits, global daily and lifetime budgets, retention and kill-switch requirements for the release.
+
+## 2026-12-06 — Portal runtime and billing controls
+
+- Added environment-driven provisioning, credential rotation, and scoped usage views.
+- Added shared atomic reviewer reservations, lifetime and daily budget controls and a persistent kill switch. Live reviewer inference and native batch remain gated.
+- Simplified expenditure reporting to persisted Bridge responses and labelled catalogue estimates. Removed provider account API integration.
+
+## 2026-12-06 — Release integration review
+
+- Removed monetary restrictions and retained historical Bridge expenditure, atomic document quotas and the operator kill switch. Replaced the monetary-exhaustion test with a regression proving that high spend does not prevent a new eligible submission.
+- Added dynamic restriction messaging, separate Gmail attachment intake, native batch transport and reconciliation, private scheduling, retention and non-root Compose preparation.

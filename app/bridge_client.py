@@ -25,7 +25,7 @@ class BridgeError(RuntimeError):
 @dataclass(frozen=True)
 class BridgeResult:
     extraction: dict
-    latency_ms: int
+    latency_ms: int | None
     model: str | None
     request_id: str | None
     usage: dict[str, int]
@@ -77,7 +77,7 @@ class BridgeClient:
     def extract(self, document: bytes, media_type: str) -> dict:
         return self.complete(document, media_type).extraction
 
-    def complete(self, document: bytes, media_type: str, *, filename: str = "invoice.pdf") -> BridgeResult:
+    def request_body(self, document: bytes, media_type: str, *, filename: str = "invoice.pdf") -> dict:
         if media_type not in DOCUMENT_TYPES or not document:
             raise BridgeError("unsupported_or_empty_document")
         data = f"data:{media_type};base64," + base64.b64encode(document).decode("ascii")
@@ -86,7 +86,7 @@ class BridgeClient:
             if media_type == "application/pdf"
             else {"type": "image_url", "image_url": {"url": data}}
         )
-        request = {
+        return {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": self.prompt},
@@ -97,6 +97,8 @@ class BridgeClient:
             "response_format": {"type": "json_object"},
             "max_tokens": 1500,
         }
+    def complete(self, document: bytes, media_type: str, *, filename: str = "invoice.pdf") -> BridgeResult:
+        request = self.request_body(document, media_type, filename=filename)
         start = perf_counter()
         try:
             response = self.client.post(
@@ -118,24 +120,31 @@ class BridgeClient:
             raise BridgeError(kind, response.status_code, latency)
         try:
             payload = response.json()
-            choice = payload["choices"][0]
-            if choice.get("finish_reason") != "stop":
-                raise ValueError("Incomplete completion")
-            extraction = json.loads(choice["message"]["content"], parse_constant=_reject_constant)
-            if not isinstance(extraction, dict):
-                raise ValueError("Expected a JSON object")
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        except ValueError:
             raise BridgeError("invalid_response", response.status_code, latency) from None
+        return parse_completion(payload, response.headers, latency)
 
-        usage = payload.get("usage")
-        model = payload.get("model")
-        request_id = response.headers.get("x-request-id") or payload.get("id")
-        return BridgeResult(
-            extraction=extraction,
-            latency_ms=latency,
-            model=model if isinstance(model, str) else None,
-            request_id=request_id if isinstance(request_id, str) else None,
-            usage={key: usage[key] for key in ("prompt_tokens", "completion_tokens", "total_tokens")
-                   if isinstance(usage, dict) and type(usage.get(key)) is int and usage[key] >= 0},
-            cost_ngn=_cost_ngn(payload, response.headers),
-        )
+
+def parse_completion(payload, headers, latency):
+    try:
+        choice = payload["choices"][0]
+        if choice.get("finish_reason") != "stop":
+            raise ValueError("Incomplete completion")
+        extraction = json.loads(choice["message"]["content"], parse_constant=_reject_constant)
+        if not isinstance(extraction, dict):
+            raise ValueError("Expected a JSON object")
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise BridgeError("invalid_response", latency_ms=latency) from None
+
+    usage = payload.get("usage")
+    model = payload.get("model")
+    request_id = headers.get("x-request-id") or payload.get("id")
+    return BridgeResult(
+        extraction=extraction,
+        latency_ms=latency,
+        model=model if isinstance(model, str) else None,
+        request_id=request_id if isinstance(request_id, str) else None,
+        usage={key: usage[key] for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+               if isinstance(usage, dict) and type(usage.get(key)) is int and usage[key] >= 0},
+        cost_ngn=_cost_ngn(payload, headers),
+    )

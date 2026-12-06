@@ -4,3 +4,10 @@
 !app/
 !app/**
 app/**/__pycache__/
+
+!Dockerfile.portal
+!evaluation/
+!evaluation/demo/
+!evaluation/demo/clear-invoice.pdf
+!evaluation/metadata/
+!evaluation/metadata/cases.json

@@ -76,3 +76,40 @@ Read the documentation. Inspect repository. Create foundation and tests with moc
 
 - [x] Prepare credential-free public website, test the controlled-pilot release and prepare private demonstration materials.
 - [ ] Verify published main and the separate Coolify redeployment.
+
+## Stage 5E review
+
+- [x] Implement local dashboard, request preview, approval and bounded manual Drive-to-Bridge workflow.
+- [x] Verify routing, replay, uncertain submission recovery and request limit with mocks. Full suite reported 82 passed.
+- [x] Prepare a separate synthetic clear invoice and recording sequence.
+- [ ] Approve and execute one unified live run, then verify byte-identical duplicate replay.
+
+- [x] Document the proposed invoice exception taxonomy, trusted-record dependencies and schema migration gates. See the [exception roadmap](INVOICE_EXCEPTION_ROADMAP.md).
+
+## Stage 6A review
+
+- [x] Assess repository, map dependencies and implement reusable intake, processing and structured exception decisions.
+- [x] Verify additive data migration, fenced claims, provenance, business-duplicate review and mock recovery. Full regression suite reported 98 passed.
+- [ ] Review Stage 6A and proceed to authenticated portal and upload ingestion. See the [interactive product plan](INTERACTIVE_PRODUCT_PLAN.md).
+
+## Stage 6B local intake review
+
+- [x] Verify local sign-in, role boundaries, session expiry, workspace-scoped upload, queue views and downloads.
+- [x] Enforce three PDFs per upload, five MB and five pages per document locally.
+- [ ] Enable deployed access only after verified reviewer quota and budget reservations, retention, kill switch and private worker controls. See the [reviewer release contract](REVIEWER_PORTAL_RELEASE.md).
+
+## Runtime and financial monitoring
+
+- [x] Wire portal runtime accounts, session policy, rotation and upload limits.
+- [x] Implement the shared reservation ledger, reviewer usage views, administration filters and kill switch.
+- [x] Use response-based expenditure reports with date and provenance filters. Keep provider account and billing APIs out of scope.
+- [ ] Verify conservative release estimates, retention cleanup, native batch transport and restart settlement before enabling live reviewer inference.
+
+See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
+
+## Remaining release integration
+
+- [x] Remove monetary admission locks while preserving expenditure history and document quotas.
+- [x] Implement runtime limits, Gmail intake, native batch, private worker, reviewer PDF expiry and Compose preparation.
+- [ ] Verify native PDF batch compatibility, unified live direct inference, dedicated Gmail OAuth/read and Docker runtime behavior through their separate gates.
+- [ ] Approve public publication and production deployment after local review.

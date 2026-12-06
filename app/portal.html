@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge Invoice Intelligence · Demo workspace</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#18332b;background:#f3f8f5}
+body{margin:0}main{max-width:66rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+header,.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem}
+section{background:white;border:1px solid #d5e5db;border-radius:12px;margin:1rem 0;padding:1.25rem}
+label{display:block;margin:.6rem 0}input,select,button{font:inherit;max-width:100%;box-sizing:border-box}
+input:not([type=checkbox]),select{padding:.55rem;border:1px solid #9cb7a6;border-radius:6px}
+button,.button{background:#245c42;color:white;border:0;border-radius:6px;padding:.58rem .85rem;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.5}a{color:#14563a}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+li{margin:.55rem 0}h1,h2,h3,p{margin-block-start:0}h1{font-size:clamp(1.5rem,4vw,2.25rem)}
+#counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.65rem}
+#counts div{padding:.8rem;background:#e6f1ea;border-radius:8px}#counts strong{display:block;font-size:1.4rem}
+[hidden]{display:none!important}
+</style></head>
+<body><main>
+<header><a href="/">Bridge Invoice Intelligence</a><button id="logout" type="button" hidden>Sign out</button></header>
+<h1>Demonstration workspace</h1>
+<p id="message" role="status"></p><button id="retry" type="button" hidden>Retry workspace</button>
+<section id="loginPanel">
+<h2>Sign in</h2>
+<form id="login">
+<label>Email <input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+<label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+<button>Sign in</button>
+</form>
+</section>
+<div id="workspace" hidden>
+<p>Uploads enter the processing queue.</p>
+<section><h2>Overview</h2><div id="counts"></div><p id="cost"></p><p id="allowance"></p></section>
+<section><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
+<label>PDF files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
+<label>Processing mode <select name="mode"><option value="direct">Direct</option><option id="batchMode" value="batch" disabled>Scheduled batch</option></select></label>
+<label><input type="checkbox" name="authorized" value="yes" required> These documents are synthetic or authorized for this demonstration.</label>
+<button>Queue invoices</button>
+<button type="button" id="sample">Queue synthetic sample</button>
+</form></section>
+<section><div class="row"><h2>Invoices</h2><a href="/portal/report">Download CSV</a></div>
+<form id="filter"><label>Filename or invoice number <input name="q" type="search"></label><label>Status
+<select name="status"><option value="">All states</option><option>queued</option><option>claimed</option>
+<option>submitting</option><option>uncertain</option><option>extracted</option><option>routed</option></select></label>
+<button>Filter</button></form>
+<ul id="records"></ul><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
+<div id="detail" hidden><h3 id="detailTitle"></h3><a id="pdf">Download original PDF</a><pre id="json"></pre></div>
+</section>
+<section id="settingsPanel" hidden><h2>Administrator operations</h2><p id="settings"></p>
+<h3>Bridge expenditure</h3>
+<form id="usageFilter">
+<label>Period <select name="period"><option value="all">All time</option><option value="today">Today</option><option value="week">Last seven days</option><option value="month">This month</option></select></label>
+<label>Role <select name="role"><option value="">All roles</option><option value="admin">Administrator</option><option value="reviewer">Demo reviewer</option></select></label>
+<label>Model <input name="model"></label><label>Source <select name="source"><option value="">All</option><option>portal</option><option>drive</option><option>gmail</option></select></label>
+<label>Workspace ID <input name="workspace"></label>
+<label>Mode <select name="mode"><option value="">All</option><option>direct</option><option>batch</option></select></label>
+<button>Filter expenditure</button>
+</form><p id="usageSummary"></p><ul id="channels"></ul><ul id="expenditure"></ul>
+<button id="demoToggle" type="button">Pause reviewer inference</button></section>
+</div>
+</main><script>
+const find=id=>document.getElementById(id), message=text=>find("message").textContent=text;
+let csrf="", offset=0, paused=false;
+async function api(path, options={}) {
+  const headers=new Headers(options.headers);
+  if(csrf)headers.set("X-CSRF-Token",csrf);
+  const response=await fetch("/portal/"+path,{...options,headers,cache:"no-store"});
+  if(response.status===204)return;
+  const data=await response.json();
+  if(!response.ok)throw Object.assign(Error(data.detail?.message || data.detail || "Request could not complete."),{status:response.status});
+  return data;
+}
+function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
+function clearPrivateView(){
+  find("records").replaceChildren();find("json").textContent="";find("detailTitle").textContent="";
+  find("pdf").removeAttribute("href");find("detail").hidden=true;
+  find("expenditure").replaceChildren();find("channels").replaceChildren();
+  find("usageSummary").textContent="";
+}
+function signOutView(){
+  csrf="";clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
+}
+const naira=minor=>minor===null?"Unavailable":"NGN "+(minor/100).toFixed(2);
+async function loadUsage(){
+  const params=new URLSearchParams(new FormData(find("usageFilter")));
+  const data=await api("admin/usage?"+params);
+  const t=data.totals, control=data.control;
+  paused=control.paused;
+  find("demoToggle").textContent=paused?"Resume reviewer admissions":"Pause reviewer inference";
+  const latency=t.average_latency_ms===null?"Unavailable":(t.average_latency_ms/1000).toFixed(3)+" s";
+  find("usageSummary").textContent=`Reported expenditure: ${naira(t.reported_minor)} · Estimated separately: ${naira(t.estimated_minor)} · Inference responses: ${t.known_requests} · Input/output tokens: ${t.input_tokens}/${t.output_tokens} · Average reported cost per priced document: ${naira(t.average_reported_minor)} · Average latency: ${latency}`;
+  const channels={drive:"Google Drive",gmail:"Gmail",portal:"Web upload"};
+  find("channels").replaceChildren(...Object.entries(channels).map(([source,label])=>{
+    const rows=data.expenditure.filter(row=>row.source===source);
+    return element("li",`${label} · Reported ${naira(rows.reduce((sum,row)=>sum+(row.reported_minor||0),0))}`);
+  }));
+  find("expenditure").replaceChildren(...data.expenditure.map(row=>element("li",
+    `${row.model} · ${channels[row.source]||row.source} · ${row.mode} · ${row.role} · ${row.known_requests} responses · Reported ${naira(row.reported_minor)} · Estimated ${naira(row.estimated_minor)}`)));
+  if(!data.expenditure.length)find("expenditure").append(element("li","No matching inference usage."));
+}
+async function load(){
+  const params=new URLSearchParams(new FormData(find("filter")));
+  params.set("offset",offset);
+  const state=await api("state?"+params);
+  find("retry").hidden=true;
+  find("batchMode").disabled=!state.limits.batch_enabled;
+  csrf=state.csrf;
+  find("loginPanel").hidden=true;find("workspace").hidden=false;find("logout").hidden=false;
+  find("counts").replaceChildren(...Object.entries(state.counts).map(([name,count])=>{
+    const card=element("div",name);card.append(element("strong",count));return card;
+  }));
+  find("limits").textContent=`Up to ${state.limits.files} PDFs per upload, ${state.limits.size/1000000} MB and ${state.limits.pages} pages each. ${state.limits.concurrent} concurrent inference job(s). Source PDFs retained for ${state.limits.retention_hours} hours in reviewer workspaces.`;
+  find("cost").textContent=state.reported_total_ngn===null
+    ?"No inference costs recorded."
+    :"Known reported cost: NGN "+state.reported_total_ngn;
+  const service=state.limits.live_inference
+    ?"Eligible uploads wait in the queue until a slot is available."
+    :"Live inference is temporarily unavailable. Uploads stay queued and existing results remain accessible.";
+  const reset=state.usage?.resets_at?.replace("T"," ");
+  find("allowance").textContent=state.usage
+    ? `Daily submissions: ${state.usage.documents_today}/${state.limits.daily} · ${state.usage.remaining_documents} remaining · Daily reset: ${reset} · ${state.duplicate_sightings} duplicate sightings · Reported inference cost: ${naira(state.usage.reported)} · Estimated separately: ${naira(state.usage.estimated)}`
+    : "";
+  const quota = state.usage?.remaining_documents === 0
+    ? " Daily allowance reached. Existing results remain available and queued items can proceed after reset." : "";
+  find("allowance").textContent += " " + service + quota;
+  find("records").replaceChildren(...state.records.map(record=>{
+    const row=element("li",[record.filename,record.invoice_number,record.destination||record.state].filter(Boolean).join(" · ")+" ");
+    const button=element("button","Details");
+    button.onclick=async()=>{try{
+      const data=await api("documents/"+record.document_id);
+      find("detailTitle").textContent=data.filename;
+      find("pdf").href="/portal/documents/"+data.document_id+"/pdf";
+      find("json").textContent=JSON.stringify(data,null,2);
+      find("detail").hidden=false;
+    }catch(error){message(error.message)}};
+    row.append(button);return row;
+  }));
+  if(!state.records.length)find("records").append(element("li","No invoices match."));
+  find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
+  find("settingsPanel").hidden=state.role!=="admin";
+  if(state.role==="admin"){
+    const settings=await api("settings");
+    find("settings").textContent=JSON.stringify(settings);
+    await loadUsage();
+  }
+}
+function handler(id, action){
+  find(id).addEventListener(["login","upload","filter","usageFilter"].includes(id)?"submit":"click",async event=>{
+    event.preventDefault();message("");
+    try{await action()}catch(error){message(error.message)}
+  });
+}
+handler("login",async()=>{const form=find("login"),data=new FormData(form);
+  form.reset();
+  await api("login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(data))});
+  offset=0;await refreshWorkspace();
+});
+handler("logout",async()=>{await api("logout",{method:"POST"});signOutView()});
+handler("filter",async()=>{offset=0;await load()});
+handler("previous",async()=>{offset=Math.max(0,offset-25);await load()});
+handler("next",async()=>{offset+=25;await load()});
+handler("upload",async()=>{
+  message("Validating PDFs…");
+  const data=await api("upload",{method:"POST",body:new FormData(find("upload"))});
+  message(`${data.queued.filter(item=>item.new_job).length} new jobs queued. Duplicate sightings share an existing job.`);
+  find("upload").reset();offset=0;await load();
+});
+handler("sample",async()=>{const data=await api("sample",{method:"POST"});message(data.queued[0].new_job?"Synthetic invoice queued.":"Sample linked to its existing job.");offset=0;await load()});
+handler("usageFilter",loadUsage);
+handler("demoToggle",async()=>{
+  await api("admin/demo-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({paused:!paused})});
+  await loadUsage();
+});
+async function refreshWorkspace(){
+  try{await load()}catch(error){
+    if(error.status===401){signOutView();return}
+    message("Workspace configuration is unavailable. Retry to reload current limits.");
+    find("retry").hidden=false;
+  }
+}
+handler("retry",refreshWorkspace);
+refreshWorkspace();
+</script></body></html>

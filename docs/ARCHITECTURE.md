@@ -40,3 +40,25 @@ The checked-in practice documents were generated for this project. The generator
 ### Single-invoice receipt replay
 
 Stage 5C reuses the observed Bridge receipt. In one SQLite transaction it imports the extraction and review decision for the hash-matched job. The Drive journal lock serializes routing on the pilot host. A Drive metadata read reconciles a failed move response before any later attempt. See [Stage 5C verification](STAGE_5C_VERIFICATION.md).
+
+### Manual demonstration mode
+
+A separate loopback FastAPI process reads the existing SQLite history and prepares a single-use, two-minute plan for one allowlisted PDF. A journal lock spans revalidation and workflow transitions on the pilot host. Durable binding of the first sighting and a fenced submission intent separate claiming, inference, results and routing. An extracted job with a routing outcome resumes from Drive reconciliation. Expired or uncertain submissions require operator reconciliation. The public website starts its own app and exposes no operational endpoints. See [Stage 5E verification](STAGE_5E_VERIFICATION.md).
+
+### Invoice exception decisions
+
+Bridge supplies extracted fields and semantic observations. Python owns deterministic checks, routing and audit evidence. A Processed document passed the configured validation. Payment authorization and execution are outside the project scope. The [exception roadmap](INVOICE_EXCEPTION_ROADMAP.md) defines proposed reason codes, evidence dependencies and the migration gates for a later schema.
+
+### Interactive product core
+
+Drive discovery now calls the shared ProcessingEngine for PDF intake and direct inference after a fenced claim. Future Gmail and portal adapters will supply equivalent source identities within an authorized workspace. SQLite records one job per content hash per workspace database, retains source sightings, and commits normalized invoice identity and the versioned decision before Drive routing. [Stages 6A–6H](INTERACTIVE_PRODUCT_PLAN.md)
+
+### Local reviewer workspace
+
+The separate portal uses opaque sessions and maps the authenticated account to one isolated SQLite workspace for portal bytes, jobs and provenance. The administrator and reviewer roles share intake code. Only administrators can open settings. Reviewer upload never targets the private Drive root. The web process queues documents and stays disconnected from inference until the reviewer release gates are satisfied. [Portal release controls](REVIEWER_PORTAL_RELEASE.md)
+
+### Portal billing admission
+
+One global reviewer ledger serializes account-level quotas, concurrent requests and shared direct and batch document admission. A fenced processing result stores its billing-attempt reference before ledger settlement. Unresolved submissions retain their active slots. Administrator expenditure views aggregate persisted responses by date, role, mode, model and intake channel. Expenditure is observational. [Runtime and billing](PORTAL_RUNTIME_AND_BILLING.md)
+
+See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.

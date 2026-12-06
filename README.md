@@ -68,3 +68,23 @@ Licensed under the [MIT License](LICENSE). This independent project has no affil
 Developed by [Samuel Faloye](https://faloyesamuel.com). Contact [samuel@faloyesamuel.com](mailto:samuel@faloyesamuel.com).
 
 Stage 5C adds a local, single-invoice receipt import and Human Review routing command. The test suite passed 69 tests. Mocked tests cover concurrent attempts and response loss before and after a Drive update. Live routing moved the hash-verified synthetic Arovia Cable Supply invoice to Human Review after committing its extraction and review decision. Replay confirmed the PDF hash, one stored extraction and zero additional move calls. The routing process sent no Bridge requests. [Stage 5C verification](docs/STAGE_5C_VERIFICATION.md)
+
+## Local demonstration mode
+
+The separate loopback dashboard connects Drive discovery, SQLite claims, bounded Bridge inference, Decimal validation and routing in one manual run. The same SQLite history shows earlier pilot evidence. Preview and approve a maximum of one new request per run. The unified worker passed mocked end-to-end and recovery tests; the single-invoice controlled pilot remains the live evidence. [Startup and demonstration scenarios](docs/STAGE_5E_VERIFICATION.md)
+
+The [invoice exception roadmap](docs/INVOICE_EXCEPTION_ROADMAP.md) describes proposed reason codes, checks that depend on trusted records, and the path from the current invoice pilot to autonomous operations and later accounts payable intelligence. Processed means the configured checks passed. Payment decisions remain outside the project.
+
+## Interactive product roadmap
+
+Stage 6A shares the intake and direct inference engine with the manual Drive worker. It persists source IDs, a versioned backend exception decision, transition history and candidate business duplicates. The 16-field Bridge contract stays unchanged. The local regression suite passed 98 tests. Gmail and portal provenance are exercised with mocked inputs. Login, uploads, native batch, scheduler and reviewer deployment remain on the [interactive product plan](docs/INTERACTIVE_PRODUCT_PLAN.md).
+
+### Local reviewer portal
+
+The loopback portal supports provisioned accounts, workspace-scoped PDF uploads, a synthetic sample, persisted queue views, protected downloads and CSV export. It queues records without calling Bridge. See [startup, verification and reviewer limits](docs/REVIEWER_PORTAL_RELEASE.md).
+
+The portal now supports runtime account provisioning and configurable limits. A shared SQLite admission ledger tracks reservations and application-level Bridge-reported expenditure. Verified-price estimates appear separately. Reviewer uploads enter an isolated queue. The private worker and native batch path are implemented for local integration tests. [Portal runtime and billing](docs/PORTAL_RUNTIME_AND_BILLING.md)
+
+See [release integration verification](docs/RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
+
+The current local regression suite passed **115 tests**. Reviewer admission uses daily document and concurrency limits. Gmail, native batches, private scheduling and retention have local or mock evidence. The original Drive and Bridge pilot remains the live evidence.

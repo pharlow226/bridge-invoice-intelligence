@@ -175,6 +175,10 @@ class DriveClient:
             raise ValueError("Drive folder is outside the configured workflow")
         return folder
 
+    def verify_workflow_folder(self, folder_id: str, name: str) -> None:
+        if self._workflow_folder(folder_id)["name"] != name:
+            raise ValueError("Drive workflow folder name does not match its recorded role")
+
     def metadata(self, file_id: str) -> dict:
         item = self._get_metadata(file_id)
         parents = item.get("parents", [])

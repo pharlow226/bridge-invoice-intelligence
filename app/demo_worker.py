@@ -1,0 +1,151 @@
+"""Manually run a bounded, single-host demonstration on approved synthetic PDFs."""
+
+import hashlib
+import json
+import time
+from pathlib import Path
+from uuid import uuid4
+
+
+from app.drive_client import FOLDER_NAMES
+from app.drive_state import DriveState
+from app.job_repository import InvoiceJobRepository
+from app.processing_engine import ProcessingEngine
+
+ROOT = Path(__file__).resolve().parents[1]
+STATE = ROOT / "data/drive-stage4b.json"
+DEMO_PDF = ROOT / "evaluation/demo/clear-invoice.pdf"
+INBOX, PROCESSING, PROCESSED, REVIEW, FAILED, *_ = FOLDER_NAMES
+MAX_REQUESTS = 1
+
+
+def approved_hashes():
+    cases = json.loads((ROOT / "evaluation/metadata/cases.json").read_bytes())
+    return {cases["invoice-001"]["sha256"], hashlib.sha256(DEMO_PDF.read_bytes()).hexdigest()}
+
+
+class DemoRun:
+    def __init__(self, drive, state_path=STATE, clock=None, hashes=None, usage=None, admin_account=None):
+        self.drive = drive
+        self.journal = DriveState(state_path, drive.root_id)
+        self.jobs = InvoiceJobRepository(state_path.with_suffix(".sqlite"))
+        self.clock = clock or (lambda: int(time.time()))
+        self.engine = ProcessingEngine(self.jobs, self.clock)
+        self.usage = usage
+        self.admin_account = admin_account
+        self.hashes = approved_hashes() if hashes is None else hashes
+
+    def _folders(self, state):
+        folders = state["folders"]
+        for name in (INBOX, PROCESSING, PROCESSED, REVIEW, FAILED):
+            self.drive.verify_workflow_folder(folders[name], name)
+        return folders
+
+    def _document(self, file_id, parents):
+        old = self.drive.metadata(file_id)
+        if old["mimeType"] != "application/pdf" or old["parents"] not in [[p] for p in parents]:
+            raise ValueError("Unexpected demo file location or type")
+        document = self.drive.download(file_id)
+        new = self.drive.metadata(file_id)
+        if any(old[key] != new[key] for key in ("parents", "modifiedTime", "mimeType")):
+            raise ValueError("Drive file changed during verification")
+        return new, document, hashlib.sha256(document).hexdigest()
+
+    def _collect(self, folders):
+        snapshot = self.jobs.demo_snapshot()
+        jobs = {row["sha256"]: row for row in snapshot["jobs"]}
+        candidates = {}
+        used = set()
+        for row in snapshot["jobs"]:
+            if row["file_id"] and row["state"] in {"queued", "claimed"} and row["sha256"] in self.hashes:
+                _, _, digest = self._document(row["file_id"], (folders[INBOX], folders[PROCESSING]))
+                if digest != row["sha256"]:
+                    raise ValueError("Bound PDF no longer matches its job")
+                candidates[row["file_id"]] = digest
+                used.add(digest)
+        for entry in sorted(self.drive.discover_invoices(folders[INBOX]), key=lambda item: item["id"]):
+            if entry["mimeType"] != "application/pdf":
+                continue
+            file_id = entry["id"]
+            metadata, document, digest = self._document(file_id, (folders[INBOX],))
+            if digest not in self.hashes:
+                continue
+            job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+            job = jobs.get(digest)
+            if file_id in candidates:
+                continue
+            if digest in used or (job and (job["file_id"] or job["state"] != "queued")):
+                self.jobs.demo_event(job_id, file_id, "duplicate_seen")
+                continue
+            candidates[file_id] = digest
+            used.add(digest)
+        return dict(list(candidates.items())[:MAX_REQUESTS])
+
+    def preview(self):
+        with self.journal.locked() as state:
+            return self._collect(self._folders(state))
+
+    def run(self, approved, bridge):
+        if len(approved) > MAX_REQUESTS:
+            raise ValueError("Request limit exceeded")
+        owner = uuid4().hex
+        with self.journal.locked() as state:
+            folders = self._folders(state)
+            self.jobs.recover_expired(self.clock())
+            for row in self.jobs.demo_snapshot()["jobs"]:
+                if row["state"] == "extracted" and row["outcome_json"]:
+                    outcome = json.loads(row["outcome_json"])
+                    self._record_usage(row["id"], outcome)
+                    self._route(folders, row["id"], row["file_id"], row["sha256"],
+                                outcome["decision"]["folder"])
+            if self._collect(folders) != approved:
+                raise ValueError("Incoming candidates changed. Preview again.")
+            for file_id, digest in approved.items():
+                self._process(folders, file_id, digest, owner, bridge)
+
+    def _process(self, folders, file_id, digest, owner, bridge):
+        metadata, document, actual = self._document(file_id, (folders[INBOX], folders[PROCESSING]))
+        if actual != digest or digest not in self.hashes:
+            raise ValueError("Approved document changed")
+        job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+        if not self.jobs.bind_demo_file(job_id, file_id, metadata["name"]):
+            return
+        fence = self.jobs.claim(job_id, owner, self.clock(), 300)
+        if fence is None:
+            return
+        try:
+            self.drive.move(file_id, folders[INBOX], folders[PROCESSING])
+            _, document, actual = self._document(file_id, (folders[PROCESSING],))
+            if actual != digest:
+                raise ValueError("Document changed or lease expired before submission")
+        except Exception:
+            self.jobs.release_claim(job_id, owner, fence)
+            raise
+        outcome = self.engine.submit(job_id, owner, fence, document, bridge)
+        if outcome.get("quarantined"):
+            self.jobs.demo_event(job_id, file_id, "bridge_" + outcome["provider_error"])
+            return
+        self._record_usage(job_id, outcome)
+        self._route(folders, job_id, file_id, digest, outcome["decision"]["folder"])
+
+    def _record_usage(self, job_id, outcome):
+        if self.usage is not None and "completed_at" in outcome:
+            self.usage.record_admin_response(
+                workspace="local-drive-pilot", account=self.admin_account, job=job_id,
+                source="drive", mode="direct", receipt=outcome["receipt"], timestamp=outcome["completed_at"],
+            )
+
+    def _route(self, folders, job_id, file_id, digest, folder):
+        destination = folders[folder]
+        _, _, actual = self._document(file_id, (folders[PROCESSING], destination))
+        if actual != digest:
+            raise ValueError("Stored extraction no longer matches the Drive bytes")
+        try:
+            self.drive.move(file_id, folders[PROCESSING], destination)
+        except Exception:
+            if self.drive.metadata(file_id)["parents"] != [destination]:
+                raise
+        _, _, actual = self._document(file_id, (destination,))
+        if actual != digest or not self.jobs.mark_routed(job_id):
+            raise ValueError("Routing confirmation failed")
+        self.jobs.demo_event(job_id, file_id, "routed_" + folder)

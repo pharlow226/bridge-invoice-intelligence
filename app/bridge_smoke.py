@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 from dataclasses import asdict
-from decimal import Decimal, DecimalException
 from pathlib import Path
 
 import httpx
@@ -12,6 +11,7 @@ from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from app.bridge_client import BridgeClient, BridgeError
+from app.financial_validation import check_printed_arithmetic as check_fixture_arithmetic
 from app.invoice_contract import CATEGORIES, InvoiceExtraction
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,38 +30,6 @@ PROMPT = (
     "Use Other for a clear expense outside the taxonomy and Unclassified when evidence is insufficient. "
     "Classify using only these categories: "
 )
-
-
-def check_fixture_arithmetic(extraction: dict) -> dict[str, bool]:
-    """Check the single smoke fixture's printed arithmetic without changing its fields."""
-    def printed(value: str) -> Decimal:
-        if not isinstance(value, str):
-            raise ValueError("Expected a printed numeric string")
-        number = Decimal(value)
-        if not number.is_finite():
-            raise ValueError("Non-finite amount")
-        return number
-
-    try:
-        lines = extraction["line_items"]
-        amounts = [printed(line["amount"]) for line in lines]
-        subtotal = printed(extraction["subtotal"])
-        tax = printed(extraction["tax"])
-        rate = extraction["tax_rate"].removesuffix("%")
-        if not extraction["tax_rate"].endswith("%"):
-            raise ValueError("Expected a printed percentage")
-        total = printed(extraction["total"])
-        return {
-            "lines_match": bool(lines) and all(
-                printed(line["quantity"]) * printed(line["unit_price"]) == amount
-                for line, amount in zip(lines, amounts, strict=True)
-            ),
-            "subtotal_matches": sum(amounts) == subtotal,
-            "tax_matches": subtotal * printed(rate) / 100 == tax,
-            "total_matches": subtotal + tax == total,
-        }
-    except (DecimalException, ValueError, KeyError, TypeError, AttributeError):
-        return {"printed_arithmetic_checkable": False}
 
 
 def main() -> None:
