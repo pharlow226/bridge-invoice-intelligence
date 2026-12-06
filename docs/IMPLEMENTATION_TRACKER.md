@@ -154,4 +154,6 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [x] Verify isolated live Gmail screening and fixture hash. See [Gmail verification](GMAIL_INTAKE_VERIFICATION.md).
 
 - [x] Verify one live Gmail-to-Drive transfer, byte integrity, canonical job, provenance and zero-upload replay.
-- [ ] Next approval gate: send one synthetic email with practice invoice-015.pdf and invoice-016.pdf plus the local synthetic company brochure. Keep the subject generic, leave the message unlabeled, and provide its Message-ID. Run the isolated screening command against that exact message. Expect two eligible and one IRRELEVANT_PDF, with zero uploads and zero inference. Request a separate approval for transferring those two originals after screening.
+
+- [x] Verify one live Gmail email with two eligible PDFs and one irrelevant PDF, including hashes, separate jobs, replay and scoped Drive rediscovery.
+- [ ] Approve and verify a controlled autonomous discovery tick with the normal Inbox PDF query. See [the Gmail verification report](GMAIL_INTAKE_VERIFICATION.md).

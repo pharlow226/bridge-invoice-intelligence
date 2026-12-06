@@ -97,3 +97,7 @@
 ## 2026-12-06 — Gmail handoff verification
 
 - Verified one live Gmail-to-Drive transfer and a zero-upload replay. Use stable MIME part identifiers for attachment checkpoints, retry failed attachments independently and hold encrypted or detected multi-invoice PDFs for intake review.
+
+## 2026-12-06 — Live multi-attachment Gmail acceptance
+
+- Verified two eligible PDF transfers, irrelevant brochure exclusion, independent attachment traces, zero-upload replay and provenance-preserving Drive discovery.
