@@ -98,3 +98,5 @@ Docker is unavailable in this workspace, so no image build, Linux permission tes
 The public Coolify site remains credential-free. Keep the portal runtime template dormant until the authenticated deployment is reviewed. The administrator and reviewer password variables, session secret, upload limits, unified admission ledger and response-based expenditure reports are detailed in [portal runtime and billing](PORTAL_RUNTIME_AND_BILLING.md). Preserve the account, workspace and usage SQLite files across redeployments. Supply the future worker with the inference key only at runtime.
 
 See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
+
+For scheduler and administrator manual controls, use the supported Compose environment settings in the [execution trigger reference](EXECUTION_TRIGGERS.md). Keep manual triggers off until the private worker and its integrations are reviewed.

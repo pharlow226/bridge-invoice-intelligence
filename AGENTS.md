@@ -28,3 +28,5 @@ Use the shared Stage 6A processing engine for future Drive, Gmail and portal ada
 Preserve the frozen interactive release scope and the reviewer limits documented in docs/REVIEWER_PORTAL_RELEASE.md. Apply daily document quotas per reviewer and the shared active-job limit across inference modes before enabling billable processing. Keep portal sessions and documents workspace-scoped. Derive operational health from runtime evidence and keep credentials out of the UI.
 
 Keep execution traces tied to actual workspace activity and use only approved event metadata. Preserve persisted ordering and cursor resume. Omit unobserved timings and never materialize private credentials, mailbox content, paths or document bytes in the inspector.
+
+Use the same private worker and fenced processing paths for manual and scheduled operations. Keep manual commands durable, administrator-only and distinct from provider inference modes. An interrupted command must never bypass submission reconciliation.

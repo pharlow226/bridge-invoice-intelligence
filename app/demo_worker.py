@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from app.drive_client import FOLDER_NAMES
 from app.drive_state import DriveState
-from app.execution_events import source_execution, stamp
+from app.execution_events import TRIGGER, source_execution, stamp
 from app.job_repository import InvoiceJobRepository
 from app.processing_engine import ProcessingEngine
 
@@ -52,13 +52,14 @@ class DemoRun:
             raise ValueError("Drive file changed during verification")
         return new, document, hashlib.sha256(document).hexdigest()
 
-    def _collect(self, folders, scheduled_at=None):
+    def _collect(self, folders, scheduled_at=None, eligible_file_ids=None):
         snapshot = self.jobs.demo_snapshot()
         jobs = {row["sha256"]: row for row in snapshot["jobs"]}
         candidates = {}
         used = set()
         for row in snapshot["jobs"]:
-            if row["file_id"] and row["state"] in {"queued", "claimed"} and row["sha256"] in self.hashes:
+            if (row["file_id"] and row["state"] in {"queued", "claimed"} and row["sha256"] in self.hashes
+                    and (eligible_file_ids is None or row["file_id"] in eligible_file_ids)):
                 _, _, digest = self._document(row["file_id"], (folders[INBOX], folders[PROCESSING]))
                 if digest != row["sha256"]:
                     raise ValueError("Bound PDF no longer matches its job")
@@ -71,17 +72,22 @@ class DemoRun:
             if entry["mimeType"] != "application/pdf":
                 continue
             file_id = entry["id"]
+            if eligible_file_ids is not None and file_id not in eligible_file_ids:
+                continue
             started = stamp()
             metadata, document, digest = self._document(file_id, (folders[INBOX],))
             if digest not in self.hashes:
                 continue
-            trace = source_execution("drive", file_id)
+            trigger_id = (TRIGGER.get() or {}).get("trigger_id")
+            trace = source_execution("drive", f"{file_id}:{trigger_id}" if trigger_id else file_id)
             if scheduled_at is not None:
                 self.jobs.trace(trace, "scheduler_trigger", source="drive", started=scheduled_at, once=True)
             self.jobs.trace(trace, "drive_scan", source="drive", started=scan_started,
                             duration=scan_duration, once=True)
             self.jobs.trace(trace, "drive_read", source="drive", started=started, once=True)
             job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+            if trigger_id:
+                self.jobs.trace_bind(trace, job_id)
             job = jobs.get(digest)
             if file_id in candidates:
                 continue
@@ -92,11 +98,11 @@ class DemoRun:
             used.add(digest)
         return dict(list(candidates.items())[:MAX_REQUESTS])
 
-    def preview(self, *, scheduled_at=None):
+    def preview(self, *, scheduled_at=None, eligible_file_ids=None):
         with self.journal.locked() as state:
-            return self._collect(self._folders(state), scheduled_at)
+            return self._collect(self._folders(state), scheduled_at, eligible_file_ids)
 
-    def run(self, approved, bridge):
+    def run(self, approved, bridge, *, eligible_file_ids=None):
         if len(approved) > MAX_REQUESTS:
             raise ValueError("Request limit exceeded")
         owner = uuid4().hex
@@ -109,7 +115,7 @@ class DemoRun:
                     self._record_usage(row["id"], outcome)
                     self._route(folders, row["id"], row["file_id"], row["sha256"],
                                 outcome["decision"]["folder"])
-            if self._collect(folders) != approved:
+            if self._collect(folders, eligible_file_ids=eligible_file_ids) != approved:
                 raise ValueError("Incoming candidates changed. Preview again.")
             for file_id, digest in approved.items():
                 self._process(folders, file_id, digest, owner, bridge)

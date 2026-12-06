@@ -45,9 +45,9 @@ background:#f7faf8;padding:1.4rem;border-left:1px solid #cadfd1;box-shadow:-12px
 <section><h2>Overview</h2><div id="counts"></div><p id="cost"></p><p id="allowance"></p></section>
 <section><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
 <label>PDF files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
-<label>Processing mode <select name="mode"><option value="direct">Direct</option><option id="batchMode" value="batch" disabled>Scheduled batch</option></select></label>
+<label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Scheduled batch</option></select></label>
 <label><input type="checkbox" name="authorized" value="yes" required> These documents are synthetic or authorized for this demonstration.</label>
-<button>Queue invoices</button>
+<button id="uploadSubmit">Process now</button>
 <button type="button" id="sample">Queue synthetic sample</button>
 </form></section>
 <section><div class="row"><h2>Invoices</h2><a href="/portal/report">Download CSV</a></div>
@@ -59,6 +59,8 @@ background:#f7faf8;padding:1.4rem;border-left:1px solid #cadfd1;box-shadow:-12px
 <div id="detail" hidden><h3 id="detailTitle"></h3><a id="pdf">Download original PDF</a><pre id="json"></pre></div>
 </section>
 <section id="settingsPanel" hidden><h2>Administrator operations</h2><p id="settings"></p>
+<div id="operations"></div><button id="refreshOperations" type="button">Refresh worker status</button>
+<h3>Recent manual operations</h3><ul id="operationHistory"></ul>
 <h3>Bridge expenditure</h3>
 <form id="usageFilter">
 <label>Period <select name="period"><option value="all">All time</option><option value="today">Today</option><option value="week">Last seven days</option><option value="month">This month</option></select></label>
@@ -101,7 +103,7 @@ function clearPrivateView(){
   find("records").replaceChildren();find("json").textContent="";find("detailTitle").textContent="";
   find("pdf").removeAttribute("href");find("detail").hidden=true;
   find("expenditure").replaceChildren();find("channels").replaceChildren();
-  find("usageSummary").textContent="";
+  find("usageSummary").textContent="";find("operations").replaceChildren();find("operationHistory").replaceChildren();
 }
 function signOutView(){
   csrf="";closeInspector();selectedTrace="";traces=[];find("inspect").hidden=true;clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
@@ -123,6 +125,53 @@ async function loadUsage(){
   find("expenditure").replaceChildren(...data.expenditure.map(row=>element("li",
     `${row.model} · ${channels[row.source]||row.source} · ${row.mode} · ${row.role} · ${row.known_requests} responses · Reported ${naira(row.reported_minor)} · Estimated ${naira(row.estimated_minor)}`)));
   if(!data.expenditure.length)find("expenditure").append(element("li","No matching inference usage."));
+}
+function runtimeTime(seconds,zone){
+  return seconds==null?"Unavailable":new Intl.DateTimeFormat(undefined,{
+    timeZone:zone,dateStyle:"short",timeStyle:"medium",
+  }).format(new Date(seconds*1000))+" "+(zone==="Africa/Lagos"?"WAT":zone);
+}
+async function loadOperations(){
+  const data=await api("admin/operations");
+  const runtime=data.runtime;
+  const time=seconds=>runtimeTime(seconds,data.timezone);
+  find("settings").textContent=`${runtime.online?"Worker online":"Worker offline"} · Scheduler ${runtime.scheduler_enabled?"enabled":"disabled or unavailable"} · Last heartbeat: ${time(runtime.heartbeat)} · Active reviewer attempts: ${data.active_jobs}`;
+  find("operations").replaceChildren(...Object.entries(data.actions).map(([key,label])=>{
+    const row=document.createElement("div");
+    const button=element("button",label);
+    const config=runtime.operations?.[key];
+    const task=runtime.tasks?.[key];
+    const pending=data.requests.find(item=>item.action===key&&["queued","running"].includes(item.state));
+    const unavailable=!data.manual_enabled?"Manual triggering is disabled."
+      :!runtime.online?"The private worker is offline. Refresh worker status."
+      :!runtime.manual_enabled?"Manual triggering is disabled on the worker."
+      :!config?.enabled?"This integration is unavailable."
+      :pending?"An operation is already "+pending.state+".":"";
+    button.disabled=Boolean(unavailable);
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{
+        const result=await api("admin/operations/"+key,{method:"POST"});
+        message(result.created?"Operation queued.":"Showing the operation already in progress.");
+        await openInspector(result.execution);
+        await loadOperations();
+      }catch(error){message(error.message);button.disabled=false}
+    };
+    row.append(button,element("p",unavailable||[
+      task?.status?"Last scheduled status: "+task.status:"",
+      "Last successful run: "+time(task?.succeeded_at),
+      config?.next_at?"Next scheduled run: "+time(config.next_at):"",
+      task?.count!=null?"Last result count: "+task.count:"",
+      key==="batch_poll"&&runtime.active_batches!=null?"Active batches: "+runtime.active_batches:"",
+    ].filter(Boolean).join(" · ")));
+    return row;
+  }));
+  find("operationHistory").replaceChildren(...data.requests.map(item=>{
+    const row=element("li",`${data.actions[item.action]} · ${item.state} · ${time(item.requested)} `);
+    const button=element("button","Inspect operation");
+    button.onclick=()=>openInspector(item.id);
+    row.append(button);return row;
+  }));
 }
 async function load(){
   const params=new URLSearchParams(new FormData(find("filter")));
@@ -168,8 +217,7 @@ async function load(){
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
   find("settingsPanel").hidden=state.role!=="admin";
   if(state.role==="admin"){
-    const settings=await api("settings");
-    find("settings").textContent=JSON.stringify(settings);
+    await loadOperations();
     await loadUsage();
   }
 }
@@ -198,8 +246,10 @@ handler("upload",async()=>{
     await openInspector(item.new_job?"job:"+item.job_id:item.execution);
   }
 });
+find("processingMode").onchange=()=>{find("uploadSubmit").textContent=find("processingMode").value==="batch"?"Queue native batch":"Process now";};
 handler("sample",async()=>{const data=await api("sample",{method:"POST"});message(data.queued[0].new_job?"Synthetic invoice queued.":"Sample linked to its existing job.");offset=0;await load()});
 handler("usageFilter",loadUsage);
+handler("refreshOperations",loadOperations);
 handler("demoToggle",async()=>{
   await api("admin/demo-control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({paused:!paused})});
   await loadUsage();
@@ -255,11 +305,31 @@ function appendTrace(event){
   find("traceElapsed").textContent="Observed elapsed time: "+Math.max(0,lastEvent-firstEvent)+" ms";
   row.append(element("small",[event.source,event.status,when,duration,event.metadata.batch_id,event.code].filter(Boolean).join(" · ")));
   if(explanations[event.code])row.append(element("small",explanations[event.code]));
+  if(event.metadata.trigger){
+    const trigger=event.metadata.trigger==="upload"?"Upload initiated":event.metadata.trigger;
+    const triggeredBy=event.metadata.initiator_role==="admin"?"Administrator"
+      :event.metadata.initiator_role==="reviewer"?"Reviewer":null;
+    row.append(element("small",[trigger,triggeredBy,event.metadata.mode,
+      event.metadata.requested_at!=null?"Requested "+new Date(event.metadata.requested_at).toLocaleTimeString():"",
+      event.metadata.execution_started_at!=null?"Started "+new Date(event.metadata.execution_started_at).toLocaleTimeString():"",
+      event.metadata.queue_wait_ms!=null?event.metadata.queue_wait_ms+" ms before start":""].filter(Boolean).join(" · ")));
+  }
   if(event.stage==="duplicate")row.append(element("small","This sighting created no additional inference request or cost."));
   find("traceList").append(row);
 }
 function traceDone(summary){
   return summary&&["routed","uncertain"].includes(summary.state);
+}
+function operationDone(data){
+  return ["completed","failed","interrupted"].includes(data.operation?.state);
+}
+function operationStatus(operation){
+  if(!operation)return;
+  if(!operation.worker_online){
+    find("traceStatus").textContent="Worker offline · Last recorded state: "+operation.state;
+  }else{
+    find("traceStatus").textContent="Operation "+operation.state;
+  }
 }
 async function inspectTrace(ref){
   stopTrace();
@@ -275,7 +345,9 @@ async function inspectTrace(ref){
       const data=await api(path+"?after="+cursor);
       if(version!==traceVersion)return;
       data.events.forEach(appendTrace);renderSummary(data.summary);
-      if(traceDone(data.summary)&&data.events.length<200){find("traceStatus").textContent="Saved execution history";return;}
+      operationStatus(data.operation);
+      if((traceDone(data.summary)||operationDone(data)||["operation_finished","operation_interrupted"].includes(data.events.at(-1)?.stage))
+         &&data.events.length<200){find("traceStatus").textContent="Saved execution history";return;}
     }catch(error){
       if(version!==traceVersion)return;
       find("traceStatus").textContent="Execution updates unavailable. Reconnecting…";
@@ -287,10 +359,12 @@ async function inspectTrace(ref){
     if(version!==traceVersion)return;
     data.events.forEach(appendTrace);renderSummary(data.summary);
     const last=data.events.at(-1);
-    if((traceDone(data.summary)||(!data.summary&&last?.status==="failed")||last?.stage==="duplicate")&&data.events.length<200){
+    if((ref.startsWith("op:") ? operationDone(data)||["operation_finished","operation_interrupted"].includes(last?.stage)
+      : traceDone(data.summary)||(!data.summary&&last?.status==="failed")||last?.stage==="duplicate")&&data.events.length<200){
       find("traceStatus").textContent=data.events.length?"Saved execution history":"Saved result. No stage events were recorded for this run.";return;
     }
     find("traceStatus").textContent="Waiting for live execution events…";
+    operationStatus(data.operation);
     if(!window.EventSource){await poll();return;}
     const connection=new EventSource("/portal/"+path+"/stream?after="+cursor);
     stream=connection;
@@ -302,7 +376,10 @@ async function inspectTrace(ref){
     connection.addEventListener("summary",event=>{if(version===traceVersion)renderSummary(JSON.parse(event.data));});
     connection.addEventListener("finished",()=>{
       connection.close();
-      if(version===traceVersion)find("traceStatus").textContent="Saved execution history";
+      if(version===traceVersion){
+        find("traceStatus").textContent="Saved execution history";
+        if(ref.startsWith("op:")&&!find("settingsPanel").hidden)loadOperations().catch(()=>{});
+      }
     });
     connection.onerror=()=>{
       connection.close();

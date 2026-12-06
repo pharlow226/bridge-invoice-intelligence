@@ -4,6 +4,8 @@ import hashlib
 import json
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS execution_events(
@@ -16,7 +18,10 @@ CREATE INDEX IF NOT EXISTS execution_event_job ON execution_events(job,id);
 CREATE INDEX IF NOT EXISTS execution_event_trace ON execution_events(execution,id);
 """
 LABELS = {
-    "scheduler_trigger": "Scheduled intake started",
+    "scheduler_trigger": "Scheduled execution started", "manual_trigger": "Manual operation requested",
+    "upload_trigger": "Upload requested processing", "operation_running": "Worker started the operation",
+    "operation_finished": "Worker finished the operation", "operation_interrupted": "Worker interrupted the operation",
+
     "portal_upload": "Authenticated portal submission", "drive_read": "Drive file verified and downloaded",
     "drive_scan": "Drive inbox scanned", "gmail_query": "Filtered Gmail inbox queried",
     "gmail_attachment": "Gmail attachment identified and downloaded", "gmail_handoff": "Attachment uploaded to Drive",
@@ -44,6 +49,22 @@ CODES = {
     "DUPLICATE_INVOICE_NUMBER", "INSUFFICIENT_CREDITS", "SERVICE_UNAVAILABLE",
     "INVALID_AI_RESPONSE", "UNCERTAIN_API_SUBMISSION", "ROUTING_FAILED", "TRY_LATER",
 }
+TRIGGER = ContextVar("execution_trigger", default=None)
+
+
+@contextmanager
+def triggered(kind, execution, *, role=None, requested_at=None, started_at=None):
+    context = {"trigger": kind, "trigger_id": execution, "initiator_role": role,
+               "requested_at": requested_at, "execution_started_at": started_at,
+               "queue_wait_ms": max(0, started_at - requested_at)
+               if started_at is not None and requested_at is not None else None}
+    token = TRIGGER.set(context)
+    try:
+        yield
+    finally:
+        TRIGGER.reset(token)
+
+
 SAFE_DESTINATIONS = {"03_Processed", "04_Human_Review", "05_Failed"}
 
 
@@ -69,6 +90,18 @@ def safe_metadata(data):
     batch_id = (data or {}).get("batch_id")
     if isinstance(batch_id, str) and re.fullmatch(r"batch[_-][A-Za-z0-9_-]{1,120}", batch_id):
         clean["batch_id"] = batch_id
+    values = data or {}
+    if values.get("trigger") in ("scheduled", "manual", "upload"):
+        clean["trigger"] = values["trigger"]
+    if values.get("initiator_role") in ("admin", "reviewer"):
+        clean["initiator_role"] = values["initiator_role"]
+    if values.get("mode") in ("direct", "batch"):
+        clean["mode"] = values["mode"]
+    if safe_identifier(values.get("trigger_id")):
+        clean["trigger_id"] = values["trigger_id"]
+    for key in ("requested_at", "execution_started_at", "queue_wait_ms"):
+        if type(values.get(key)) is int and 0 <= values[key] <= 10**14:
+            clean[key] = values[key]
     return clean
 
 
@@ -83,7 +116,7 @@ def insert(db, execution, stage, *, job=None, document=None, source="shared", st
                   (execution,job,document,source,stage,status,started_ms,completed_ms,duration_ms,code,metadata,event_key)
                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                (execution, job, document, source, stage, status, started or stamp(), end, duration,
-                code if code in CODES else None, json.dumps(safe_metadata(metadata)),
+                code if code in CODES else None, json.dumps(safe_metadata({**(TRIGGER.get() or {}), **(metadata or {})})),
                 f"{execution}:{stage}:{code or ''}" if once else None))
 
 

@@ -30,3 +30,5 @@ The full suite reported **98 passed in 13.38 seconds**. It covers the retained S
 See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
 
 The authenticated [execution inspector](EXECUTION_INSPECTOR.md) is included in runtime verification. Record fresh live traces only after the Gmail, direct inference and native batch gates are approved.
+
+The worker now supports both scheduler dispatch and authenticated durable commands as documented in [execution triggers](EXECUTION_TRIGGERS.md). Enable live trigger paths only at the existing release gates.

@@ -4,8 +4,10 @@ import argparse
 import json
 import os
 import signal
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -13,18 +15,19 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from dotenv import load_dotenv
-from filelock import FileLock
+from filelock import FileLock, Timeout
 
 from app.bridge_client import BridgeClient
 from app.bridge_smoke import PROMPT, ROOT
 from app.demo_worker import DemoRun, STATE
 from app.drive_client import DriveClient
 from app.drive_state import DriveState
-from app.execution_events import stamp
+from app.execution_events import TRIGGER, stamp, triggered
 from app.gmail_intake import GmailIntake
 from app.invoice_contract import CATEGORIES
 from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
+from app.operator_requests import ACTIONS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
 from app.runtime_settings import RuntimeSettings, flag, integer
@@ -35,23 +38,83 @@ def read_status(root, now):
     try:
         snapshot = json.loads((root / "worker-status.json").read_bytes())
     except (OSError, ValueError):
-        return {"ready": False, "tasks": {}}
+        return {"ready": False, "online": False, "tasks": {}, "operations": {}}
     age = now - snapshot["heartbeat"]
     direct = snapshot["tasks"].get("portal", {})
     ready = 0 <= age <= snapshot["fresh_seconds"] and direct.get("status") == "ok"
-    return {"ready": ready, "heartbeat": snapshot["heartbeat"], "tasks": snapshot["tasks"]}
+    return {"ready": ready, "online": 0 <= age <= snapshot["fresh_seconds"],
+            "heartbeat": snapshot["heartbeat"], "tasks": snapshot["tasks"],
+            "scheduler_enabled": snapshot.get("scheduler_enabled", True),
+            "manual_enabled": snapshot.get("manual_enabled", False),
+            "operations": snapshot.get("operations", {}), "active_batches": snapshot.get("active_batches")}
+
+
+def workspace_database(root, workspace, role):
+    if role == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+        return Path(os.environ["DRIVE_STATE_FILE"]).with_suffix(".sqlite")
+    return root / workspace / "jobs.sqlite"
 
 
 class Scheduler:
-    def __init__(self, root, tasks, clock=time.time, *, freshness=300):
+    def __init__(self, root, tasks, clock=time.time, *, freshness=300, scheduled=True, manual=False):
         self.root, self.tasks, self.clock = root, tasks, clock
-        self.freshness = freshness
+        self.freshness, self.scheduled, self.manual = freshness, scheduled, manual
+        self.requests = OperatorRequests(root / "operator.sqlite")
+        self.initialized = False
+
+    def _operation(self, item, stage, *, status="completed", code=None, count=None, duration=None):
+        path = workspace_database(self.root, item["workspace"], "admin")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        repo = InvoiceJobRepository(path)
+        repo.trace(item["id"], stage, status=status, code=code, duration=duration, once=True,
+                   metadata={"trigger": "manual", "initiator_role": "admin", "trigger_id": item["id"],
+                             "requested_at": item["requested"] * 1000, "count": count,
+                             "execution_started_at": item["started"] * 1000 if item["started"] else None,
+                             "queue_wait_ms": ((item["started"] - item["requested"]) * 1000
+                                               if item["started"] is not None else None)})
+
+    def _manual(self, previous):
+        if not self.manual:
+            return
+        item = self.requests.claim(self.clock())
+        if item is None:
+            return
+        action = item["action"]
+        run = self.tasks.get(action)
+        self._operation(item, "manual_trigger", status="queued")
+        self._operation(item, "operation_running", status="running")
+        start = stamp()
+        count = None
+        try:
+            with triggered("manual", item["id"], role="admin", requested_at=item["requested"] * 1000,
+                           started_at=item["started"] * 1000):
+                if action == "health":
+                    # Refresh local runtime evidence without probing private inboxes or sending Bridge requests.
+                    count = sum(row.get("status") == "ok" for row in previous.values())
+                elif run is not None:
+                    count = run[1]()
+                else:
+                    raise ValueError("Operation unavailable")
+        except Exception:
+            self.requests.finish(item["id"], self.clock(), state="failed")
+            self._operation(item, "operation_finished", status="failed", code="SERVICE_UNAVAILABLE",
+                            duration=max(0, stamp() - start))
+        else:
+            self.requests.finish(item["id"], self.clock(), state="completed", count=count)
+            self._operation(item, "operation_finished", count=count, duration=max(0, stamp() - start))
 
     def tick(self):
         path = self.root / "worker-status.json"
         with FileLock(str(self.root / "worker.lock"), timeout=0):
             previous = read_status(self.root, self.clock())["tasks"]
+            if not self.initialized:
+                for item in self.requests.interrupt_running(self.clock()):
+                    self._operation(item, "operation_interrupted", status="failed", code="UNCERTAIN_API_SUBMISSION")
+                self.initialized = True
+            self._manual(previous)
             for name, (interval, run) in self.tasks.items():
+                if not self.scheduled and name not in {"portal", "recovery", "retention", "batch_poll"}:
+                    continue
                 now = self.clock()
                 prior = previous.get(name, {})
                 if interval is None:
@@ -62,12 +125,28 @@ class Scheduler:
                 elif now - prior.get("attempted_at", float("-inf")) < interval:
                     continue
                 try:
-                    count = run()
+                    with triggered("scheduled", "scheduled:" + uuid4().hex, requested_at=int(now * 1000),
+                                   started_at=stamp()):
+                        count = run()
                     result = {"status": "ok", "count": count, "succeeded_at": int(self.clock())}
                 except Exception:
                     result = {"status": "unavailable", "succeeded_at": prior.get("succeeded_at")}
                 previous[name] = {"attempted_at": int(now), **result}
-            content = {"heartbeat": int(self.clock()), "fresh_seconds": self.freshness, "tasks": previous}
+            operations = {name: {"enabled": name == "health" or name in self.tasks,
+                                 "interval_seconds": self.tasks[name][0] if name in self.tasks else None,
+                                 "next_at": (previous[name]["attempted_at"] + self.tasks[name][0]
+                                             if (name in previous and name in self.tasks and self.tasks[name][0]
+                                                 and (self.scheduled or name in {"portal", "batch_poll"})) else None)}
+                          for name in ACTIONS}
+            content = {"heartbeat": int(self.clock()), "fresh_seconds": self.freshness, "tasks": previous,
+                       "scheduler_enabled": self.scheduled, "manual_enabled": self.manual,
+                       "operations": operations}
+            batch_db = self.root / "native-batches.sqlite"
+            if batch_db.is_file():
+                with closing(sqlite3.connect(batch_db, timeout=5)) as db:
+                    content["active_batches"] = db.execute(
+                        "SELECT COUNT(*) FROM native_batches WHERE state='active'"
+                    ).fetchone()[0]
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(content, allow_nan=False), encoding="utf-8")
             temporary.replace(path)
@@ -82,9 +161,7 @@ class PortalQueue:
 
     def jobs(self):
         for account in self.accounts.workspaces():
-            path = (Path(os.environ["DRIVE_STATE_FILE"]).with_suffix(".sqlite")
-                    if account["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
-                    else self.root / account["workspace"] / "jobs.sqlite")
+            path = workspace_database(self.root, account["workspace"], account["role"])
             if path.is_file():
                 yield account, InvoiceJobRepository(path)
 
@@ -127,32 +204,53 @@ class PortalQueue:
                 document = jobs.portal_pdf(item["document_id"])
                 if document is None:
                     continue
-                owner = uuid4().hex
-                job = item["job_id"]
-                fence = jobs.claim(job, owner, int(self.clock()), 300)
-                if fence is None:
-                    continue
-                admission = (ReviewerAdmission(self.usage, uuid4().hex, account["workspace"],
-                                               account["email"], "portal")
-                             if account["role"] == "reviewer" else None)
-                try:
-                    outcome = ProcessingEngine(jobs, lambda: int(self.clock())).submit(
-                        job, owner, fence, document, bridge, admission=admission,
+                existing = TRIGGER.get() or {}
+                if existing.get("trigger") == "manual":
+                    processed = self._process_portal_job(account, jobs, item, document, bridge)
+                else:
+                    requested = datetime.fromisoformat(item["created_at"]).replace(tzinfo=timezone.utc)
+                    execution = "upload:" + item["document_id"]
+                    requested_ms = next(
+                        (event["metadata"]["requested_at"] for event in jobs.events(execution=item["document_id"])
+                         if event["stage"] == "upload_trigger" and "requested_at" in event["metadata"]),
+                        int(requested.timestamp() * 1000),
                     )
-                except AdmissionDenied:
-                    jobs.release_claim(job, owner, fence)
+                    with triggered("upload", execution, role=account["role"],
+                                   requested_at=requested_ms, started_at=stamp()):
+                        processed = self._process_portal_job(account, jobs, item, document, bridge)
+                if processed is False:
                     break
-                if "receipt" in outcome:
-                    self.recover()
-                elif outcome.get("provider_error"):
-                    raise RuntimeError("Bridge temporarily unavailable")
-                return 1
+                if processed:
+                    return 1
         return 0
+
+    def _process_portal_job(self, account, jobs, item, document, bridge):
+        owner = uuid4().hex
+        job = item["job_id"]
+        fence = jobs.claim(job, owner, int(self.clock()), 300)
+        if fence is None:
+            return None
+        admission = (ReviewerAdmission(self.usage, uuid4().hex, account["workspace"],
+                                       account["email"], "portal")
+                     if account["role"] == "reviewer" else None)
+        try:
+            outcome = ProcessingEngine(jobs, lambda: int(self.clock())).submit(
+                job, owner, fence, document, bridge, admission=admission,
+            )
+        except AdmissionDenied:
+            jobs.release_claim(job, owner, fence)
+            return False
+        if "receipt" in outcome:
+            self.recover()
+        elif outcome.get("provider_error"):
+            raise RuntimeError("Bridge temporarily unavailable")
+        return 1
 
 
 def tasks_for(root, settings, bridge):
     queue = PortalQueue(root, settings)
-    tasks = {"recovery": (settings.retry_minutes * 60, queue.recover), "retention": (300, queue.retain)}
+    tasks = {"recovery": (settings.retry_minutes * 60, queue.recover),
+             "retention": (integer(os.environ, "RETENTION_CLEANUP_INTERVAL_SECONDS", 3600, 1, 86400), queue.retain)}
     zone = ZoneInfo(settings.timezone)
 
     def daily_report(now, previous):
@@ -174,8 +272,19 @@ def tasks_for(root, settings, bridge):
 
     tasks["daily_report"] = (None, daily_report)
     if bridge is not None and flag(os.environ, "WORKER_DIRECT_ENABLED"):
+        def process_queue():
+            # Keep a manual queue pass bounded on the single private worker.
+            limit = 3 if (TRIGGER.get() or {}).get("trigger") == "manual" else 1
+            processed = 0
+            for _ in range(limit):
+                count = queue.process(bridge)
+                if not count:
+                    break
+                processed += count
+            return processed
+
         tasks["portal"] = (integer(os.environ, "PORTAL_POLL_SECONDS", 5, 1, 300),
-                           lambda: queue.process(bridge))
+                           process_queue)
     if bridge is not None and settings.batch_enabled and flag(os.environ, "WORKER_BATCH_PDF_VERIFIED"):
         native = NativeBatches(root / "native-batches.sqlite", bridge, queue.usage, time.time)
 
@@ -200,8 +309,17 @@ def tasks_for(root, settings, bridge):
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
             engine = ProcessingEngine(InvoiceJobRepository(state.with_suffix(".sqlite")), lambda: int(time.time()))
-            return GmailIntake.from_environment(settings).ingest(engine, drive, DriveState(state, drive.root_id),
-                                                                scheduled_at=stamp())
+            journal = DriveState(state, drive.root_id)
+            scheduled_at = stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None
+            count = GmailIntake.from_environment(settings).ingest(engine, drive, journal, scheduled_at=scheduled_at)
+            if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
+                with journal.locked() as saved:
+                    eligible = {row["file_id"] for row in saved.get("gmail_attachments", {}).values()
+                                if row["complete"]}
+                runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
+                plan = runner.preview(scheduled_at=scheduled_at, eligible_file_ids=eligible)
+                runner.run(plan, bridge, eligible_file_ids=eligible)
+            return count
 
         tasks["gmail"] = (settings.gmail_scan_minutes * 60, discover_gmail)
     if flag(os.environ, "DRIVE_DISCOVERY_ENABLED"):
@@ -209,7 +327,7 @@ def tasks_for(root, settings, bridge):
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
             runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
-            plan = runner.preview(scheduled_at=stamp())
+            plan = runner.preview(scheduled_at=stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None)
             if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
                 runner.run(plan, bridge)
             return len(plan)
@@ -234,9 +352,14 @@ def main():
         bridge = (BridgeClient.from_environment(http, PROMPT + json.dumps(CATEGORIES))
                   if (flag(os.environ, "WORKER_DIRECT_ENABLED") or flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED")
                       or settings.batch_enabled and flag(os.environ, "WORKER_BATCH_PDF_VERIFIED")) else None)
-        scheduler = Scheduler(args.root, tasks_for(args.root, settings, bridge))
+        scheduler = Scheduler(args.root, tasks_for(args.root, settings, bridge),
+                              scheduled=flag(os.environ, "SCHEDULER_ENABLED", True),
+                              manual=flag(os.environ, "MANUAL_TRIGGER_ENABLED"))
         while not stop.is_set():
-            scheduler.tick()
+            try:
+                scheduler.tick()
+            except Timeout:
+                pass  # Another process owns the single-worker lock for this volume.
             stop.wait(2)
 
 

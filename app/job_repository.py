@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from app.execution_events import LABELS, SCHEMA as EVENT_SCHEMA, insert as insert_event, source_execution, stamp
+from app.execution_events import LABELS, SCHEMA as EVENT_SCHEMA, TRIGGER, insert as insert_event, source_execution, stamp
 from app.invoice_policy import add_business_duplicate, invoice_identity
 
 SCHEMA = """
@@ -146,8 +146,9 @@ class InvoiceJobRepository:
             db.row_factory = sqlite3.Row
             rows = db.execute("""SELECT id,execution,job,document,source,stage,status,started_ms,
                                  completed_ms,duration_ms,code,metadata FROM execution_events
-                                 WHERE id>? AND ((? IS NOT NULL AND job=?) OR execution=?)
-                                 ORDER BY id LIMIT 200""", (after, job, job, execution))
+                                 WHERE id>? AND ((? IS NOT NULL AND job=?) OR execution=?
+                                     OR json_extract(metadata,'$.trigger_id')=?)
+                                 ORDER BY id LIMIT 200""", (after, job, job, execution, execution))
             return [{**dict(row), "metadata": json.loads(row["metadata"]), "summary": LABELS[row["stage"]]}
                     for row in rows]
 
@@ -188,6 +189,18 @@ class InvoiceJobRepository:
                 job_id, previous_digest = existing
                 if previous_digest != digest:
                     raise ValueError("Source revision already refers to different content")
+                context = TRIGGER.get() or {}
+                observed = context.get("trigger_id") and connection.execute(
+                    """SELECT 1 FROM execution_events WHERE document=? AND stage='fingerprint'
+                       AND json_extract(metadata,'$.trigger_id')=? LIMIT 1""",
+                    (trace_id, context["trigger_id"]),
+                ).fetchone()
+                if source != "portal" and context.get("trigger_id") and not observed:
+                    sighting = source_execution(source, f"{external_id}:{context['trigger_id']}")
+                    insert_event(connection, sighting, "fingerprint", job=job_id, document=trace_id,
+                                 source=source, started=started, duration=hash_duration, once=True)
+                    insert_event(connection, sighting, "duplicate", job=job_id, document=trace_id,
+                                 source=source, status="skipped", code="DUPLICATE_CONTENT", once=True)
                 return job_id, False
             created = connection.execute(
                 "INSERT INTO invoice_jobs (sha256) VALUES (?) ON CONFLICT(sha256) DO NOTHING",

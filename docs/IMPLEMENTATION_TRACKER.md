@@ -119,3 +119,9 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [x] Instrument source intake, shared claims, processing, decisions, guarded outcomes and native batch state.
 - [x] Verify persisted replay, authenticated SSE cursor resume, workspace isolation and responsive drawer.
 - [ ] Observe the new trace layer during approved live integration canaries. See [execution inspector verification](EXECUTION_INSPECTOR.md).
+
+## Trigger controls review
+
+- [x] Implement and verify local administrator manual operations and reviewer direct queueing with the existing scheduled worker.
+- [x] Correlate trigger provenance, duplicate sightings and operation execution status in the inspector.
+- [ ] Enable and observe live triggers after integration and deployment approval. See [execution triggers](EXECUTION_TRIGGERS.md).

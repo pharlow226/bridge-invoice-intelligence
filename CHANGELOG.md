@@ -62,3 +62,8 @@
 
 - Added authenticated live and historical execution inspection with workspace-scoped SQLite events, resumable SSE and a responsive drawer.
 - Instrumented intake, direct inference, native batch, guardrails, validation, persistence and routing without issuing new inference requests.
+
+## 2026-12-06 — Dual execution triggers
+
+- Added authenticated, durable administrator operations for immediate integration and queue work. Scheduled timers stay independent.
+- Recorded trigger provenance and duplicate sightings in the inspector. Reviewer uploads default to the direct queue and retain document-based controls.

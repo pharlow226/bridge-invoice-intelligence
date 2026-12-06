@@ -29,9 +29,10 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.execution_events import safe_identifier, stamp
+from app.execution_events import safe_identifier, stamp, triggered
 from app.job_repository import InvoiceJobRepository
 from app.main import PUBLIC, app as public_app
+from app.operator_requests import ACTIONS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.processing_engine import ProcessingEngine
 from app.runtime_settings import RuntimeSettings, flag
@@ -116,6 +117,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     portal.add_middleware(TrustedHostMiddleware, allowed_hosts=[host])
     portal.state.accounts = accounts
     portal.state.usage = usage
+    requests = OperatorRequests(root / "operator.sqlite")
 
     def worker_status():
         from app.background_worker import read_status
@@ -226,12 +228,14 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         return response
 
     def configuration(session):
+        runtime = worker_status()
         return {"files": settings.max_files, "size": settings.max_file_bytes, "pages": settings.max_pages,
                 "daily": settings.daily_files, "concurrent": settings.max_concurrent,
                 "retention_hours": settings.retention_hours,
-                "batch_enabled": settings.batch_enabled,
+                "batch_enabled": bool(settings.batch_enabled and runtime.get("online")
+                                      and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")),
                 "live_inference": bool(settings.live_inference and not usage.summary()["paused"]
-                                       and worker_status()["ready"])}
+                                       and runtime["ready"])}
 
     @portal.get("/portal/config")
     def runtime_configuration(request: Request):
@@ -265,7 +269,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "limits": configuration(session),
                 "usage": usage.summary(session["email"]) if session["role"] == "reviewer" else None}
 
-    def trace_selection(repo, ref):
+    def trace_selection(repo, ref, workspace):
+        if ref.startswith("op:") and requests.get(ref, workspace) is None:
+            raise HTTPException(404, "Execution not found in this workspace.")
         if ref.startswith("job:") and ref[4:].isdigit() and len(ref) < 22:
             job = int(ref[4:])
             summary = repo.trace_summary(job)
@@ -274,6 +280,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         elif safe_identifier(ref):
             matching = repo.events(execution=ref)
             if matching:
+                if ref.startswith("op:"):
+                    return {"execution": ref}, None
                 job = matching[-1]["job"]
                 return {"execution": ref}, repo.trace_summary(job) if job else None
         raise HTTPException(404, "Execution not found in this workspace.")
@@ -306,19 +314,29 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/traces")
     def traces(request: Request):
-        return {"traces": jobs(identity(request)).trace_list()}
+        session = identity(request)
+        return {"traces": [row for row in jobs(session).trace_list()
+                           if not row["execution"].startswith("op:")
+                           or requests.get(row["execution"], session["workspace"])]}
 
     @portal.get("/portal/traces/{ref}")
     def trace_history(request: Request, ref: str, after: int = 0):
-        repo = jobs(identity(request))
-        selector, summary = trace_selection(repo, ref)
-        return {"events": repo.events(**selector, after=min(max(0, after), 2**63 - 1)), "summary": summary_view(summary)}
+        session = identity(request)
+        repo = jobs(session)
+        selector, summary = trace_selection(repo, ref, session["workspace"])
+        operation = None
+        if ref.startswith("op:"):
+            saved = requests.get(ref, session["workspace"])
+            operation = {key: saved[key] for key in ("action", "state", "requested", "started", "finished")}
+            operation["worker_online"] = worker_status().get("online", False)
+        return {"events": repo.events(**selector, after=min(max(0, after), 2**63 - 1)),
+                "summary": summary_view(summary), "operation": operation}
 
     @portal.get("/portal/traces/{ref}/stream")
     async def trace_stream(request: Request, ref: str, after: int = 0):
         session = identity(request)
         repo = jobs(session)
-        selector, _ = trace_selection(repo, ref)
+        selector, _ = trace_selection(repo, ref, session["workspace"])
         cursor = request.headers.get("last-event-id", "")
         supplied = int(cursor) if cursor.isdigit() and len(cursor) < 19 else 0
         token = request.cookies.get(COOKIE)
@@ -336,10 +354,12 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                     position = row["id"]
                     yield f"id: {position}\nevent: stage\ndata: {json.dumps(row)}\n\n"
                 if rows:
-                    _, summary = await asyncio.to_thread(trace_selection, repo, ref)
+                    _, summary = await asyncio.to_thread(trace_selection, repo, ref, session["workspace"])
                     yield f"event: summary\ndata: {json.dumps(summary_view(summary))}\n\n"
-                    if len(rows) < 200 and (summary and summary["state"] in {"routed", "uncertain"}
-                                           or selector.get("execution") and rows[-1]["status"] in {"failed", "skipped"}):
+                    command_terminal = rows[-1]["stage"] in {"operation_finished", "operation_interrupted"}
+                    trace_terminal = (summary and summary["state"] in {"routed", "uncertain"}
+                                      or selector.get("execution") and rows[-1]["status"] in {"failed", "skipped"})
+                    if len(rows) < 200 and (command_terminal if ref.startswith("op:") else trace_terminal):
                         yield "event: finished\ndata: {}\n\n"
                         return
                 elif position:
@@ -374,9 +394,14 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     def enqueue(session, documents, mode="direct"):
         engine = ProcessingEngine(jobs(session), lambda: int(clock()))
-        return [{"job_id": job, "new_job": created, "execution": trace}
-                for trace, name, content in documents
-                for job, created in [engine.receive("portal", trace, "1", content, filename=name, mode=mode)]]
+        results = []
+        for trace, name, content in documents:
+            with triggered("upload", "upload:" + trace, role=session["role"], requested_at=stamp()):
+                engine.jobs.trace(trace, "upload_trigger", source="portal", status="queued",
+                                  metadata={"mode": mode})
+                job, created = engine.receive("portal", trace, "1", content, filename=name, mode=mode)
+            results.append({"job_id": job, "new_job": created, "execution": trace})
+        return results
 
     @portal.post("/portal/upload")
     async def upload(request: Request):
@@ -393,7 +418,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         try:
             files = form_data.getlist("files")
             mode = form_data.get("mode", "direct")
-            if mode not in ("direct", "batch") or (mode == "batch" and not settings.batch_enabled):
+            if mode not in ("direct", "batch") or (mode == "batch" and not configuration(session)["batch_enabled"]):
                 raise HTTPException(400, {"code": "MODE_UNAVAILABLE", "message": "Choose direct processing."})
             if form_data.get("authorized") != "yes" or not 1 <= len(files) <= settings.max_files:
                 raise HTTPException(400, f"Confirm authorization and choose up to {settings.max_files} PDFs.")
@@ -458,6 +483,37 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def operations_settings(request: Request):
         identity(request, admin=True)
         return worker_status()
+
+    @portal.get("/portal/admin/operations")
+    def operations(request: Request):
+        session = identity(request, admin=True)
+        runtime = worker_status()
+        return {"runtime": runtime, "requests": requests.recent(session["workspace"]),
+                "manual_enabled": flag(os.environ, "MANUAL_TRIGGER_ENABLED"),
+                "actions": ACTIONS, "active_jobs": usage.summary()["active"], "timezone": settings.timezone}
+
+    @portal.post("/portal/admin/operations/{action}", status_code=202)
+    def request_operation(request: Request, action: str):
+        session = identity(request, write=True, admin=True)
+        runtime = worker_status()
+        if action not in ACTIONS:
+            raise HTTPException(404, "Operation not found.")
+        if not flag(os.environ, "MANUAL_TRIGGER_ENABLED") or (
+            runtime.get("online") and not runtime.get("manual_enabled")
+        ):
+            raise HTTPException(409, {"code": "MANUAL_DISABLED", "message": "Manual operations are disabled."})
+        if not runtime.get("online"):
+            raise HTTPException(409, {"code": "WORKER_OFFLINE", "message": "The private worker is offline. Refresh its status."})
+        if not runtime.get("operations", {}).get(action, {}).get("enabled"):
+            raise HTTPException(409, {"code": "INTEGRATION_UNAVAILABLE",
+                                      "message": "This integration is unavailable on the private worker."})
+        execution, created = requests.enqueue(action, session, clock())
+        if execution is None:
+            raise HTTPException(409, {"code": "ALREADY_RUNNING", "message": "This operation is already queued or running."})
+        if created:
+            with triggered("manual", execution, role="admin", requested_at=stamp()):
+                jobs(session).trace(execution, "manual_trigger", status="queued", once=True)
+        return {"execution": execution, "created": created}
 
     @portal.get("/portal/admin/usage")
     def admin_usage(request: Request, period: str = "all", model: str = "", source: str = "",

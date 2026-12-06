@@ -90,3 +90,5 @@ See [release integration verification](docs/RELEASE_INTEGRATION_VERIFICATION.md)
 The current local regression suite passed **115 tests**. Reviewer admission uses daily document and concurrency limits. Gmail, native batches, private scheduling and retention have local or mock evidence. The original Drive and Bridge pilot remains the live evidence.
 
 The authenticated portal includes an **Under the Hood** inspector backed by persisted, workspace-scoped execution events. It shows observed intake and processing stages with live SSE, polling fallback and historical replay. [Execution inspector](docs/EXECUTION_INSPECTOR.md)
+
+Administrator manual operations and scheduled execution use the same private worker, queue and claims. Reviewer uploads default to immediate direct queueing. The execution inspector distinguishes the trigger from the inference mode. [Execution triggers](docs/EXECUTION_TRIGGERS.md)

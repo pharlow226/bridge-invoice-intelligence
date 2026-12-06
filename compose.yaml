@@ -2,6 +2,7 @@ x-reviewer: &reviewer
   PORTAL_DATA_DIR: /data/portal
   ADMIN_EMAIL: ${ADMIN_EMAIL:-samuel@faloyesamuel.com}
   DEMO_EMAIL: ${DEMO_EMAIL:-demo@faloyesamuel.com}
+  MANUAL_TRIGGER_ENABLED: ${MANUAL_TRIGGER_ENABLED:-false}
   DEMO_ENABLED: ${DEMO_ENABLED:-false}
   DEMO_LIVE_INFERENCE_ENABLED: ${DEMO_LIVE_INFERENCE_ENABLED:-false}
   DEMO_MAX_FILES_PER_UPLOAD: ${DEMO_MAX_FILES_PER_UPLOAD:-3}
@@ -43,6 +44,8 @@ services:
     command: ["python", "-m", "app.background_worker"]
     environment:
       <<: *reviewer
+      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
+      RETENTION_CLEANUP_INTERVAL_SECONDS: ${RETENTION_CLEANUP_INTERVAL_SECONDS:-3600}
       WORKER_ENABLED: ${WORKER_ENABLED:-true}
       WORKER_DIRECT_ENABLED: ${WORKER_DIRECT_ENABLED:-false}
       WORKER_DRIVE_INFERENCE_ENABLED: ${WORKER_DRIVE_INFERENCE_ENABLED:-false}

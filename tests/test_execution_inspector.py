@@ -47,7 +47,7 @@ def test_portal_history_cursor_sse_and_workspace_isolation(tmp_path):
         ref = client.post("/portal/sample", headers=headers).json()["queued"][0]["execution"]
         history = client.get(f"/portal/traces/{ref}").json()["events"]
         assert [event["stage"] for event in history] == [
-            "portal_upload", "validation_started", "file_validated", "fingerprint", "stored", "queue",
+            "portal_upload", "validation_started", "file_validated", "upload_trigger", "fingerprint", "stored", "queue",
         ]
         assert other.get(f"/portal/traces/{ref}").status_code == 404
         assert other.get(f"/portal/traces/{ref}/stream").status_code == 404

@@ -67,7 +67,11 @@ class NativeBatches:
             if fence is None:
                 continue
             execution = f"job:{job}:{fence}"
-            jobs.trace(execution, "batch_eligible", job=job, once=True)
+            queued_at = next((event["started_ms"] for event in jobs.events(job=job)
+                              if event["stage"] == "queue"), None)
+            jobs.trace(execution, "batch_eligible", job=job, once=True,
+                       metadata={"mode": "batch", "queue_wait_ms":
+                                 max(0, stamp() - queued_at) if queued_at is not None else None})
             jobs.trace(execution, "batch_prepare", job=job, started=started, once=True)
             attempt = f"{local}:{job}" if account["role"] == "reviewer" else None
             if attempt:

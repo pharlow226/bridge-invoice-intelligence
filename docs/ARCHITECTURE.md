@@ -66,3 +66,7 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 ### Execution observability
 
 Workspace-local SQLite events connect ingestion observations, fenced attempts and outcomes. The portal streams authorized events after the last cursor and can replay them after restart. Use only allowlisted event metadata and measured timings. [Execution inspector](EXECUTION_INSPECTOR.md)
+
+### Dual execution triggers
+
+Web requests enqueue durable administrator operations on the shared volume. The single private worker lock governs manual and scheduled dispatch. Reviewer uploads enter the direct queue without administrator command access. Fenced job and native batch state remain authoritative for deduplication and recovery. [Execution triggers](EXECUTION_TRIGGERS.md)
