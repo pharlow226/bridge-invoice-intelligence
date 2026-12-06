@@ -1,5 +1,6 @@
 """Google Drive v3 operations for a dedicated, explicitly configured folder."""
 
+import hashlib
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -156,10 +157,24 @@ class DriveClient:
         if self._workflow_folder(inbox_id)["name"] != FOLDER_NAMES[0]:
             raise ValueError("Smoke test upload requires the workflow inbox")
         media = MediaIoBaseUpload(BytesIO(document), mimetype="application/pdf", resumable=False)
-        return self._create_reserved(
+        result = self._create_reserved(
             {"id": file_id, "name": name, "mimeType": "application/pdf", "parents": [inbox_id]},
             media_body=media,
         )
+        parents = result.get("parents") or []
+        if (result.get("id") != file_id or len(parents) != 1
+                or result.get("mimeType") != "application/pdf" or result.get("trashed")):
+            raise RuntimeError("Reserved Drive PDF could not be reconciled")
+        if parents[0] != inbox_id:
+            # A previously accepted upload may already have entered a later workflow folder.
+            self._workflow_folder(parents[0])
+        checksum = result.get("md5Checksum")
+        if checksum is not None:
+            if checksum != hashlib.md5(document, usedforsecurity=False).hexdigest():
+                raise RuntimeError("Reserved Drive PDF content changed")
+        elif self.download(file_id) != document:
+            raise RuntimeError("Reserved Drive PDF content did not match")
+        return result
 
     def discover_invoices(self, incoming_id: str) -> list[dict]:
         folder = self._workflow_folder(incoming_id)

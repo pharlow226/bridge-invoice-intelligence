@@ -30,3 +30,5 @@ Preserve the frozen interactive release scope and the reviewer limits documented
 Keep execution traces tied to actual workspace activity and use only approved event metadata. Preserve persisted ordering and cursor resume. Omit unobserved timings and never materialize private credentials, mailbox content, paths or document bytes in the inspector.
 
 Use the same private worker and fenced processing paths for manual and scheduled operations. Keep manual commands durable, administrator-only and distinct from provider inference modes. An interrupted command must never bypass submission reconciliation.
+
+Keep Gmail discovery explicitly scoped and bounded. Filter and screen locally before Bridge. Link administrator Gmail, portal and Drive sightings in their authorized workspace and reuse the canonical reserved Drive ID. Reviewer uploads remain isolated.

@@ -92,3 +92,5 @@ The current local regression suite passed **115 tests**. Reviewer admission uses
 The authenticated portal includes an **Under the Hood** inspector backed by persisted, workspace-scoped execution events. It shows observed intake and processing stages with live SSE, polling fallback and historical replay. [Execution inspector](docs/EXECUTION_INSPECTOR.md)
 
 Administrator manual operations and scheduled execution use the same private worker, queue and claims. Reviewer uploads default to immediate direct queueing. The execution inspector distinguishes the trigger from the inference mode. [Execution triggers](docs/EXECUTION_TRIGGERS.md)
+
+Gmail intake uses bounded read-only discovery, local attachment screening and a resumable Drive handoff. The administrator portal shares the Drive queue when configured. Reviewer uploads remain isolated. See [Gmail intake verification](docs/GMAIL_INTAKE_VERIFICATION.md).

@@ -125,3 +125,8 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [x] Implement and verify local administrator manual operations and reviewer direct queueing with the existing scheduled worker.
 - [x] Correlate trigger provenance, duplicate sightings and operation execution status in the inspector.
 - [ ] Enable and observe live triggers after integration and deployment approval. See [execution triggers](EXECUTION_TRIGGERS.md).
+
+## Gmail discovery and noise filtering
+
+- [x] Add bounded discovery, checkpoints, local validation and relevance screening, cross-channel Drive handoff, and source-specific traces.
+- [ ] Verify approved live Gmail discovery, replay and Drive routing on the dedicated integration account. See [Gmail intake verification](GMAIL_INTAKE_VERIFICATION.md).

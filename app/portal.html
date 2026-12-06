@@ -141,6 +141,7 @@ async function loadOperations(){
     const button=element("button",label);
     const config=runtime.operations?.[key];
     const task=runtime.tasks?.[key];
+    const counts=task?.manual_counts||task?.counts;
     const pending=data.requests.find(item=>item.action===key&&["queued","running"].includes(item.state));
     const unavailable=!data.manual_enabled?"Manual triggering is disabled."
       :!runtime.online?"The private worker is offline. Refresh worker status."
@@ -163,6 +164,7 @@ async function loadOperations(){
       config?.next_at?"Next scheduled run: "+time(config.next_at):"",
       task?.count!=null?"Last result count: "+task.count:"",
       key==="batch_poll"&&runtime.active_batches!=null?"Active batches: "+runtime.active_batches:"",
+      key==="gmail"&&counts ? `${counts.messages} messages · ${counts.inspected} attachments inspected · ${counts.eligible} eligible · ${counts.uploaded} uploaded · ${counts.skipped} skipped · ${counts.review} intake review · ${counts.duplicates} duplicates · ${counts.previous} already seen` : "",
     ].filter(Boolean).join(" · ")));
     return row;
   }));

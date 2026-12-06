@@ -100,3 +100,5 @@ The public Coolify site remains credential-free. Keep the portal runtime templat
 See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
 
 For scheduler and administrator manual controls, use the supported Compose environment settings in the [execution trigger reference](EXECUTION_TRIGGERS.md). Keep manual triggers off until the private worker and its integrations are reviewed.
+
+Use the [Gmail runtime and provenance reference](GMAIL_INTAKE_VERIFICATION.md) for the dedicated inbox filter, separate token, administrator Drive handoff, and synthetic allowlist. Keep intake off until authorized.

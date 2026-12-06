@@ -67,3 +67,7 @@
 
 - Added authenticated, durable administrator operations for immediate integration and queue work. Scheduled timers stay independent.
 - Recorded trigger provenance and duplicate sightings in the inspector. Reviewer uploads default to the direct queue and retain document-based controls.
+
+## 2026-12-06 — Gmail filtering and Drive provenance
+
+- Added bounded discovery, sender and attachment filters, local PDF relevance screening, checkpointed transfers and Drive provenance traces. Shared administrator portal uploads use the same canonical Drive handoff.

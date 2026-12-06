@@ -3,118 +3,254 @@
 import argparse
 import base64
 import binascii
+import hashlib
 import logging
 import os
+from email.utils import parseaddr
 from pathlib import Path
 
 from app.drive_oauth import authorize
-from app.execution_events import source_execution, stamp
+from app.execution_events import TRIGGER, source_execution, stamp
+from app.pdf_relevance import screen_pdf
+from app.runtime_settings import flag, integer
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class GmailIntake:
-    def __init__(self, service, *, query, labels=(), max_bytes=5_000_000, max_pages=5):
-        if not query.strip() and not labels:
+    def __init__(self, service, *, query, labels=(), max_bytes=5_000_000, max_pages=5,
+                 senders=(), max_messages=20, max_attachments=20, lookback=7,
+                 ignore_inline=True, screen=True, uncertain="review"):
+        scopes = {"label", "from", "to", "subject"}
+        query_scoped = any(key.casefold() in scopes and value for key, _, value in
+                           (term.lstrip("{").partition(":") for term in query.split()))
+        if not labels and not senders and not query_scoped:
             raise ValueError("Configure a dedicated Gmail label or query")
+        if uncertain not in {"review", "bridge"}:
+            raise ValueError("Invalid Gmail uncertainty policy")
         self.messages = service.users().messages()
-        self.query = query
-        self.labels = list(labels)
-        self.max_bytes = max_bytes
-        self.max_pages = max_pages
+        self.query, self.labels = query, list(labels)
+        self.max_bytes, self.max_pages = max_bytes, max_pages
+        self.senders = {address.casefold() for address in senders}
+        self.max_messages, self.max_attachments, self.lookback = max_messages, max_attachments, lookback
+        self.ignore_inline, self.screen, self.uncertain = ignore_inline, screen, uncertain
+        self.stats = {}
 
     @classmethod
     def from_environment(cls, settings):
         from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
 
+        if os.getenv("GMAIL_AUTH_MODE", "oauth").lower() != "oauth":
+            raise ValueError("Gmail intake requires read-only OAuth")
+        if os.getenv("GMAIL_ALLOWED_FILE_TYPES", "pdf").lower() != "pdf":
+            raise ValueError("Gmail intake supports PDF only")
         path = Path(os.environ["GMAIL_OAUTH_TOKEN_FILE"]).resolve()
         drive_path = os.getenv("GOOGLE_DRIVE_OAUTH_TOKEN_FILE")
         if drive_path and path == Path(drive_path).resolve():
             raise ValueError("Use separate Gmail and Drive credentials")
         credential = Credentials.from_authorized_user_file(str(path), scopes=[GMAIL_SCOPE])
         return cls(build("gmail", "v1", credentials=credential, cache_discovery=False),
-                   query=os.getenv("GMAIL_QUERY", ""),
+                   query=os.getenv("GMAIL_SEARCH_QUERY") or os.getenv("GMAIL_QUERY") or "label:Bridge-Invoices",
                    labels=[x.strip() for x in os.getenv("GMAIL_LABEL_IDS", "").split(",") if x.strip()],
+                   senders=[x.strip() for x in os.getenv("GMAIL_ALLOWED_SENDERS", "").split(",") if x.strip()],
+                   max_messages=integer(os.environ, "GMAIL_MAX_MESSAGES_PER_SCAN", 20, 1, 100),
+                   max_attachments=integer(os.environ, "GMAIL_MAX_ATTACHMENTS_PER_SCAN", 20, 1, 100),
+                   lookback=integer(os.environ, "GMAIL_LOOKBACK_DAYS", 7, 1, 90),
+                   ignore_inline=flag(os.environ, "GMAIL_IGNORE_INLINE_ATTACHMENTS", True),
+                   screen=flag(os.environ, "GMAIL_RELEVANCE_SCREENING_ENABLED", True),
+                   uncertain=os.getenv("GMAIL_UNCERTAIN_POLICY") or "review",
                    max_bytes=settings.max_file_bytes, max_pages=settings.max_pages)
-
-    def attachments(self):
-        options = {"userId": "me", "q": f"has:attachment {self.query}".strip(),
-                   "labelIds": self.labels, "maxResults": 100}
-        while True:
-            page = self.messages.list(**options).execute()
-            for item in page.get("messages", []):
-                yield from self._message(item["id"])
-            token = page.get("nextPageToken")
-            if not token:
-                break
-            options["pageToken"] = token
 
     def _message(self, message_id):
         message = self.messages.get(userId="me", id=message_id, format="full").execute()
-        parts = [(message["payload"], "0")]
-        while parts:
-            part, index = parts.pop()
-            parts.extend((child, f"{index}.{i}") for i, child in enumerate(part.get("parts", [])))
-            name, body = part.get("filename"), part.get("body", {})
-            if not name or not name.lower().endswith(".pdf") or not 0 < body.get("size", 0) <= self.max_bytes:
-                continue
-            attachment = body.get("attachmentId")
-            if attachment:
-                body = self.messages.attachments().get(userId="me", messageId=message_id,
-                                                       id=attachment).execute()
-            data = body.get("data")
-            if not isinstance(data, str) or len(data) > 4 * ((self.max_bytes + 2) // 3):
-                continue
-            try:
-                pdf = base64.b64decode(data + "=" * (-len(data) % 4), altchars=b"-_", validate=True)
-            except binascii.Error:
-                continue
-            if len(pdf) <= self.max_bytes:
-                yield f"{message_id}:{attachment or index}", pdf
+        payload = message["payload"]
+        headers = {h["name"].casefold(): h["value"] for h in payload.get("headers", [])}
+        return payload, not self.senders or parseaddr(headers.get("from", ""))[1].casefold() in self.senders
+
+    @staticmethod
+    def _parts(payload):
+        stack = [(payload, "0")]
+        while stack:
+            part, index = stack.pop()
+            children = list(enumerate(part.get("parts", [])))
+            stack.extend((child, f"{index}.{i}") for i, child in reversed(children))
+            body = part.get("body", {})
+            if part.get("filename") or body.get("attachmentId"):
+                yield part, body, body.get("attachmentId") or index
+
+    def _download(self, message_id, body):
+        if body.get("attachmentId"):
+            body = self.messages.attachments().get(userId="me", messageId=message_id,
+                                                   id=body["attachmentId"]).execute()
+        data = body.get("data")
+        if not isinstance(data, str) or len(data) > 4 * ((self.max_bytes + 2) // 3):
+            return None
+        try:
+            return base64.b64decode(data + "=" * (-len(data) % 4), altchars=b"-_", validate=True)
+        except binascii.Error:
+            return None
 
     def ingest(self, engine, drive, journal, *, scheduled_at=None):
-        from fastapi import HTTPException
-
-        from app.portal import validate_pdf
-
-        uploaded = 0
+        repo = engine.jobs
+        self.stats = dict(messages=0, inspected=0, eligible=0, uploaded=0, skipped=0, duplicates=0, review=0, previous=0)
         with journal.locked() as state:
             inbox = state["folders"]["01_Incoming_Invoices"]
             drive.verify_workflow_folder(inbox, "01_Incoming_Invoices")
             checkpoints = state.setdefault("gmail_attachments", {})
-            queried = stamp()
-            for source, pdf in self.attachments():
-                pending = checkpoints.get(source)
-                if pending and pending["complete"]:
-                    continue
-                trace, started = source_execution("gmail", source), stamp()
-                if scheduled_at is not None:
-                    engine.jobs.trace(trace, "scheduler_trigger", source="gmail", started=scheduled_at, once=True)
-                engine.jobs.trace(trace, "gmail_query", source="gmail", started=queried, once=True)
-                engine.jobs.trace(trace, "gmail_attachment", source="gmail", once=True)
-                engine.jobs.trace(trace, "validation_started", source="gmail", status="running", started=started, once=True)
+            cursor = state.setdefault("gmail_cursor", {})
+            query = f"has:attachment newer_than:{self.lookback}d -in:spam -in:trash {self.query}".strip()
+            if cursor.get("policy") != [query, self.labels, sorted(self.senders)]:
+                cursor.clear()
+                cursor["policy"] = [query, self.labels, sorted(self.senders)]
+            while self.stats["messages"] < self.max_messages:
+                options = {"userId": "me", "q": query, "labelIds": self.labels, "maxResults": 10}
+                if cursor.get("token"):
+                    options["pageToken"] = cursor["token"]
+                queried = stamp()
                 try:
-                    validate_pdf(pdf, self.max_pages)
-                except HTTPException as error:
-                    if error.status_code != 422:
-                        raise
-                    engine.jobs.trace(trace, "failure", source="gmail", status="failed",
-                                      code="INVALID_PDF", started=started, once=True)
-                    continue
-                engine.jobs.trace(trace, "file_validated", source="gmail", started=started, once=True)
-                if pending is None:
-                    pending = checkpoints[source] = {"file_id": drive._reserve_id(), "complete": False}
+                    page = self.messages.list(**options).execute()
+                except Exception as error:
+                    if cursor.get("token") and getattr(getattr(error, "resp", None), "status", None) == 400:
+                        cursor.pop("token", None)
+                        cursor.pop("offset", None)
+                        journal.save()
+                    raise
+                items = page.get("messages", [])
+                for index, item in enumerate(items[cursor.get("offset", 0):], cursor.get("offset", 0)):
+                    if self.stats["messages"] >= self.max_messages:
+                        return self.stats["uploaded"]
+                    message_id = item["id"]
+                    self.stats["messages"] += 1
+                    message_trace = source_execution("gmail", message_id)
+                    repo.trace(message_trace, "gmail_authenticated", source="gmail", once=True)
+                    repo.trace(message_trace, "gmail_query", source="gmail", started=queried, once=True)
+                    if scheduled_at is not None:
+                        repo.trace(message_trace, "scheduler_trigger", source="gmail", started=scheduled_at, once=True)
+                    payload, eligible = self._message(message_id)
+                    repo.trace(message_trace, "gmail_message", source="gmail", once=True)
+                    if not eligible:
+                        repo.trace(message_trace, "gmail_skip", source="gmail", status="skipped",
+                                   code="SENDER_FILTER", once=True)
+                    else:
+                        for part, body, part_id in self._parts(payload):
+                            source = f"{message_id}:{part_id}"
+                            existing = checkpoints.get(source)
+                            if existing and existing["complete"]:
+                                self.stats["previous"] += 1
+                                trigger = (TRIGGER.get() or {}).get("trigger_id")
+                                if trigger:
+                                    repo.trace(source_execution("gmail", f"{source}:{trigger}"), "gmail_skip",
+                                               source="gmail", status="skipped",
+                                               code="GMAIL_ALREADY_SEEN", once=True)
+                                continue
+                            if self.stats["inspected"] >= self.max_attachments:
+                                return self.stats["uploaded"]
+                            self.stats["inspected"] += 1
+                            self._inspect(engine, drive, journal, inbox, checkpoints, source, message_id,
+                                          part, body, existing, queried=queried)
+                    cursor["offset"] = index + 1
                     journal.save()
-                job, _ = engine.receive("gmail", source, "1", pdf)
-                # The same reserved Drive ID is used after a lost response.
-                drive.upload_smoke_pdf(inbox, f"Gmail invoice {job}.pdf", pdf, pending["file_id"])
-                engine.jobs.trace(trace, "gmail_handoff", job=job, source="gmail", once=True)
-                pending["complete"] = True
+                if not page.get("nextPageToken"):
+                    cursor.pop("token", None)
+                    cursor.pop("offset", None)
+                    journal.save()
+                    break
+                cursor.update(token=page["nextPageToken"], offset=0)
                 journal.save()
-                uploaded += 1
-        return uploaded
+        return self.stats["uploaded"]
+
+    def _inspect(self, engine, drive, journal, inbox, checkpoints, source, message_id, part, body, existing, *, queried):
+        from fastapi import HTTPException
+
+        from app.portal import validate_pdf
+
+        repo = engine.jobs
+        trace = source_execution("gmail", source)
+        repo.trace(trace, "gmail_authenticated", source="gmail", once=True)
+        repo.trace(trace, "gmail_query", source="gmail", started=queried, once=True)
+        repo.trace(trace, "gmail_message", source="gmail", once=True)
+        repo.trace(trace, "gmail_inspected", source="gmail", once=True)
+        headers = {h["name"].casefold(): h["value"] for h in part.get("headers", [])}
+        inline = headers.get("content-disposition", "").lower().startswith("inline") or "content-id" in headers
+        pdf_hint = part.get("filename", "").lower().endswith(".pdf") or part.get("mimeType") == "application/pdf"
+        code = ("INLINE_ATTACHMENT" if inline and self.ignore_inline else
+                "UNSUPPORTED_ATTACHMENT" if not pdf_hint else
+                "SIZE_LIMIT" if not 0 < body.get("size", 0) <= self.max_bytes else None)
+
+        def skip(reason, *, review=False):
+            repo.trace(trace, "gmail_skip", source="gmail", status="skipped", code=reason, once=True)
+            checkpoints[source] = {"complete": True, "outcome": reason}
+            self.stats["review" if review else "skipped"] += 1
+            journal.save()
+
+        if code:
+            return skip(code)
+        started = stamp()
+        pdf = self._download(message_id, body)
+        if not pdf or len(pdf) > self.max_bytes:
+            return skip("INVALID_PDF")
+        repo.trace(trace, "gmail_attachment", source="gmail", started=started, once=True)
+        started = stamp()
+        repo.trace(trace, "validation_started", source="gmail", status="running", started=started, once=True)
+        try:
+            validate_pdf(pdf, self.max_pages)
+        except HTTPException as error:
+            if error.status_code != 422:
+                raise
+            return skip("INVALID_PDF")
+        repo.trace(trace, "file_validated", source="gmail", started=started, once=True)
+        started = stamp()
+        digest = hashlib.sha256(pdf).hexdigest()
+        repo.trace(trace, "fingerprint", source="gmail", started=started, once=True)
+        started = stamp()
+        known = repo.job_for_digest(digest)
+        repo.trace(trace, "duplicate_check", source="gmail", started=started, once=True)
+        if known is not None and not existing:
+            job, _ = engine.receive("gmail", source, "1", pdf)
+            reference = repo.drive_reference(job)
+            if reference or repo.trace_summary(job)["state"] != "queued":
+                checkpoints[source] = {"complete": True, "outcome": "DUPLICATE_CONTENT"}
+                if reference:
+                    repo.trace(trace, "drive_link", job=job, source="gmail", once=True)
+                self.stats["duplicates"] += 1
+                journal.save()
+                return
+        started = stamp()
+        relevance = screen_pdf(pdf) if self.screen else "likely"
+        if self.screen:
+            repo.trace(trace, "relevance", source="gmail", started=started,
+                       metadata={"relevance": relevance}, once=True)
+        if relevance == "irrelevant":
+            return skip("IRRELEVANT_PDF")
+        if relevance == "uncertain" and self.uncertain == "review":
+            return skip("RELEVANCE_REVIEW", review=True)
+        self.stats["eligible"] += 1
+        job, _ = engine.receive("gmail", source, "1", pdf)
+        transfers = journal.values.setdefault("content_handoffs", {})
+        key = str(job)
+        if existing is None:
+            if key not in transfers:
+                transfers[key] = drive._reserve_id()
+            existing = checkpoints[source] = {"file_id": transfers[key], "complete": False}
+        else:
+            transfers.setdefault(key, existing["file_id"])
+            if transfers[key] != existing["file_id"]:
+                raise RuntimeError("Conflicting Drive transfer intent requires review")
+        journal.save()
+        repo.trace(trace, "drive_intent", job=job, source="gmail", once=True)
+        started = stamp()
+        result = drive.upload_smoke_pdf(inbox, f"Gmail invoice {job}.pdf", pdf, existing["file_id"])
+        if (result.get("id") != existing["file_id"]
+                or not isinstance(result.get("modifiedTime"), str)):
+            raise ValueError("Gmail handoff did not return the reserved Drive reference")
+        repo.discover(existing["file_id"], result["modifiedTime"], pdf)
+        repo.trace(trace, "drive_link", job=job, source="gmail", once=True)
+        repo.trace(trace, "gmail_handoff", job=job, source="gmail", started=started, once=True)
+        existing["complete"] = True
+        journal.save()
+        self.stats["uploaded"] += 1
 
 
 def main():

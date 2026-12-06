@@ -233,7 +233,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "daily": settings.daily_files, "concurrent": settings.max_concurrent,
                 "retention_hours": settings.retention_hours,
                 "batch_enabled": bool(settings.batch_enabled and runtime.get("online")
-                                      and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")),
+                                      and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")
+                                      and not (session["role"] == "admin"
+                                               and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"))),
                 "live_inference": bool(settings.live_inference and not usage.summary()["paused"]
                                        and runtime["ready"])}
 

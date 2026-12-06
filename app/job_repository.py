@@ -166,6 +166,24 @@ class InvoiceJobRepository:
                 "SELECT DISTINCT source FROM document_sightings WHERE job_id=? ORDER BY source", (job,))]
             return {**dict(row), "sources": sources}
 
+    def job_for_digest(self, digest):
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT id FROM invoice_jobs WHERE sha256=?", (digest,)).fetchone()
+            return row[0] if row else None
+
+    def drive_reference(self, job):
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT file_id FROM drive_sightings WHERE job_id=? ORDER BY rowid LIMIT 1", (job,),
+            ).fetchone()
+            return row[0] if row else None
+
+    def first_source(self, job):
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT source FROM document_sightings WHERE job_id=? ORDER BY rowid LIMIT 1",
+                             (job,)).fetchone()
+            return row[0] if row else None
+
     def discover(self, file_id: str, revision: str, document: bytes) -> int:
         return self.register_document("drive", file_id, revision, document)[0]
 

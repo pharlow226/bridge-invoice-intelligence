@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import re
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -22,7 +24,11 @@ MAX_REQUESTS = 1
 
 def approved_hashes():
     cases = json.loads((ROOT / "evaluation/metadata/cases.json").read_bytes())
-    return {cases["invoice-001"]["sha256"], hashlib.sha256(DEMO_PDF.read_bytes()).hexdigest()}
+    configured = {value.strip().lower() for value in os.getenv("DRIVE_APPROVED_PDF_SHA256", "").split(",")
+                  if value.strip()}
+    if any(not re.fullmatch(r"[a-f0-9]{64}", value) for value in configured):
+        raise ValueError("Drive approval list must contain SHA-256 digests")
+    return configured | {cases["invoice-001"]["sha256"], hashlib.sha256(DEMO_PDF.read_bytes()).hexdigest()}
 
 
 class DemoRun:
@@ -149,7 +155,8 @@ class DemoRun:
         if self.usage is not None and "completed_at" in outcome:
             self.usage.record_admin_response(
                 workspace="local-drive-pilot", account=self.admin_account, job=job_id,
-                source="drive", mode="direct", receipt=outcome["receipt"], timestamp=outcome["completed_at"],
+                source=self.jobs.first_source(job_id) or "drive", mode="direct", receipt=outcome["receipt"],
+                timestamp=outcome["completed_at"],
             )
 
     def _route(self, folders, job_id, file_id, digest, folder):

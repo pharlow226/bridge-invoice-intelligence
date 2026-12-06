@@ -1,0 +1,36 @@
+# Gmail intake filtering and provenance
+
+Gmail reads a configured intake label, sender, recipient or subject scope with independent read-only OAuth. The default query is for the dedicated Bridge-Invoices label. The adapter also enforces a lookback, message and attachment caps, and a durable pagination cursor. It never modifies source email. Query exclusions do not produce per-message events because those messages are never retrieved. Sender filtering inside the query result and attachment decisions produce structured inspector events without exposing email addresses, subjects or attachment names.
+
+The adapter screens individual attachments before Drive transfer. Inline and unsupported parts are skipped before download. PDFs are checked for size, readable content and page limit, then hashed and compared with workspace records. A bounded local PDF text reader classifies likely invoices, clearly irrelevant documents and uncertain documents. Missing text alone produces uncertainty. The default uncertainty policy records an intake-review outcome with the message checkpoint and performs no inference. Review the original in the approved mailbox before manually admitting it. The explicit bridge policy permits an uncertain PDF through the existing extraction request and existing allowlist. It does not introduce another inference call or change the 16-field extraction contract.
+
+For authorized administrator intake, Gmail and portal handoffs share a Drive journal and the workspace job database. A reserved Drive file ID is persisted against the canonical job before upload. If a request times out, either channel can resume with the same ID. A returned object must match the expected PDF and reside in the authorized workflow. A known Drive file is reused, and later Drive discovery becomes another sighting of the same job. The earliest registered source remains the expenditure source. Deduplication uses persisted workspace knowledge. Files placed in Drive before the first discovery become known when the Drive scan observes them.
+
+Administrator portal uploads feed the Drive inbox when shared Drive mode is enabled. Reviewer uploads stay isolated and the portal worker never reads or transfers reviewer bytes to Drive. Centralized admin Drive intake currently uses direct inference. Native batch remains separately gated and does not yet route centralized administrator Drive originals.
+
+## Runtime settings
+
+| Setting | Default or use |
+| --- | --- |
+| GMAIL_ENABLED / GMAIL_DISCOVERY_ENABLED | Off. GMAIL_ENABLED overrides the legacy switch when supplied. |
+| GMAIL_AUTH_MODE / GMAIL_OAUTH_TOKEN_FILE | OAuth, with a dedicated ignored Gmail token path. |
+| GMAIL_SEARCH_QUERY / GMAIL_QUERY / GMAIL_LABEL_IDS | Recommended query is label:Bridge-Invoices has:attachment filename:pdf. The new query overrides the legacy query. Label IDs are optional. |
+| GMAIL_ALLOWED_SENDERS | Optional comma-separated email addresses. |
+| GMAIL_MAX_MESSAGES_PER_SCAN / GMAIL_MAX_ATTACHMENTS_PER_SCAN | 20 / 20. Attachments already checkpointed are counted separately. |
+| GMAIL_LOOKBACK_DAYS / GMAIL_SCAN_INTERVAL_SECONDS | 7 days / configured seconds, or the existing Gmail minute interval if omitted. |
+| GMAIL_IGNORE_INLINE_ATTACHMENTS / GMAIL_ALLOWED_FILE_TYPES | true / pdf. |
+| GMAIL_RELEVANCE_SCREENING_ENABLED / GMAIL_UNCERTAIN_POLICY | true / review. Choose bridge explicitly to admit uncertain PDFs. |
+| ADMIN_SHARED_DRIVE_QUEUE / DRIVE_APPROVED_PDF_SHA256 | Shared administrator workspace flag and optional comma-separated SHA-256 allowlist for approved synthetic Drive PDFs. |
+
+## Proposed recording sequence
+
+1. Use the Rivermark clear invoice and practice invoices 002 and 003 for the first three Drive uploads. Use the administrator workspace, approve the exact hashes, and show each observed direct outcome. The private Drive worker processes at most one approved candidate per pass.
+2. Reupload those exact bytes in the administrator portal. The inspector should show the existing canonical jobs and zero **additional** requests and expense. Use the reviewer only to demonstrate isolation and document limits.
+3. Send practice invoice 015 with an irrelevant inline image to the approved Gmail intake and apply Bridge-Invoices. After read and inference approvals, trigger a Gmail scan and inspect actual attachment decisions and Drive handoff. Local text inspection identified all four proposed PDFs as likely invoices. Bridge extraction and final routing for these new runs remain unverified.
+4. Show actual scheduled history and the approved native batch canary separately. Keep credentials, email headers, private document details and Coolify environment screens out of the recording.
+
+No private Gmail reads, new OAuth consent, live Drive changes or billable inference were performed during implementation.
+
+## Local verification
+
+The full regression suite reported 127 passed in 62.62 seconds. Mocked tests covered inline and sender filtering, multiple PDFs under an attachment cap, missing text, repeated scans, lost Drive responses, administrator portal deduplication, reuse of a Gmail transfer from portal intake, and preserved first-source attribution. A synthetic brochure was independently screened as irrelevant. Intermediate tests caught and corrected the search-scope check and traversal ordering. Compose YAML and portal JavaScript syntax checks passed.

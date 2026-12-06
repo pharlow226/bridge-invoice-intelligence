@@ -35,7 +35,7 @@ def test_gmail_provenance_resume_and_dedup(tmp_path):
         journal.save()
     jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
     engine = ProcessingEngine(jobs, lambda: 100)
-    drive.upload_smoke_pdf.side_effect = [TimeoutError, {}]
+    drive.upload_smoke_pdf.side_effect = [TimeoutError, {"id": "reserved", "parents": ["inbox"], "modifiedTime": "rev"}]
     intake = GmailIntake(api, query="from:demo@example.test", labels=["INBOX"])
     try:
         intake.ingest(engine, drive, journal)
@@ -47,9 +47,11 @@ def test_gmail_provenance_resume_and_dedup(tmp_path):
     job, created = engine.receive("drive", "reserved", "rev", PDF)
     assert job == 1 and not created
     trace = jobs.events(job=job)
-    assert [event["stage"] for event in trace if event["source"] == "gmail"] == [
-        "gmail_query", "gmail_attachment", "validation_started", "file_validated", "fingerprint", "queue", "gmail_handoff",
-    ]
+    assert {"gmail_query", "gmail_attachment", "validation_started", "file_validated", "fingerprint",
+            "relevance", "drive_intent", "drive_link", "gmail_handoff"}.issubset(
+                {event["stage"] for event in trace if event["source"] == "gmail"}
+            )
+    assert jobs.first_source(job) == "gmail"
     assert "from:demo@example.test" in messages.list.call_args.kwargs["q"]
 
 

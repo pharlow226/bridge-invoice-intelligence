@@ -24,9 +24,14 @@ LABELS = {
 
     "portal_upload": "Authenticated portal submission", "drive_read": "Drive file verified and downloaded",
     "drive_scan": "Drive inbox scanned", "gmail_query": "Filtered Gmail inbox queried",
+    "gmail_authenticated": "Read-only Gmail access succeeded", "gmail_message": "Gmail message discovered",
+    "gmail_inspected": "Gmail attachment inspected", "gmail_skip": "Gmail attachment skipped",
+    "relevance": "Local invoice relevance evaluated", "drive_intent": "Drive upload identifier saved",
+    "drive_link": "Drive reference and source provenance linked",
     "gmail_attachment": "Gmail attachment identified and downloaded", "gmail_handoff": "Attachment uploaded to Drive",
     "validation_started": "File validation started", "file_validated": "File validation completed",
     "fingerprint": "SHA-256 fingerprint generated", "duplicate": "Existing document matched; no new job created",
+    "duplicate_check": "Workspace content identity checked",
     "stored": "Original document stored", "queue": "Job registered in the queue",
     "claim": "Worker obtained an atomic claim", "quota": "Reviewer document quota checked",
     "bridge_prepared": "Bridge request prepared", "bridge_start": "Direct Bridge inference started",
@@ -47,6 +52,8 @@ CODES = {
     "UPLOAD_LIMIT", "SIZE_LIMIT", "PAGE_LIMIT", "INVALID_PDF", "INVALID_UPLOAD", "DAILY_LIMIT",
     "CONCURRENCY_LIMIT", "INFERENCE_DISABLED", "DUPLICATE_ATTEMPT", "DUPLICATE_CONTENT",
     "DUPLICATE_INVOICE_NUMBER", "INSUFFICIENT_CREDITS", "SERVICE_UNAVAILABLE",
+    "UNSUPPORTED_ATTACHMENT", "INLINE_ATTACHMENT", "SENDER_FILTER", "IRRELEVANT_PDF",
+    "RELEVANCE_REVIEW", "GMAIL_ALREADY_SEEN",
     "INVALID_AI_RESPONSE", "UNCERTAIN_API_SUBMISSION", "ROUTING_FAILED", "TRY_LATER",
 }
 TRIGGER = ContextVar("execution_trigger", default=None)
@@ -95,6 +102,8 @@ def safe_metadata(data):
         clean["trigger"] = values["trigger"]
     if values.get("initiator_role") in ("admin", "reviewer"):
         clean["initiator_role"] = values["initiator_role"]
+    if values.get("relevance") in ("likely", "irrelevant", "uncertain"):
+        clean["relevance"] = values["relevance"]
     if values.get("mode") in ("direct", "batch"):
         clean["mode"] = values["mode"]
     if safe_identifier(values.get("trigger_id")):

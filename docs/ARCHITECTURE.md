@@ -70,3 +70,7 @@ Workspace-local SQLite events connect ingestion observations, fenced attempts an
 ### Dual execution triggers
 
 Web requests enqueue durable administrator operations on the shared volume. The single private worker lock governs manual and scheduled dispatch. Reviewer uploads enter the direct queue without administrator command access. Fenced job and native batch state remain authoritative for deduplication and recovery. [Execution triggers](EXECUTION_TRIGGERS.md)
+
+### Gmail filtering and centralized intake
+
+Gmail filters and checks each attachment locally. Eligible administrator uploads and email attachments share a canonical job and reserved Drive handoff. Immutable source provenance remains available after Drive discovery and routing. See [Gmail intake verification](GMAIL_INTAKE_VERIFICATION.md).

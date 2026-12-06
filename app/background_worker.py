@@ -29,6 +29,7 @@ from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
 from app.operator_requests import ACTIONS, OperatorRequests
 from app.portal_accounts import PortalAccounts
+from app.portal_drive_intake import handoff_portal
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
 from app.runtime_settings import RuntimeSettings, flag, integer
 from app.usage_ledger import AdmissionDenied, UsageLedger
@@ -100,6 +101,9 @@ class Scheduler:
             self._operation(item, "operation_finished", status="failed", code="SERVICE_UNAVAILABLE",
                             duration=max(0, stamp() - start))
         else:
+            if isinstance(count, dict):
+                previous.setdefault(action, {})["manual_counts"] = count
+                count = count.get("uploaded")
             self.requests.finish(item["id"], self.clock(), state="completed", count=count)
             self._operation(item, "operation_finished", count=count, duration=max(0, stamp() - start))
 
@@ -129,6 +133,10 @@ class Scheduler:
                                    started_at=stamp()):
                         count = run()
                     result = {"status": "ok", "count": count, "succeeded_at": int(self.clock())}
+                    if isinstance(count, dict):
+                        result.update(count=count.get("uploaded"), counts=count)
+                    if "manual_counts" in prior:
+                        result["manual_counts"] = prior["manual_counts"]
                 except Exception:
                     result = {"status": "unavailable", "succeeded_at": prior.get("succeeded_at")}
                 previous[name] = {"attempted_at": int(now), **result}
@@ -198,6 +206,8 @@ class PortalQueue:
     def process(self, bridge):
         self.recover()
         for account, jobs in self.jobs():
+            if account["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                continue  # Centralized uploads go through the Drive handoff and shared queue.
             for item in reversed(jobs.portal_documents()):
                 if item["state"] != "queued" or item["mode"] != "direct":
                     continue
@@ -291,6 +301,8 @@ def tasks_for(root, settings, bridge):
         def submit_batches():
             submitted = 0
             for account, jobs in queue.jobs():
+                if account["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                    continue
                 candidates = []
                 for row in jobs.portal_documents():
                     if row["state"] == "queued" and row["mode"] == "batch":
@@ -304,14 +316,15 @@ def tasks_for(root, settings, bridge):
         tasks["batch_submit"] = (settings.batch_submit_minutes * 60, submit_batches)
         tasks["batch_poll"] = (settings.batch_poll_minutes * 60,
                                lambda: native.poll({account["workspace"]: jobs for account, jobs in queue.jobs()}))
-    if flag(os.environ, "GMAIL_DISCOVERY_ENABLED"):
+    if flag(os.environ, "GMAIL_ENABLED", flag(os.environ, "GMAIL_DISCOVERY_ENABLED")):
         def discover_gmail():
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
             engine = ProcessingEngine(InvoiceJobRepository(state.with_suffix(".sqlite")), lambda: int(time.time()))
             journal = DriveState(state, drive.root_id)
             scheduled_at = stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None
-            count = GmailIntake.from_environment(settings).ingest(engine, drive, journal, scheduled_at=scheduled_at)
+            intake = GmailIntake.from_environment(settings)
+            count = intake.ingest(engine, drive, journal, scheduled_at=scheduled_at)
             if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
                 with journal.locked() as saved:
                     eligible = {row["file_id"] for row in saved.get("gmail_attachments", {}).values()
@@ -319,14 +332,18 @@ def tasks_for(root, settings, bridge):
                 runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
                 plan = runner.preview(scheduled_at=scheduled_at, eligible_file_ids=eligible)
                 runner.run(plan, bridge, eligible_file_ids=eligible)
-            return count
+            return {**intake.stats, "uploaded": count}
 
-        tasks["gmail"] = (settings.gmail_scan_minutes * 60, discover_gmail)
+        gmail_seconds = integer(os.environ, "GMAIL_SCAN_INTERVAL_SECONDS", settings.gmail_scan_minutes * 60,
+                                1, 86400)
+        tasks["gmail"] = (gmail_seconds, discover_gmail)
     if flag(os.environ, "DRIVE_DISCOVERY_ENABLED"):
         def discover_drive():
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
             runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
+            if flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                handoff_portal(runner.jobs, drive, DriveState(state, drive.root_id))
             plan = runner.preview(scheduled_at=stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None)
             if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
                 runner.run(plan, bridge)
