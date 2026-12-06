@@ -10,7 +10,7 @@ Source: historical project notes and recorded console exploration. Current publi
 ## Documented API contracts (reverify before coding)
 Base URL `https://wekoya-api.wekoya.tech/v1`; Bearer key `WEKOYA_API_KEY`; OpenAI-compatible Chat Completions. GET /models for capabilities and pricing. `auto` routing is distinct from workload optimisation and application retry. Provider fallback before answering is documented, not tested here. Bridge bills in naira; SDK may need raw response access for provider-specific metadata.
 
-Console JSON import example (abbreviated):
+Historical console JSON import example (abbreviated). The pilot's local alias is separate from the current `invoice-001` fixture, Arovia Cable Supply `AC/26/041`:
 ```json
 {"cases":[{"id":"invoice-001","messages":[{"role":"user","content":[{"type":"text","text":"Extract this supplier invoice."},{"type":"file","file":{"file_data":"data:application/pdf;base64,..."}}]}],"expected":{"invoice_number":"INV-2026-001"},"slice":"digital_pdf"}]}
 ```

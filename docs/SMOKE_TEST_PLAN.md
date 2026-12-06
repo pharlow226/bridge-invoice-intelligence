@@ -43,4 +43,19 @@ Record HTTP status, elapsed time, returned model, finish reason, request correla
 
 Execution is pending approval and completion of the category enumeration. No inference was executed during Stage 2.
 
+Stage 5B later executed this test once. Review the [actual result](BRIDGE_LIVE_INFERENCE_REPORT.md) instead of repeating the command.
+
 The implemented command and receipt behavior are in the [Bridge adapter report](BRIDGE_API_IMPLEMENTATION_REPORT.md).
+
+## Stage 5 preflight
+
+The PDF in `02_Processing` was downloaded without modification. Its SHA-256 matched the approved practice fixture. The verified local copy is stored at `data/stage5-invoice-001.pdf`. Decimal arithmetic checks the printed line amounts, subtotal, tax rate, tax amount, and total independently of the fixture comparison. The receipt preserves the original extraction, usage and available billing data. It blocks another run with the same receipt path. An uncertain response requires reconciliation. No Drive routing is performed by the smoke command.
+
+Bridge's public model catalog returned native PDF support for `gemini-3.5-flash-lite` and rates of ₦471.90 per million input tokens and ₦3,932.50 per million output tokens. The earlier illustrative workload would cost about ₦2.83 at those rates. Neither actual token counts nor spend are known. Model listing does not establish account entitlement or the current saved AI Task schema. [Bridge multimodal documentation](https://bridge.wekoya.tech/docs/images)
+
+Review the [Stage 5A contract](STAGE_5A_SCHEMA_ALIGNMENT.md) before making the one-call request. The CLI now uses the canonical category list and validates the returned object with the same Python schema. An optional `--categories-file` must be an exact copy of that list. Once the contract is approved and a separate approval authorizes one billable inference, run from the repository root:
+
+```powershell
+$env:WEKOYA_MODEL = 'gemini-3.5-flash-lite'
+python -m app.bridge_smoke --pdf '.\data\stage5-invoice-001.pdf' --approve-live
+```

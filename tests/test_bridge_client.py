@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from app.bridge_client import BridgeClient, BridgeError
-from app.bridge_smoke import main
+from app.bridge_smoke import check_fixture_arithmetic, main
+from app.invoice_contract import CATEGORIES, InvoiceExtraction, bridge_schema
 
 
 @pytest.mark.parametrize("mime", ["application/pdf", "image/jpeg"])
@@ -126,9 +127,13 @@ def test_approved_smoke_uses_fixture_once_and_keeps_private_receipt(monkeypatch,
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes((source / relative).read_bytes())
     category_file = tmp_path / "categories.json"
-    category_file.write_text('["Synthetic test category"]', encoding="utf-8")
+    category_file.write_text(json.dumps(CATEGORIES), encoding="utf-8")
+    drive_pdf = tmp_path / "downloaded.pdf"
+    drive_pdf.write_bytes((source / "practice/documents/invoice-001.pdf").read_bytes())
     monkeypatch.setattr("app.bridge_smoke.ROOT", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["smoke", "--categories-file", str(category_file), "--approve-live"])
+    monkeypatch.setattr(sys, "argv", [
+        "smoke", "--categories-file", str(category_file), "--pdf", str(drive_pdf), "--approve-live",
+    ])
     monkeypatch.setenv("WEKOYA_API_KEY", "test-key")
     monkeypatch.setenv("WEKOYA_MODEL", "test-model")
     requests = []
@@ -136,7 +141,7 @@ def test_approved_smoke_uses_fixture_once_and_keeps_private_receipt(monkeypatch,
     def respond(request):
         requests.append(request)
         expected = json.loads((source / "practice/expected_answers/invoice-001.json").read_text(encoding="utf-8"))
-        expected["category"] = "Synthetic test category"
+        expected["category"] = "Materials and Stock"
         return httpx.Response(200, json={"choices": [
             {"finish_reason": "stop", "message": {"content": json.dumps(expected)}}
         ]})
@@ -149,4 +154,29 @@ def test_approved_smoke_uses_fixture_once_and_keeps_private_receipt(monkeypatch,
     assert len(requests) == 1
     receipt = json.loads((tmp_path / "data/bridge-smoke-invoice-001.json").read_text(encoding="utf-8"))
     assert receipt["field_mismatches_excluding_category"] == []
-    assert receipt["category_in_approved_enum"]
+    assert receipt["category_in_canonical_enum"]
+    assert receipt["schema_errors"] == []
+    assert all(receipt["printed_arithmetic"].values())
+    assert check_fixture_arithmetic({"subtotal": "NaN"}) == {"printed_arithmetic_checkable": False}
+
+
+def test_invoice_schema_preserves_null_zero_and_required_keys():
+    from pydantic import ValidationError
+
+    path = Path(__file__).resolve().parents[1] / "evaluation/practice/expected_answers/invoice-001.json"
+    invoice = json.loads(path.read_text(encoding="utf-8"))
+    invoice.update(category="Materials and Stock", due_date=None, tax="0.00")
+    invoice["line_items"][0]["quantity"] = None
+    invoice["ambiguous_fields"] = [{"field": "line_items[0].quantity", "reason": "Unreadable"}]
+    parsed = InvoiceExtraction.model_validate(invoice).model_dump()
+    assert parsed == invoice
+    for change in ({"tax": ""}, {"tax": 0}, {"category": "Unknown"}, {"review_required": "false"}):
+        with pytest.raises(ValidationError):
+            InvoiceExtraction.model_validate(invoice | change)
+    with pytest.raises(ValidationError):
+        InvoiceExtraction.model_validate({key: value for key, value in invoice.items() if key != "tax"})
+    schema = bridge_schema()
+    assert set(schema["required"]) == set(invoice)
+    assert schema["properties"]["category"]["enum"] == list(CATEGORIES)
+    assert {"type": "null"} in schema["properties"]["tax"]["anyOf"]
+    assert "properties" in schema["properties"]["line_items"]["items"]

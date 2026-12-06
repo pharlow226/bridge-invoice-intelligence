@@ -36,3 +36,7 @@ Store email and direct Drive sightings separately from the canonical job. Key di
 ## Fixture asset licensing
 
 The checked-in practice documents were generated for this project. The generator draws text and vector elements using PDF standard Helvetica font references and generates raster effects from those pages. It bundles no font files, external logos, stock photography or third-party sample invoices. Python dependencies are installed separately through the package manifest and keep their own licenses.
+
+### Single-invoice receipt replay
+
+Stage 5C reuses the observed Bridge receipt. In one SQLite transaction it imports the extraction and review decision for the hash-matched job. The Drive journal lock serializes routing on the pilot host. A Drive metadata read reconciles a failed move response before any later attempt. See [Stage 5C verification](STAGE_5C_VERIFICATION.md).

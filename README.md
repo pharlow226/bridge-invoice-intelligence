@@ -4,7 +4,7 @@ Bridge Invoice Intelligence is an independent demonstration for processing suppl
 
 **Planned public website** [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com).
 
-The current implementation includes FastAPI branding pages and health endpoint, a mock-tested Bridge adapter, a Google Drive adapter verified live with a synthetic invoice, a reproducible practice dataset, and a standalone SQLite job repository. Live Bridge PDF inference, native evaluation and optimisation, financial validation, scheduling, and HTTPS verification remain pending. See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
+The current implementation includes FastAPI branding pages and health endpoint, live Bridge PDF inference and Google Drive checks with a synthetic invoice, a reproducible practice dataset, and a standalone SQLite job repository. Native evaluation and optimisation, broader production validation and routing, and scheduling remain pending. See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
 
 ## Architecture
 
@@ -19,15 +19,17 @@ The shared design preserves Drive revisions and, for future email intake, mailbo
 | Public pages and health | Implemented and tested locally |
 | Direct Google Drive operations | Live-verified with one synthetic PDF |
 | SQLite identity, claims and fencing | Implemented and tested locally with mocked inference |
-| Bridge PDF/JPEG adapter | Mock-tested. Live PDF inference remains pending |
+| Bridge extraction | One live PDF response, all 16 fields schema-valid. JPEG remains mock-tested |
 | Gmail invoice intake | Planned as an optional module after the Drive-first release |
 | Financial validation, native evaluation, scheduling and operational reports | Planned. Automated processing stays disabled |
 
 ## Verified reliability
 
-**65 tests passed locally.** A controlled test sent 100 duplicate invoice sightings across 10 concurrent threads and produced **one processing job, one mocked inference request, and one stored extraction**. A separate live Drive check refreshed OAuth, verified seven folders across four initialization calls, and uploaded, discovered, downloaded, and moved one synthetic PDF. No Bridge inference was called. [Live Drive verification](docs/DRIVE_INTEGRATION_VERIFICATION_REPORT.md#stage-4b-live-drive-results)
+**66 tests passed locally.** A controlled test sent 100 duplicate invoice sightings across 10 concurrent threads and produced **one processing job, one mocked inference request, and one stored extraction**. A separate live Drive check refreshed OAuth, verified seven folders across four initialization calls, and uploaded, discovered, downloaded, and moved one synthetic PDF. No Bridge inference was called. [Live Drive verification](docs/DRIVE_INTEGRATION_VERIFICATION_REPORT.md#stage-4b-live-drive-results)
 
 The SQLite repository deduplicates identical bytes and repeated Drive file revisions. Atomic claims and fencing tokens prevent stale workers from committing results. Uncertain Bridge submissions enter quarantine for reconciliation, and extraction persistence is separate from Drive routing. Cross-process claims, business duplicate detection across different documents, native batch reconciliation, and end-to-end recovery remain activation gates. Exactly-once external execution is unverified. [Concurrency verification](docs/CONCURRENCY_VERIFICATION_REPORT.md) · [Failure recovery](docs/FAILURE_RECOVERY_REPORT.md)
+
+The one approved Bridge call completed in **2.601 s** with **1,159 reported tokens** and **NGN 1.74 reported cost**. Printed arithmetic passed. Thirteen of fifteen fields with expected values matched exactly. The two review fields differed because Bridge flagged the synthetic “NOT PAYABLE” marking. Classification accuracy is unmeasured. [Live inference report](docs/BRIDGE_LIVE_INFERENCE_REPORT.md)
 
 ## Run locally
 
@@ -41,13 +43,15 @@ python -m uvicorn app.main:app
 
 `GET http://127.0.0.1:8000/health` returns `{"status":"ok"}`. The local tests require no credentials or external services.
 
-The public Dockerfile serves the branding pages on port `8000` with no integration credentials or scheduler. Keep Bridge keys and OAuth files in ignored local paths or private runtime configuration. [Coolify deployment guide](docs/COOLIFY_DEPLOYMENT_GUIDE.md) · [Credential setup](docs/CREDENTIAL_SETUP_GUIDE.md)
+The public Dockerfile serves the branding pages on port `8000`. Leave Coolify build and runtime environment variables empty for this release. Run the first approved Bridge inference locally. The future private worker has a separate runtime template for Bridge and Drive, a SQLite volume at `/data`, and a protected token mount. The current public process starts no scheduler or Gmail intake. [Coolify deployment guide](docs/COOLIFY_DEPLOYMENT_GUIDE.md) · [Credential setup](docs/CREDENTIAL_SETUP_GUIDE.md)
 
 ## Evaluation data
 
-The invoices and suppliers are fictional. The public checkout includes 13 practice cases. Seven held-out cases are retained privately for final evaluation, including their source data and expected answers. To regenerate the available fixtures, run `python -m evaluation.generate`. Local integrity checks assess fixtures and software behavior. The first live PDF test is pending approval.
+The invoices and suppliers are fictional. The public checkout includes 13 practice cases. Seven held-out cases are retained privately for final evaluation, including their source data and expected answers. To regenerate the available fixtures, run `python -m evaluation.generate`. Local integrity checks assess fixtures and software behavior.
 
-Practice cases are intended for native Bridge evaluation and optimisation after the task schema and multimodal support are confirmed. Held-out cases are reserved for final evaluation without tuning on them. No live accuracy, latency, or cost measurements have been published.
+Practice cases are intended for native Bridge evaluation and optimisation after workload multimodal support is confirmed. Held-out cases are reserved for final evaluation without tuning on them. The single smoke result does not establish dataset-wide accuracy, latency, or cost.
+
+The Stage 5A contract preserves printed strings, accepts null for missing printed values, and validates the 12-label category taxonomy in Python. The saved Bridge schema was reopened and matched the Python export. The `gemini-3.5-flash-lite` baseline is saved. Classification accuracy remains unmeasured because the fixture category answers are unannotated. [Stage 5A schema review](docs/STAGE_5A_SCHEMA_ALIGNMENT.md)
 
 ## Technical documentation
 
@@ -60,3 +64,7 @@ Practice cases are intended for native Bridge evaluation and optimisation after 
 - [Public branding and Coolify preparation](docs/GOOGLE_OAUTH_BRANDING_REPORT.md)
 
 Licensed under the [MIT License](LICENSE). This independent project has no affiliation with or endorsement from Bridge by Wekoya.
+
+Developed by [Samuel Faloye](https://faloyesamuel.com). Contact [samuel@faloyesamuel.com](mailto:samuel@faloyesamuel.com).
+
+Stage 5C adds a local, single-invoice receipt import and Human Review routing command. The test suite passed 69 tests. Mocked tests cover concurrent attempts and response loss before and after a Drive update. Live routing moved the hash-verified synthetic Arovia Cable Supply invoice to Human Review after committing its extraction and review decision. Replay confirmed the PDF hash, one stored extraction and zero additional move calls. The routing process sent no Bridge requests. [Stage 5C verification](docs/STAGE_5C_VERIFICATION.md)

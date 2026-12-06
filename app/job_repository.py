@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS drive_sightings (
     job_id INTEGER NOT NULL REFERENCES invoice_jobs(id),
     PRIMARY KEY (file_id, revision)
 );
+CREATE TABLE IF NOT EXISTS imported_receipts (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
+    request_id TEXT NOT NULL UNIQUE,
+    evidence_json TEXT NOT NULL
+);
 """
 
 
@@ -127,6 +132,35 @@ class InvoiceJobRepository:
             "UPDATE invoice_jobs SET state = 'routed' WHERE id = ? AND state = 'extracted'",
             (job_id,),
         )
+
+    def import_receipt(self, job_id: int, digest: str, receipt: dict, decision: dict) -> str:
+        """Attach verified historical evidence without entering the submission state."""
+        request_id = receipt["request_id"]
+        evidence = json.dumps({"receipt": receipt, "decision": decision}, sort_keys=True, allow_nan=False)
+        with closing(self._connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                """SELECT job.state, previous.evidence_json FROM invoice_jobs AS job
+                   LEFT JOIN imported_receipts AS previous ON previous.job_id = job.id
+                   WHERE job.id = ? AND job.sha256 = ?""",
+                (job_id, digest),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Receipt does not match the job")
+            state, previous = row
+            if previous == evidence:
+                return state
+            if previous is not None or state != "queued":
+                raise ValueError("Job already has processing state or conflicting evidence")
+            connection.execute(
+                "INSERT INTO imported_receipts VALUES (?, ?, ?)", (job_id, request_id, evidence),
+            )
+            connection.execute(
+                """UPDATE invoice_jobs SET state = 'extracted', extraction_json = ?,
+                   request_id = ?, cost_ngn = ? WHERE id = ?""",
+                (json.dumps(receipt["extraction"], allow_nan=False), request_id, receipt["cost_ngn"], job_id),
+            )
+            return "extracted"
 
     def _update(self, sql: str, parameters: tuple) -> bool:
         with closing(self._connect()) as connection, connection:

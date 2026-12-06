@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-06
+
+- Ran one approved Bridge PDF request. All 16 keys validated and Decimal checks passed. Recorded two review-field mismatches, 2.601 seconds latency, 1,159 reported tokens, and NGN 1.74 reply-reported cost. The source invoice stayed in Drive.
+- Audited all 20 fixture labels and verified the saved 16-field Bridge schema against Python, including nullable values and the 12-label taxonomy. Saved the Gemini baseline without starting a run. The existing evaluation answers were preserved, and 66 local tests passed.
+
 ### 2026-12-05
 
 - Documented the shared Drive intake boundary for direct uploads and planned Gmail attachments. Updated the public site, data disclosures, and implementation status without enabling Gmail or scheduled jobs.
@@ -17,3 +22,8 @@
 - Documented Bridge contract findings, local verification evidence, and the planned single-PDF smoke test.
 - Added the MIT license and organised the public technical documentation.
 - Added synchronous Bridge and Google Drive adapters with mocked integration tests and a single-PDF smoke command gated by explicit approval.
+
+## 2026-12-06 — Stage 5C review
+
+- Added the synthetic receipt replay, durable review decision and Drive reconciliation tests. Live routing verified one move to Human Review and an idempotent replay with one persisted extraction.
+- Updated public developer attribution, email and single-invoice Bridge evidence.

@@ -21,13 +21,16 @@ def test_public_branding_pages(route, heading):
     assert 'href="/">Home<' in response.text or 'href="/" aria-current="page">Home<' in response.text
     assert f'<link rel="canonical" href="https://bridge.faloyesamuel.com{route}">' in response.text
     assert 'content="https://bridge.faloyesamuel.com/assets/social-card.png"' in response.text
+    assert 'href="mailto:samuel@faloyesamuel.com"' in response.text
+    assert 'href="https://faloyesamuel.com" target="_blank" rel="noopener noreferrer">Samuel Faloye</a>' in response.text
+    assert "hello.automatrik.ai@gmail.com" not in response.text
     source = 'href="https://github.com/pharlow226/bridge-invoice-intelligence"'
     assert response.text.count(source + ">GitHub</a>") == 2
     if route == "/":
         assert source + ">View source code</a>" in response.text
         assert "Implementation status" in response.text
         assert "Live-verified folder setup" in response.text
-        assert "The live PDF smoke test is pending" in response.text
+        assert "13 of 15 non-category fields matched" in response.text
     elif route == "/privacy":
         assert "Gmail access is currently disabled" in response.text
     else:

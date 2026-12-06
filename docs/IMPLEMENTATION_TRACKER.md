@@ -9,7 +9,11 @@ Stage 2 accepted for Stage 3 preparation. The independent review reported matchi
 - [x] Generate and verify 20 synthetic invoices, split ground truth, and financial expectations. See the [generation report](DATASET_GENERATION_REPORT.md) and [verification report](DATASET_VERIFICATION_REPORT.md).
 - [ ] Finalize extraction categories and expected answers. Verify multimodal workload import before exporting practice-only JSONL or console JSON.
 - [x] Prepare the [single-PDF smoke test](SMOKE_TEST_PLAN.md).
-- [ ] Run one actual PDF inference after approval. Inspect response and cost, then verify images in a separately authorized test.
+- [x] Audit all 20 fixture labels, confirm the PDF hash and catalog capabilities, and implement the proposed schema locally. See [Stage 5A schema alignment](STAGE_5A_SCHEMA_ALIGNMENT.md).
+- [x] Save and reopen the Bridge contract and baseline setup. Confirm the complete schema matches the Python export, including nullable unions and all enum values.
+- [ ] Independently annotate and validate category labels before scoring classification accuracy.
+- [x] Run one approved live PDF inference and verify schema, arithmetic, usage and reply-reported cost. See the [Stage 5B report](BRIDGE_LIVE_INFERENCE_REPORT.md).
+- [ ] Review the two review-field mismatches before persisting the result into the processing job state and authorizing routing. Verify images in a separately authorized test.
 - [x] Initialize Git repository, dependencies, secrets template, unit tests. See [foundation report](FOUNDATION_REPORT.md).
 - [x] Implement and mock-test Drive authentication, folder setup, discovery, metadata, download and movement. See the [Drive guide](GOOGLE_DRIVE_INTEGRATION_GUIDE.md).
 - [x] Verify the dedicated Drive folder, live refresh, concurrent and repeated setup, synthetic upload/discovery/download, and move reconciliation. See the [Stage 4B evidence](DRIVE_INTEGRATION_VERIFICATION_REPORT.md#stage-4b-live-drive-results).
@@ -59,3 +63,16 @@ Date | stage | command/request (redacted) | expected | actual | pass/fail | arti
 
 ## First Codex task
 Read the documentation. Inspect repository. Create foundation and tests with mocked external calls, plus a dataset manifest and generator plan. Do not make paid calls or deploy. Report files changed, test results, unresolved contracts and next step. Stop at the first gate for review.
+
+## Stage 5C review
+
+- [x] Implement local receipt import, Decimal checks and Human Review routing.
+- [x] Verify concurrent routing and failure recovery with mocked Drive. Full suite reported 69 passed.
+- [x] Update public contact and developer attribution.
+- [x] Verify one approved live move to Human Review and replay with zero move calls, one stored extraction and unchanged PDF SHA-256.
+- [ ] Approve release, commit, push and redeploy.
+
+## Stage 5D release
+
+- [x] Prepare credential-free public website, test the controlled-pilot release and prepare private demonstration materials.
+- [ ] Verify published main and the separate Coolify redeployment.

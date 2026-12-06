@@ -46,10 +46,46 @@ Check the certificate for the public hostname and confirm browser navigation, ca
 
 ## Private runtime configuration for the later processor
 
-- Set `SQLITE_PATH=/data/invoices.db` in the private processing runtime. This setting is reserved until the SQLite engine exists. Run the future scheduler in a single explicitly enabled instance. Test backup and restore for the volume before storing important records.
-- Supply `WEKOYA_API_KEY`, `WEKOYA_BASE_URL`, and `WEKOYA_MODEL` as runtime-only values. Use the confirmed Bridge base URL and model. Leave build-time injection off.
-- For Drive OAuth use `GOOGLE_DRIVE_AUTH_MODE=oauth`, the approved `GOOGLE_DRIVE_ROOT_ID`, and `GOOGLE_DRIVE_OAUTH_TOKEN_FILE=/run/credentials/drive-oauth-token.json`. Mount the token file separately from the public service, with permissions allowing only authorized operators and the runtime UID to read it. The Desktop client JSON is used to generate the token out of band. Leave `GOOGLE_APPLICATION_CREDENTIALS` empty in OAuth mode. If a future refresh implementation persists token updates, give that private process a protected writable location and test token replacement and recovery.
-- Keep the private processor off the public HTTP routes. Verify the final Drive scope, credential refresh and reauthorization procedure, and protected processing controls before enabling any scheduler or Drive mutation.
+### Public release
+
+Leave the Coolify runtime and build-time variable lists **empty**. Do not bulk-import `.env.example`. The FastAPI entry point reads neither Bridge nor Drive credentials, and starts no scheduler, Gmail client, or database connection. The Dockerfile sets no integration build arguments. The public image installs the base package without the `drive` extra and omits evaluation fixtures. Run the first Bridge PDF smoke test locally with the approved PDF and category enum. [Smoke-test plan](SMOKE_TEST_PLAN.md)
+
+### Runtime template for a separately approved private processor
+
+The following are the variables the current Bridge and Drive adapters read. Set them only on the future private worker, after its image includes the `drive` extra and its entry point is implemented and tested. Replace placeholders privately before use. Mark values **runtime only**, with build-time and preview injection off.
+
+```dotenv
+WEKOYA_API_KEY=<PRIVATE_BRIDGE_API_KEY>
+WEKOYA_BASE_URL=https://wekoya-api.wekoya.tech/v1
+WEKOYA_MODEL=gemini-3.5-flash-lite
+GOOGLE_DRIVE_ROOT_ID=<AUTHORIZED_PROJECT_ROOT_FOLDER_ID>
+GOOGLE_DRIVE_AUTH_MODE=oauth
+GOOGLE_DRIVE_OAUTH_TOKEN_FILE=/run/credentials/drive-oauth-token.json
+```
+
+| Setting | Requirement |
+| --- | --- |
+| `WEKOYA_API_KEY`, `WEKOYA_MODEL` | Required when calling the Bridge adapter. Confirm account entitlement and model choice first. |
+| `WEKOYA_BASE_URL` | Optional. The adapter defaults to the HTTPS Bridge API base shown above. |
+| `GOOGLE_DRIVE_ROOT_ID`, `GOOGLE_DRIVE_AUTH_MODE`, `GOOGLE_DRIVE_OAUTH_TOKEN_FILE` | Required for the OAuth Drive adapter. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Leave unset in OAuth mode. The current adapter uses it only in service-account mode. |
+| `SQLITE_PATH=/data/invoices.db` | Reserved. The repository takes a path explicitly and no production worker reads this variable yet. |
+| `APP_TIMEZONE=Africa/Lagos` and the interval/cron placeholders | Reserved. No deployed code reads them yet. |
+| Scheduler, Gmail and application environment | No supported enable/disable or environment-mode variables exist. The public startup command never starts these components. |
+
+### Storage and credential provisioning
+
+- Mount the named `bridge-invoice-data` volume at `/data` for SQLite in the future private worker. UID/GID `10001:10001` needs read, write and traverse access so SQLite can create the database, WAL and shared-memory files. For a fresh, dedicated host bind directory, use ownership `10001:10001` and mode `0700`. Verify the actual mounted permissions from inside the container.
+- After approval, provision the authorized-user JSON through the existing encrypted server administration channel. Store it outside the repository and build context in a private host directory. On a Linux host without user-namespace remapping, the directory can be owned by `root:10001` with mode `0750` and the token file by `root:10001` with mode `0440`. Bind-mount the individual file read-only at `/run/credentials/drive-oauth-token.json`. Verify it is readable from the runtime user and that the mount is read-only. With UID remapping, adapt ownership to the actual host UID/GID mapping.
+- The Desktop OAuth client JSON is used by the local browser-consent tool. It has a fixed local path and no environment variable. Keep it on the operator's workstation. The deployed Drive adapter only needs the authorized-user token file. The SDK can refresh an access token in memory. The current code does not write updated credentials back to disk. Handle reauthorization and rotation through the separate local workflow.
+- Use the secured administration interface before configuring any secret. Keep processing triggers private and authenticated. Verify the Drive scope, auth failure handling, backups and restore, and the job activation gates before enabling automation.
+
+### Deployment verification
+
+1. Confirm the intended Git SHA in the Coolify build log and verify successful container startup on port `8000`. Check the runtime identity using `id` and confirm UID/GID `10001:10001`.
+2. In the public resource, verify the environment list contains no integration credentials, secret files are absent, auto-deploy is off, and no scheduled tasks are configured. Confirm the public command is Uvicorn.
+3. Verify HTTPS and the homepage, privacy, terms, health, favicon and sharing card using the checks above. Verify the homepage shows the revised dual-channel workflow and implementation status.
+4. Only on the future private worker, check `test -w /data` and `test -r /run/credentials/drive-oauth-token.json` as the runtime user. Check the secret mount is read-only without printing its contents. Test SQLite persistence and restore before using real invoices.
 
 ## Review gate
 
