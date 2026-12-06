@@ -7,7 +7,7 @@
 | Administrator Drive OAuth, workflow folders, hash, upload and routing | Historical live provider pilot | Hosted worker with dedicated mounts and restart |
 | Bridge direct PDF and Decimal decision | Historical live pilot, 2.601 s and NGN 1.74 reported | One fresh synthetic request |
 | Single discovery, multiple queued invoices, worker restart | Local integration with Drive and Bridge doubles | One hosted scan and verified queue drain |
-| Gmail filtering, upload reconciliation and handoff, independent Drive scheduling | Local integration with mocks | Read-only Gmail OAuth and inbox, live handoff |
+| Gmail filtering, upload reconciliation and handoff, independent Drive scheduling | Local integration with mocks | Live refresh verified from operator output. Synthetic inbox screening and handoff pending |
 | Administrator and reviewer batch selection and settlement | Local integration with mocks | One native PDF canary with the approved Gemini model |
 | Authentication, quota, workspace access and expenditure | Local HTTP integration and existing browser evidence | Hosted reviewer sign-in and scoped invoice |
 | Reviewer private Drive originals and retention | Local integration with mocks | Dedicated OAuth, owner-only folders, expiry |
@@ -41,7 +41,7 @@ Use fresh synthetic documents. Keep automatic discovery, direct inference and ba
 | Gmail handoff | Apply `Bridge-Invoices` via a narrow sender/filter, deliver one permitted synthetic attachment, then run the Gmail scan once with inference disabled. Check Gmail provenance, preserved bytes, one canonical Drive original and immediate SQLite eligibility. | 0 |
 | Duplicate replay | Replay the same bytes through Gmail, direct Drive and administrator portal with inference disabled. Assert the same job, separate sightings and unchanged expenditure. | 0 |
 
-The first external approval is for the dedicated Gmail inbox and read-only scope. Use the Gmail canary only after OAuth and label configuration. Bridge API batch contract and limits are documented by the provider. [Bridge batch documentation](https://bridge.wekoya.tech/docs/batches)
+On 6 December 2026 the operator's PowerShell output confirmed that the separate Gmail OAuth client and saved token exist and that live token refresh succeeded. The credential paths are ignored and untracked. Gmail discovery and Drive handoff remain separate live checks. For the controlled Gmail gate, open **Show original** on a fresh synthetic inbox email and copy its Message-ID locally. After separate approval, run `python -m app.gmail_intake --inspect-message-id '<MESSAGE-ID>'` with the Stage 4A dependencies available. This screens at most one matching message and ten attachments, uses disposable local state and prints aggregate counts. The command has zero Drive uploads and Bridge requests. Keep automatic Gmail discovery disabled. Bridge API batch contract and limits are documented by the provider. [Bridge batch documentation](https://bridge.wekoya.tech/docs/batches)
 
 ## Coolify acceptance procedure
 
@@ -99,10 +99,10 @@ The table lists the resolved Compose defaults. An empty value delegates to the a
 | `GMAIL_QUERY` | Legacy Gmail query fallback | Optional | `(empty)` | Worker | No |
 | `GMAIL_ENABLED` | Enable Gmail independently of Drive scan | Optional | `(empty)` | Worker | No |
 | `GMAIL_AUTH_MODE` | Gmail OAuth auth mode | Optional | `oauth` | Worker | No |
-| `GMAIL_SEARCH_QUERY` | Scoped Gmail search; adapter falls back to label:Bridge-Invoices | Optional | `(empty)` | Worker | No |
+| `GMAIL_SEARCH_QUERY` | Optional search override; adapter defaults to Inbox PDF attachments outside spam and trash | Optional | `(empty)` | Worker | No |
 | `GMAIL_ALLOWED_SENDERS` | Allowed sender addresses | Optional | `(empty)` | Worker | No |
-| `GMAIL_MAX_MESSAGES_PER_SCAN` | Message scan cap | Optional | `20` | Worker | No |
-| `GMAIL_MAX_ATTACHMENTS_PER_SCAN` | Attachment inspection cap | Optional | `20` | Worker | No |
+| `GMAIL_MAX_MESSAGES_PER_SCAN` | Message scan cap | Optional | `50` | Worker | No |
+| `GMAIL_MAX_ATTACHMENTS_PER_SCAN` | Attachment inspection cap | Optional | `50` | Worker | No |
 | `GMAIL_LOOKBACK_DAYS` | Discovery lookback | Optional | `7` | Worker | No |
 | `GMAIL_IGNORE_INLINE_ATTACHMENTS` | Skip inline content | Optional | `true` | Worker | No |
 | `GMAIL_ALLOWED_FILE_TYPES` | Attachment file types | Optional | `pdf` | Worker | No |

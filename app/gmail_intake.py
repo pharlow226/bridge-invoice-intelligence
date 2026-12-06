@@ -6,6 +6,9 @@ import binascii
 import hashlib
 import logging
 import os
+import re
+import tempfile
+import time
 from email.utils import parseaddr
 from pathlib import Path
 
@@ -15,18 +18,19 @@ from app.pdf_relevance import screen_pdf
 from app.runtime_settings import flag, integer
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+DEFAULT_QUERY = "in:inbox has:attachment filename:pdf -in:spam -in:trash"
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class GmailIntake:
     def __init__(self, service, *, query, labels=(), max_bytes=5_000_000, max_pages=5,
-                 senders=(), max_messages=20, max_attachments=20, lookback=7,
+                 senders=(), max_messages=50, max_attachments=50, lookback=7,
                  ignore_inline=True, screen=True, uncertain="review"):
-        scopes = {"label", "from", "to", "subject"}
+        scopes = {"label", "from", "to", "subject", "rfc822msgid"}
         query_scoped = any(key.casefold() in scopes and value for key, _, value in
                            (term.lstrip("{").partition(":") for term in query.split()))
-        if not labels and not senders and not query_scoped:
-            raise ValueError("Configure a dedicated Gmail label or query")
+        if not labels and not senders and not query_scoped and query != DEFAULT_QUERY:
+            raise ValueError("Configure the bounded inbox query or a scoped Gmail filter")
         if uncertain not in {"review", "bridge"}:
             raise ValueError("Invalid Gmail uncertainty policy")
         self.messages = service.users().messages()
@@ -52,11 +56,11 @@ class GmailIntake:
             raise ValueError("Use separate Gmail and Drive credentials")
         credential = Credentials.from_authorized_user_file(str(path), scopes=[GMAIL_SCOPE])
         return cls(build("gmail", "v1", credentials=credential, cache_discovery=False),
-                   query=os.getenv("GMAIL_SEARCH_QUERY") or os.getenv("GMAIL_QUERY") or "label:Bridge-Invoices",
+                   query=os.getenv("GMAIL_SEARCH_QUERY") or os.getenv("GMAIL_QUERY") or DEFAULT_QUERY,
                    labels=[x.strip() for x in os.getenv("GMAIL_LABEL_IDS", "").split(",") if x.strip()],
                    senders=[x.strip() for x in os.getenv("GMAIL_ALLOWED_SENDERS", "").split(",") if x.strip()],
-                   max_messages=integer(os.environ, "GMAIL_MAX_MESSAGES_PER_SCAN", 20, 1, 100),
-                   max_attachments=integer(os.environ, "GMAIL_MAX_ATTACHMENTS_PER_SCAN", 20, 1, 100),
+                   max_messages=integer(os.environ, "GMAIL_MAX_MESSAGES_PER_SCAN", 50, 1, 100),
+                   max_attachments=integer(os.environ, "GMAIL_MAX_ATTACHMENTS_PER_SCAN", 50, 1, 100),
                    lookback=integer(os.environ, "GMAIL_LOOKBACK_DAYS", 7, 1, 90),
                    ignore_inline=flag(os.environ, "GMAIL_IGNORE_INLINE_ATTACHMENTS", True),
                    screen=flag(os.environ, "GMAIL_RELEVANCE_SCREENING_ENABLED", True),
@@ -96,14 +100,21 @@ class GmailIntake:
         repo = engine.jobs
         self.stats = dict(messages=0, inspected=0, eligible=0, uploaded=0, skipped=0, duplicates=0, review=0, previous=0)
         with journal.locked() as state:
-            inbox = state["folders"]["01_Incoming_Invoices"]
-            drive.verify_workflow_folder(inbox, "01_Incoming_Invoices")
+            inbox = state["folders"]["01_Incoming_Invoices"] if drive is not None else None
+            if drive is not None:
+                drive.verify_workflow_folder(inbox, "01_Incoming_Invoices")
             checkpoints = state.setdefault("gmail_attachments", {})
             cursor = state.setdefault("gmail_cursor", {})
-            query = f"has:attachment newer_than:{self.lookback}d -in:spam -in:trash {self.query}".strip()
-            if cursor.get("policy") != [query, self.labels, sorted(self.senders)]:
+            policy = [self.query, self.labels, sorted(self.senders), self.lookback]
+            if cursor.get("policy") != policy:
                 cursor.clear()
-                cursor["policy"] = [query, self.labels, sorted(self.senders)]
+                cursor["policy"] = policy
+            if "after" not in cursor:
+                now = int(time.time())
+                cursor["after"] = min(now - self.lookback * 86400, cursor.get("last_scan_start", now) - 1)
+                cursor["before"] = now
+                journal.save()
+            query = f"has:attachment after:{cursor['after']} before:{cursor['before']} -in:spam -in:trash {self.query}"
             while self.stats["messages"] < self.max_messages:
                 options = {"userId": "me", "q": query, "labelIds": self.labels, "maxResults": 10}
                 if cursor.get("token"):
@@ -155,6 +166,8 @@ class GmailIntake:
                 if not page.get("nextPageToken"):
                     cursor.pop("token", None)
                     cursor.pop("offset", None)
+                    cursor.pop("after", None)
+                    cursor["last_scan_start"] = cursor.pop("before")
                     journal.save()
                     break
                 cursor.update(token=page["nextPageToken"], offset=0)
@@ -227,6 +240,8 @@ class GmailIntake:
         if relevance == "uncertain" and self.uncertain == "review":
             return skip("RELEVANCE_REVIEW", review=True)
         self.stats["eligible"] += 1
+        if drive is None:
+            return
         job, _ = engine.receive("gmail", source, "1", pdf)
         transfers = journal.values.setdefault("content_handoffs", {})
         key = str(job)
@@ -255,8 +270,40 @@ class GmailIntake:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--approve-gmail-readonly", action="store_true", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--approve-gmail-readonly", action="store_true")
+    mode.add_argument("--inspect-message-id", help="Screen one synthetic email by its Message-ID without transferring it.")
     args = parser.parse_args()
+    if args.inspect_message_id:
+        from app.drive_state import DriveState
+        from app.job_repository import InvoiceJobRepository
+        from app.processing_engine import ProcessingEngine
+        from app.runtime_settings import RuntimeSettings
+
+        message_id = args.inspect_message_id.removeprefix("<").removesuffix(">")
+        if not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+", message_id):
+            parser.error("Use the single Message-ID from the synthetic email's Show original page.")
+        logging.disable(logging.CRITICAL)
+        try:
+            os.environ.update(
+                GMAIL_SEARCH_QUERY=f"in:inbox rfc822msgid:{message_id}", GMAIL_LABEL_IDS="",
+                GMAIL_ALLOWED_SENDERS="", GMAIL_MAX_MESSAGES_PER_SCAN="1", GMAIL_LOOKBACK_DAYS="1",
+                GMAIL_MAX_ATTACHMENTS_PER_SCAN="10", GMAIL_RELEVANCE_SCREENING_ENABLED="true",
+                GMAIL_IGNORE_INLINE_ATTACHMENTS="true", GMAIL_UNCERTAIN_POLICY="review",
+                GMAIL_OAUTH_TOKEN_FILE=str(ROOT / "credentials/gmail-oauth-token.json"),
+            )
+            intake = GmailIntake.from_environment(RuntimeSettings())
+            with tempfile.TemporaryDirectory() as directory:
+                state = Path(directory)
+                repo = InvoiceJobRepository(state / "screening.sqlite")
+                intake.ingest(ProcessingEngine(repo, lambda: int(time.time())), None,
+                              DriveState(state / "screening.json", "gmail-screening"))
+        except Exception:
+            parser.exit(1, "Gmail screening failed. Check the credential and synthetic email.\n")
+        print(", ".join(f"{key}={value}" for key, value in intake.stats.items()))
+        if not intake.stats["messages"]:
+            parser.exit(2, "No matching inbox message was found.\n")
+        return
     if args.approve_gmail_readonly:
         logging.disable(logging.CRITICAL)
         try:

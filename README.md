@@ -104,3 +104,7 @@ The daemon discovers configured Drive and Gmail intake without a browser session
 One administrator Drive scan durably queues every eligible PDF. The private worker checks the direct queue every five seconds by default. Gmail handoffs enter that queue during the Gmail task, and a disabled Gmail task leaves direct Drive intake available. Administrator batch jobs wait for native submission and route their original Drive files after result persistence. The loopback smoke workflow still permits one new request per approved run.
 
 The full local suite passed 140 tests. The earlier Bridge and Drive pilot remains the live evidence. Current release evidence, credential gates and Compose settings are in the [release acceptance report](docs/RELEASE_ACCEPTANCE.md).
+
+Production Gmail discovery defaults to `in:inbox has:attachment filename:pdf -in:spam -in:trash` for the business mailbox. Labels and sender allowlists are optional. The adapter screens PDF attachments locally before Drive handoff and records uncertain PDFs for intake review. Discovery defaults to a seven-day window and up to 50 messages and 50 attachments per pass. An interrupted scan retains its date bounds and cursor. A subsequent scan can extend the lower bound to cover time since the last completed scan. Messages must satisfy the current Inbox policy.
+
+See the [Gmail verification guide](docs/GMAIL_INTAKE_VERIFICATION.md).

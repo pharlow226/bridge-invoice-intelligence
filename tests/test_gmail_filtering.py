@@ -8,7 +8,7 @@ import pypdfium2 as pdfium
 
 from app.drive_state import DriveState
 from app.execution_events import triggered
-from app.gmail_intake import GmailIntake
+from app.gmail_intake import DEFAULT_QUERY, GmailIntake
 from app.job_repository import InvoiceJobRepository
 from app.pdf_relevance import screen_pdf
 from app.portal_drive_intake import handoff_portal
@@ -137,3 +137,24 @@ def test_portal_reuses_uncertain_gmail_transfer_for_same_bytes(tmp_path):
     assert drive._reserve_id.call_count == 1
     assert {call.args[-1] for call in drive.upload_smoke_pdf.call_args_list} == {"reserved"}
     assert repo.first_source(first) == "gmail"
+
+def test_default_inbox_screen_accepts_unknown_sender_and_generic_subject(tmp_path, monkeypatch):
+    api, gmail, drive, journal, repo = fixture(tmp_path)
+    gmail.get.return_value.execute.return_value = {"payload": {
+        "headers": [{"name": "From", "value": "unknown@example.test"},
+                    {"name": "Subject", "value": "Documents"}],
+        "parts": [
+            {"filename": "document.pdf", "body": {"size": len(PDF), "data": encode(PDF)}},
+            {"filename": "brochure.pdf", "body": {"size": len(PDF), "data": encode(PDF)}},
+            {"filename": "signature.png", "body": {"size": 10}},
+        ],
+    }}
+    screening = Mock(side_effect=["likely", "irrelevant"])
+    monkeypatch.setattr("app.gmail_intake.screen_pdf", screening)
+    intake = GmailIntake(api, query=DEFAULT_QUERY)
+    assert intake.ingest(ProcessingEngine(repo, lambda: 10), None, journal) == 0
+    assert intake.stats["eligible"] == 1 and intake.stats["skipped"] == 2
+    assert not repo.demo_snapshot()["jobs"]
+    assert gmail.list.call_args.kwargs["labelIds"] == []
+    assert DEFAULT_QUERY in gmail.list.call_args.kwargs["q"]
+    drive.upload_smoke_pdf.assert_not_called()

@@ -148,3 +148,6 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [x] Connect the administrator shared Drive queue to native batch settlement and routing.
 - [ ] Complete the approved live gates and hosted acceptance checks in the [release acceptance report](RELEASE_ACCEPTANCE.md).
 - [ ] Publish the audited release and update recorded demonstration evidence after hosted verification.
+
+- [x] On 6 December 2026 the operator's PowerShell output confirmed that the separate Gmail OAuth client and saved token exist and that live token refresh succeeded. The credential paths are ignored and untracked. Gmail discovery and Drive handoff remain separate live checks.
+- [ ] Approve and run the read-only synthetic Gmail screening gate. See [Gmail verification](GMAIL_INTAKE_VERIFICATION.md).
