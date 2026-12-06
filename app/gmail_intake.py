@@ -13,6 +13,8 @@ from collections import Counter
 from email.utils import parseaddr
 from pathlib import Path
 
+from googleapiclient.errors import HttpError
+
 from app.drive_oauth import authorize
 from app.execution_events import TRIGGER, source_execution, stamp
 from app.pdf_relevance import screen_pdf
@@ -85,7 +87,8 @@ class GmailIntake:
             stack.extend((child, f"{index}.{i}") for i, child in reversed(children))
             body = part.get("body", {})
             if part.get("filename") or body.get("attachmentId"):
-                yield part, body, body.get("attachmentId") or index
+                # Gmail retrieval tokens can change between reads. Use the MIME identity for checkpoints.
+                yield part, body, part.get("partId") or index
 
     def _download(self, message_id, body):
         if body.get("attachmentId"):
@@ -99,7 +102,7 @@ class GmailIntake:
         except binascii.Error:
             return None
 
-    def ingest(self, engine, drive, journal, *, scheduled_at=None):
+    def ingest(self, engine, drive, journal, *, scheduled_at=None, cursor_key="gmail_cursor"):
         repo = engine.jobs
         self.skip_reasons.clear()
         self.screened_digests.clear()
@@ -109,7 +112,7 @@ class GmailIntake:
             if drive is not None:
                 drive.verify_workflow_folder(inbox, "01_Incoming_Invoices")
             checkpoints = state.setdefault("gmail_attachments", {})
-            cursor = state.setdefault("gmail_cursor", {})
+            cursor = state.setdefault(cursor_key, {})
             policy = [self.query, self.labels, sorted(self.senders), self.lookback]
             if cursor.get("policy") != policy:
                 cursor.clear()
@@ -151,7 +154,10 @@ class GmailIntake:
                         repo.trace(message_trace, "gmail_skip", source="gmail", status="skipped",
                                    code="SENDER_FILTER", once=True)
                     else:
-                        for part, body, part_id in self._parts(payload):
+                        failure = None
+                        parts = sorted(self._parts(payload), key=lambda item:
+                                       checkpoints.get(f"{message_id}:{item[2]}", {}).get("retry", False))
+                        for part, body, part_id in parts:
                             source = f"{message_id}:{part_id}"
                             existing = checkpoints.get(source)
                             if existing and existing["complete"]:
@@ -165,8 +171,18 @@ class GmailIntake:
                             if self.stats["inspected"] >= self.max_attachments:
                                 return self.stats["uploaded"]
                             self.stats["inspected"] += 1
-                            self._inspect(engine, drive, journal, inbox, checkpoints, source, message_id,
-                                          part, body, existing, queried=queried)
+                            try:
+                                self._inspect(engine, drive, journal, inbox, checkpoints, source, message_id,
+                                              part, body, existing, queried=queried)
+                            except (OSError, HttpError) as error:
+                                failure = error
+                                checkpoint = checkpoints.setdefault(source, {"complete": False})
+                                checkpoint["retry"] = True
+                                journal.save()
+                                repo.trace(source_execution("gmail", source), "failure", source="gmail",
+                                           status="failed", code="TRY_LATER")
+                        if failure is not None:
+                            raise failure
                     cursor["offset"] = index + 1
                     journal.save()
                 if not page.get("nextPageToken"):
@@ -221,6 +237,8 @@ class GmailIntake:
         except HTTPException as error:
             if error.status_code != 422:
                 raise
+            if isinstance(error.detail, dict) and error.detail.get("code") == "ENCRYPTED_PDF_REVIEW":
+                return skip("ENCRYPTED_PDF_REVIEW", review=True)
             return skip("INVALID_PDF")
         repo.trace(trace, "file_validated", source="gmail", started=started, once=True)
         started = stamp()
@@ -231,11 +249,12 @@ class GmailIntake:
         started = stamp()
         known = repo.job_for_digest(digest)
         repo.trace(trace, "duplicate_check", source="gmail", started=started, once=True)
-        if known is not None and not existing:
+        if known is not None and (not existing or "file_id" not in existing):
             job, _ = engine.receive("gmail", source, "1", pdf)
             reference = repo.drive_reference(job)
             if reference or repo.trace_summary(job)["state"] != "queued":
-                checkpoints[source] = {"complete": True, "outcome": "DUPLICATE_CONTENT"}
+                checkpoints[source] = {"complete": True, "outcome": "DUPLICATE_CONTENT",
+                                       "attachment_id": body.get("attachmentId")}
                 if reference:
                     repo.trace(trace, "drive_link", job=job, source="gmail", once=True)
                 self.stats["duplicates"] += 1
@@ -248,6 +267,8 @@ class GmailIntake:
                        metadata={"relevance": relevance}, once=True)
         if relevance == "irrelevant":
             return skip("IRRELEVANT_PDF")
+        if relevance == "multiple":
+            return skip("MULTIPLE_INVOICES_REVIEW", review=True)
         if relevance == "uncertain" and self.uncertain == "review":
             return skip("RELEVANCE_REVIEW", review=True)
         self.stats["eligible"] += 1
@@ -256,10 +277,11 @@ class GmailIntake:
         job, _ = engine.receive("gmail", source, "1", pdf)
         transfers = journal.values.setdefault("content_handoffs", {})
         key = str(job)
-        if existing is None:
+        if existing is None or "file_id" not in existing:
             if key not in transfers:
                 transfers[key] = drive._reserve_id()
-            existing = checkpoints[source] = {"file_id": transfers[key], "complete": False}
+            existing = checkpoints[source] = {"file_id": transfers[key], "complete": False,
+                                              "attachment_id": body.get("attachmentId")}
         else:
             transfers.setdefault(key, existing["file_id"])
             if transfers[key] != existing["file_id"]:

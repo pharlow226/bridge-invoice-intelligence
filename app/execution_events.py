@@ -55,7 +55,7 @@ CODES = {
     "CONCURRENCY_LIMIT", "INFERENCE_DISABLED", "DUPLICATE_ATTEMPT", "DUPLICATE_CONTENT",
     "DUPLICATE_INVOICE_NUMBER", "INSUFFICIENT_CREDITS", "SERVICE_UNAVAILABLE",
     "UNSUPPORTED_ATTACHMENT", "INLINE_ATTACHMENT", "SENDER_FILTER", "IRRELEVANT_PDF",
-    "RELEVANCE_REVIEW", "GMAIL_ALREADY_SEEN",
+    "RELEVANCE_REVIEW", "GMAIL_ALREADY_SEEN", "MULTIPLE_INVOICES_REVIEW", "ENCRYPTED_PDF_REVIEW",
     "INVALID_AI_RESPONSE", "UNCERTAIN_API_SUBMISSION", "ROUTING_FAILED", "TRY_LATER",
 }
 TRIGGER = ContextVar("execution_trigger", default=None)
@@ -104,7 +104,7 @@ def safe_metadata(data):
         clean["trigger"] = values["trigger"]
     if values.get("initiator_role") in ("admin", "reviewer"):
         clean["initiator_role"] = values["initiator_role"]
-    if values.get("relevance") in ("likely", "irrelevant", "uncertain"):
+    if values.get("relevance") in ("likely", "irrelevant", "uncertain", "multiple"):
         clean["relevance"] = values["relevance"]
     if values.get("mode") in ("direct", "batch"):
         clean["mode"] = values["mode"]

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import io
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -172,4 +173,79 @@ def test_default_inbox_screen_accepts_unknown_sender_and_generic_subject(tmp_pat
     assert not repo.demo_snapshot()["jobs"]
     assert gmail.list.call_args.kwargs["labelIds"] == []
     assert DEFAULT_QUERY in gmail.list.call_args.kwargs["q"]
+    drive.upload_smoke_pdf.assert_not_called()
+
+def attachment(content, *, name="same.pdf", part_id=None):
+    part = {"filename": name, "body": {"size": len(content), "data": encode(content)}}
+    if part_id:
+        part["partId"] = part_id
+    return part
+
+
+def distinct_pdf(index):
+    return PDF.rstrip()[:-5] + f"% synthetic observation {index}\n%%EOF".encode()
+
+
+@pytest.mark.parametrize("count", [2, 5])
+def test_nested_multi_attachment_email_creates_one_job_per_distinct_pdf(tmp_path, count):
+    api, gmail, drive, journal, repo = fixture(tmp_path)
+    documents = [distinct_pdf(index) for index in range(count)]
+    parts = [attachment(document) for document in documents]
+    parts += [attachment(documents[0], name="renamed.pdf"), attachment(b"invalid", name="corrupt.pdf")]
+    gmail.get.return_value.execute.return_value = {"payload": {"parts": [
+        {"mimeType": "message/rfc822", "parts": [{"mimeType": "multipart/mixed", "parts": parts}]}
+    ]}}
+    drive._reserve_id.side_effect = [str(index) for index in range(count)]
+    drive.upload_smoke_pdf.side_effect = lambda parent, name, pdf, file_id: {"id": file_id, "modifiedTime": "1"}
+    engine = ProcessingEngine(repo, lambda: 10)
+    def run():
+        return GmailIntake(api, query=DEFAULT_QUERY).ingest(engine, drive, journal)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert sorted(executor.map(lambda _: run(), range(2))) == [0, count]
+    assert len(repo.demo_snapshot()["jobs"]) == count
+    assert drive.upload_smoke_pdf.call_count == count
+    assert all(repo.first_source(job["id"]) == "gmail" for job in repo.demo_snapshot()["jobs"])
+
+
+@pytest.mark.parametrize("failure", ["download", "upload"])
+def test_failed_attachment_does_not_block_second_and_restart_reuses_intent(tmp_path, failure):
+    api, gmail, drive, journal, repo = fixture(tmp_path)
+    one, two = distinct_pdf(1), distinct_pdf(2)
+    first = {"filename": "same.pdf", "partId": "first", "body": {"size": len(one), "attachmentId": "token-1"}}
+    gmail.get.return_value.execute.return_value = {"payload": {"parts": [first, attachment(two, part_id="second")]}}
+    retries = iter([TimeoutError(), {"data": encode(one)}] if failure == "download" else [{"data": encode(one)}] * 2)
+    gmail.attachments().get.return_value.execute.side_effect = retries
+    drive._reserve_id.side_effect = ["first-reservation", "second-reservation"]
+    uploads = []
+    def upload(parent, name, pdf, file_id):
+        uploads.append((pdf, file_id))
+        if failure == "upload" and len(uploads) == 1:
+            raise TimeoutError
+        return {"id": file_id, "modifiedTime": "1"}
+
+    drive.upload_smoke_pdf.side_effect = upload
+    with pytest.raises(TimeoutError):
+        GmailIntake(api, query=DEFAULT_QUERY).ingest(ProcessingEngine(repo, lambda: 10), drive, journal)
+    assert uploads[-1][0] == two
+    first["body"]["attachmentId"] = "token-2"
+    reopened = DriveState(journal.path, journal.root_id)
+    assert GmailIntake(api, query=DEFAULT_QUERY).ingest(ProcessingEngine(repo, lambda: 11), drive, reopened) == 1
+    assert len(repo.demo_snapshot()["jobs"]) == 2
+    assert sum(pdf == two for pdf, _ in uploads) == 1
+    assert len({file_id for pdf, file_id in uploads if pdf == one}) == 1
+
+def test_combined_pdf_routes_to_intake_review(tmp_path):
+    api, gmail, drive, journal, repo = fixture(tmp_path)
+    with pdfium.PdfDocument.new() as combined:
+        for name in ("invoice-015.pdf", "invoice-016.pdf"):
+            with pdfium.PdfDocument(Path(__file__).resolve().parents[1] / "evaluation/practice/documents" / name) as doc:
+                combined.import_pages(doc)
+        stream = io.BytesIO()
+        combined.save(stream)
+    gmail.get.return_value.execute.return_value = {"payload": {"parts": [attachment(stream.getvalue())]}}
+    intake = GmailIntake(api, query=DEFAULT_QUERY)
+    assert intake.ingest(ProcessingEngine(repo, lambda: 10), drive, journal) == 0
+    assert intake.stats["review"] == 1 and not repo.demo_snapshot()["jobs"]
+    assert intake.skip_reasons == {"MULTIPLE_INVOICES_REVIEW": 1}
     drive.upload_smoke_pdf.assert_not_called()

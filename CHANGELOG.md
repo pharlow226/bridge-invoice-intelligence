@@ -93,3 +93,7 @@
 ## 2026-12-06 — Gmail MIME attachment screening
 
 - Honor explicit MIME attachment disposition. Show safe reason counts and optional fixture hash verification in the isolated screening command.
+
+## 2026-12-06 — Gmail handoff verification
+
+- Verified one live Gmail-to-Drive transfer and a zero-upload replay. Use stable MIME part identifiers for attachment checkpoints, retry failed attachments independently and hold encrypted or detected multi-invoice PDFs for intake review.

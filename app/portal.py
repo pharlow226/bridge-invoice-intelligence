@@ -48,14 +48,18 @@ MAX_PAGES = 5
 PARSER_SLOTS = threading.BoundedSemaphore(1)
 PDF_CHECK = """
 import sys
-from pypdfium2 import PdfDocument, raw
-with PdfDocument(sys.stdin.buffer.read()) as pdf:
+from pypdfium2 import PdfDocument, PdfiumError, raw
+try:
+    document = PdfDocument(sys.stdin.buffer.read())
+except PdfiumError as error:
+    sys.exit(4 if error.err_code == raw.FPDF_ERR_PASSWORD else 1)
+with document as pdf:
     if not len(pdf):
         sys.exit(1)
     if len(pdf) > int(sys.argv[1]):
         sys.exit(3)
     if raw.FPDF_GetSecurityHandlerRevision(pdf.raw) >= 0:
-        sys.exit(1)
+        sys.exit(4)
 """
 
 
@@ -74,6 +78,8 @@ def validate_pdf(content, max_pages=MAX_PAGES):
         PARSER_SLOTS.release()
     if result.returncode == 3:
         raise HTTPException(422, {"code": "PAGE_LIMIT", "message": f"Choose a PDF with up to {max_pages} pages."})
+    if result.returncode == 4:
+        raise HTTPException(422, {"code": "ENCRYPTED_PDF_REVIEW", "message": "Choose an unencrypted PDF."})
     if result.returncode:
         raise HTTPException(422, f"Choose a readable, unencrypted PDF with up to {max_pages} pages.")
 

@@ -110,3 +110,7 @@ Production Gmail discovery defaults to `in:inbox has:attachment filename:pdf -in
 See the [Gmail verification guide](docs/GMAIL_INTAKE_VERIFICATION.md).
 
 Live Gmail screening verified one synthetic PDF against its fixture hash. Inbox-wide discovery and Drive transfer are pending. [Gmail verification guide](docs/GMAIL_INTAKE_VERIFICATION.md)
+
+On 6 December 2026 a scoped live Gmail transfer found one synthetic message and one eligible PDF and created one Drive original. A download matched the approved SHA-256. SQLite retained Gmail as the original source and the canonical job stayed queued. The Drive journal identifies the administrator root and records the attachment and transfer reference. The administrator SQLite database links Gmail message and MIME part provenance to the canonical job and Drive file. Persisted inspector events covered download, validation, fingerprinting and handoff. Scoped Drive discovery rediscovered only that original and preserved its provenance. The first replay reached content deduplication with zero uploads. After switching the attachment checkpoint to the stable MIME part identity, a repeat hit the checkpoint with zero attachment inspections and zero uploads. No additional extraction or Bridge expenditure occurred.
+
+[Verification evidence](docs/GMAIL_INTAKE_VERIFICATION.md)

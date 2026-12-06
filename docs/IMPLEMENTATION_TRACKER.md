@@ -152,4 +152,6 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [x] On 6 December 2026 the operator's PowerShell output confirmed that the separate Gmail OAuth client and saved token exist and that live token refresh succeeded. The credential paths are ignored and untracked. Gmail discovery and Drive handoff remain separate live checks.
 
 - [x] Verify isolated live Gmail screening and fixture hash. See [Gmail verification](GMAIL_INTAKE_VERIFICATION.md).
-- [ ] Next approval gate: transfer the same hash-verified synthetic PDF to the configured Drive inbox with inference disabled and a query scoped to the exact message. Verify original bytes, one canonical job, Gmail provenance and replay without another upload. Broad mailbox discovery remains a separate check.
+
+- [x] Verify one live Gmail-to-Drive transfer, byte integrity, canonical job, provenance and zero-upload replay.
+- [ ] Next approval gate: send one synthetic email with practice invoice-015.pdf and invoice-016.pdf plus the local synthetic company brochure. Keep the subject generic, leave the message unlabeled, and provide its Message-ID. Run the isolated screening command against that exact message. Expect two eligible and one IRRELEVANT_PDF, with zero uploads and zero inference. Request a separate approval for transferring those two originals after screening.
