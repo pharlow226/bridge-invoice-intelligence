@@ -121,7 +121,7 @@ class NativeBatches:
         with closing(self.connect()) as db, db:
             db.execute("UPDATE native_batches SET state=? WHERE local_id=?", (state, local))
 
-    def poll(self, workspace_jobs):
+    def poll(self, workspace_jobs, *, route=None):
         with closing(self.connect()) as db:
             batches = db.execute("SELECT * FROM native_batches WHERE state='active'").fetchall()
             interrupted = db.execute("SELECT * FROM native_batches WHERE state='intent'").fetchall()
@@ -158,7 +158,7 @@ class NativeBatches:
                     raise ValueError("Native batch result identity did not match the persisted intent")
                 items[key] = item
             for key, binding in saved.items():
-                self._settle(batch, jobs, int(key), binding, items.get(key))
+                self._settle(batch, jobs, int(key), binding, items.get(key), route=route)
             self._mark(batch["local_id"], "done" if len(items) == len(saved) else "partial")
             completed += 1
         return completed
@@ -176,7 +176,7 @@ class NativeBatches:
             if attempt:
                 self.usage.change_pending(attempt, uncertain=True)
 
-    def _settle(self, batch, jobs, job, binding, item):
+    def _settle(self, batch, jobs, job, binding, item, *, route=None):
         engine = ProcessingEngine(jobs, lambda: int(self.clock()))
         attempt = binding["attempt"]
         admission = (ReviewerAdmission(self.usage, attempt, batch["workspace"], batch["account"], "portal")
@@ -220,4 +220,7 @@ class NativeBatches:
                                              source="portal", mode="batch", receipt=outcome["receipt"],
                                              timestamp=outcome["completed_at"], batch_id=batch["remote_id"])
         jobs.trace(execution, "expenditure", job=job, once=True)
-        jobs.mark_routed(job)
+        if route:
+            route(batch, jobs, job, outcome)
+        else:
+            jobs.mark_routed(job)

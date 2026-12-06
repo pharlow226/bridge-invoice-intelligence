@@ -71,3 +71,7 @@
 ## 2026-12-06 — Gmail filtering and Drive provenance
 
 - Added bounded discovery, sender and attachment filters, local PDF relevance screening, checkpointed transfers and Drive provenance traces. Shared administrator portal uploads use the same canonical Drive handoff.
+
+## 2026-12-06 — Isolated reviewer Drive storage
+
+- Added private reviewer workspace provisioning, verified Drive originals, idempotent routing, server-side PDF access and retention cleanup. Kept the existing administrator Drive integration unchanged.

@@ -35,16 +35,21 @@ def authorize(client_file: Path, token_file: Path, *, scope=DRIVE_SCOPE) -> None
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--approve-full-drive", action="store_true")
+    parser.add_argument("--reviewer", action="store_true", help="Use the dedicated reviewer account and credential files.")
     args = parser.parse_args()
     if not args.approve_full_drive:
         parser.error("Review the full Drive scope before explicitly approving the local consent flow.")
     private = ROOT / "credentials"
-    client_file = private / "drive-oauth-client.json"
-    token_file = private / "drive-oauth-token.json"
+    prefix = "reviewer-drive" if args.reviewer else "drive"
+    client_file = private / f"{prefix}-oauth-client.json"
+    token_file = private / f"{prefix}-oauth-token.json"
     config = dotenv_values(ROOT / ".env", encoding="utf-8-sig", interpolate=False)
-    if (config.get("GOOGLE_DRIVE_AUTH_MODE") != "oauth"
-            or config.get("GOOGLE_DRIVE_ROOT_ID") in (None, "", "root")
-            or config.get("GOOGLE_DRIVE_OAUTH_TOKEN_FILE") != "credentials/drive-oauth-token.json"
+    root_id = config.get("REVIEWER_DRIVE_ROOT_ID" if args.reviewer else "GOOGLE_DRIVE_ROOT_ID")
+    token_key = "REVIEWER_DRIVE_OAUTH_TOKEN_FILE" if args.reviewer else "GOOGLE_DRIVE_OAUTH_TOKEN_FILE"
+    if ((not args.reviewer and config.get("GOOGLE_DRIVE_AUTH_MODE") != "oauth")
+            or root_id in (None, "", "root")
+            or (args.reviewer and root_id == config.get("GOOGLE_DRIVE_ROOT_ID"))
+            or config.get(token_key) != f"credentials/{prefix}-oauth-token.json"
             or not client_file.is_file()):
         parser.exit(2, "Local Drive OAuth configuration or Desktop client file is missing or invalid.\n")
     if token_file.exists():

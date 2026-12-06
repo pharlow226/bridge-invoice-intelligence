@@ -130,3 +130,8 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 
 - [x] Add bounded discovery, checkpoints, local validation and relevance screening, cross-channel Drive handoff, and source-specific traces.
 - [ ] Verify approved live Gmail discovery, replay and Drive routing on the dedicated integration account. See [Gmail intake verification](GMAIL_INTAKE_VERIFICATION.md).
+
+## Reviewer Drive storage
+
+- [x] Implement private per-workspace Drive provisioning, storage handoff, scoped proxy access, routing and retention.
+- [ ] Approve dedicated reviewer OAuth, verify real folder isolation and cleanup, then approve controlled live reviewer inference. See [reviewer Drive storage](REVIEWER_DRIVE_STORAGE.md).

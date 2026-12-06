@@ -1,5 +1,9 @@
 x-reviewer: &reviewer
   PORTAL_DATA_DIR: /data/portal
+  REVIEWER_DRIVE_ENABLED: ${REVIEWER_DRIVE_ENABLED:-false}
+  REVIEWER_DRIVE_ROOT_ID: ${REVIEWER_DRIVE_ROOT_ID:-}
+  REVIEWER_DRIVE_OAUTH_TOKEN_FILE: /run/reviewer-credentials/reviewer-drive-oauth-token.json
+  GOOGLE_DRIVE_ROOT_ID: ${GOOGLE_DRIVE_ROOT_ID:-}
   ADMIN_EMAIL: ${ADMIN_EMAIL:-samuel@faloyesamuel.com}
   DEMO_EMAIL: ${DEMO_EMAIL:-demo@faloyesamuel.com}
   MANUAL_TRIGGER_ENABLED: ${MANUAL_TRIGGER_ENABLED:-false}
@@ -31,6 +35,12 @@ services:
     expose: ["8000"]
     volumes:
       - state:/data
+      - type: bind
+        source: ${REVIEWER_OAUTH_HOST_DIR:-/var/lib/bridge-invoice/reviewer-credentials}
+        target: /run/reviewer-credentials
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/health',headers={'Host':'bridge.faloyesamuel.com'}),timeout=5).close()"]
       interval: 30s
@@ -53,7 +63,6 @@ services:
       WEKOYA_API_KEY: ${WEKOYA_API_KEY:-}
       WEKOYA_BASE_URL: ${WEKOYA_BASE_URL:-https://wekoya-api.wekoya.tech/v1}
       WEKOYA_MODEL: ${WEKOYA_MODEL:-}
-      GOOGLE_DRIVE_ROOT_ID: ${GOOGLE_DRIVE_ROOT_ID:-}
       GOOGLE_DRIVE_AUTH_MODE: ${GOOGLE_DRIVE_AUTH_MODE:-oauth}
       GOOGLE_DRIVE_OAUTH_TOKEN_FILE: ${GOOGLE_DRIVE_OAUTH_TOKEN_FILE:-/run/credentials/drive-oauth-token.json}
       DRIVE_DISCOVERY_ENABLED: ${DRIVE_DISCOVERY_ENABLED:-false}
@@ -83,6 +92,12 @@ services:
       DAILY_REPORT_CRON: "${DAILY_REPORT_CRON:-55 23 * * *}"
     volumes:
       - state:/data
+      - type: bind
+        source: ${REVIEWER_OAUTH_HOST_DIR:-/var/lib/bridge-invoice/reviewer-credentials}
+        target: /run/reviewer-credentials
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${OAUTH_HOST_DIR:-/var/lib/bridge-invoice/credentials}
         target: /run/credentials

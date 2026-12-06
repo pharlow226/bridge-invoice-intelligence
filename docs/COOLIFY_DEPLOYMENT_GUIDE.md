@@ -102,3 +102,5 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 For scheduler and administrator manual controls, use the supported Compose environment settings in the [execution trigger reference](EXECUTION_TRIGGERS.md). Keep manual triggers off until the private worker and its integrations are reviewed.
 
 Use the [Gmail runtime and provenance reference](GMAIL_INTAKE_VERIFICATION.md) for the dedicated inbox filter, separate token, administrator Drive handoff, and synthetic allowlist. Keep intake off until authorized.
+
+For optional reviewer Drive storage, provision the separate reviewer token mount and owner-only container documented in [reviewer Drive storage](REVIEWER_DRIVE_STORAGE.md). Keep reviewer storage and live inference disabled pending approved verification.

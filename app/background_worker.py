@@ -31,6 +31,7 @@ from app.operator_requests import ACTIONS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.portal_drive_intake import handoff_portal
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
+from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag, integer
 from app.usage_ledger import AdmissionDenied, UsageLedger
 
@@ -162,10 +163,18 @@ class Scheduler:
 
 
 class PortalQueue:
-    def __init__(self, root, settings, clock=time.time):
+    def __init__(self, root, settings, clock=time.time, *, reviewer_storage=None):
         self.root, self.settings, self.clock = root, settings, clock
         self.accounts = PortalAccounts(root / "accounts.sqlite", clock)
         self.usage = UsageLedger(root / "usage.sqlite", settings, clock)
+        self.reviewer_storage = reviewer_storage or (
+            ReviewerDriveStorage.configured if flag(os.environ, "REVIEWER_DRIVE_ENABLED") else None
+        )
+
+    def storage(self, account):
+        return self.reviewer_storage(self.root, account["workspace"]) if (
+            self.reviewer_storage and account["role"] == "reviewer"
+        ) else None
 
     def jobs(self):
         for account in self.accounts.workspaces():
@@ -181,6 +190,8 @@ class PortalQueue:
                 if job["file_id"] or job["state"] not in {"extracted", "uncertain"} or not job["outcome_json"]:
                     continue
                 outcome = json.loads(job["outcome_json"])
+                if outcome.get("retention_expired"):
+                    continue
                 if account["role"] == "reviewer":
                     attempt = outcome.get("billing_attempt")
                     if attempt and "receipt" in outcome:
@@ -195,13 +206,40 @@ class PortalQueue:
                         batch_id=outcome.get("batch_id"),
                     )
                 if job["state"] == "extracted":
-                    jobs.mark_routed(job["id"])
+                    storage = self.storage(account)
+                    if storage:
+                        item = next(row for row in jobs.portal_documents() if row["job_id"] == job["id"])
+                        storage.route(jobs, item, outcome["decision"]["folder"])
+                    else:
+                        jobs.mark_routed(job["id"])
         return count
 
     def retain(self):
         cutoff = datetime.fromtimestamp(self.clock(), timezone.utc) - timedelta(hours=self.settings.retention_hours)
-        return sum(jobs.expire_portal_pdfs(cutoff.strftime("%Y-%m-%d %H:%M:%S"))
-                   for account, jobs in self.jobs() if account["role"] == "reviewer")
+        count = 0
+        for account, jobs in self.jobs():
+            if account["role"] != "reviewer":
+                continue
+            storage = self.storage(account)
+            if not storage:
+                count += jobs.expire_portal_pdfs(cutoff.strftime("%Y-%m-%d %H:%M:%S"))
+                continue
+            considered = set()
+            for item in jobs.portal_documents():
+                job = item["job_id"]
+                if job in considered or item["state"] == "claimed":
+                    continue
+                considered.add(job)
+                if storage.expired(item, self.clock(), self.settings.retention_hours):
+                    settled = False
+                    if item["state"] == "extracted" and item["outcome_json"]:
+                        outcome = json.loads(item["outcome_json"])
+                        attempt = outcome.get("billing_attempt")
+                        if attempt and "receipt" in outcome:
+                            self.usage.record_response(attempt, outcome["receipt"], batch_id=outcome.get("batch_id"))
+                            settled = True
+                    count += storage.expire(jobs, item, settled=settled)
+        return count
 
     def process(self, bridge):
         self.recover()
@@ -211,12 +249,15 @@ class PortalQueue:
             for item in reversed(jobs.portal_documents()):
                 if item["state"] != "queued" or item["mode"] != "direct":
                     continue
-                document = jobs.portal_pdf(item["document_id"])
-                if document is None:
+                storage = self.storage(account)
+                if storage and storage.expired(item, self.clock(), self.settings.retention_hours):
+                    continue
+                document = None if storage else jobs.portal_pdf(item["document_id"])
+                if document is None and not storage:
                     continue
                 existing = TRIGGER.get() or {}
                 if existing.get("trigger") == "manual":
-                    processed = self._process_portal_job(account, jobs, item, document, bridge)
+                    processed = self._process_portal_job(account, jobs, item, document, bridge, storage)
                 else:
                     requested = datetime.fromisoformat(item["created_at"]).replace(tzinfo=timezone.utc)
                     execution = "upload:" + item["document_id"]
@@ -227,19 +268,28 @@ class PortalQueue:
                     )
                     with triggered("upload", execution, role=account["role"],
                                    requested_at=requested_ms, started_at=stamp()):
-                        processed = self._process_portal_job(account, jobs, item, document, bridge)
+                        processed = self._process_portal_job(account, jobs, item, document, bridge, storage)
                 if processed is False:
                     break
                 if processed:
                     return 1
         return 0
 
-    def _process_portal_job(self, account, jobs, item, document, bridge):
+    def _process_portal_job(self, account, jobs, item, document, bridge, storage=None):
         owner = uuid4().hex
         job = item["job_id"]
         fence = jobs.claim(job, owner, int(self.clock()), 300)
         if fence is None:
             return None
+        if storage:
+            try:
+                document = storage.prepare(jobs, item)
+            except Exception:
+                jobs.release_claim(job, owner, fence)
+                raise
+            if document is None:
+                jobs.release_claim(job, owner, fence)
+                return None
         admission = (ReviewerAdmission(self.usage, uuid4().hex, account["workspace"],
                                        account["email"], "portal")
                      if account["role"] == "reviewer" else None)
@@ -306,7 +356,10 @@ def tasks_for(root, settings, bridge):
                 candidates = []
                 for row in jobs.portal_documents():
                     if row["state"] == "queued" and row["mode"] == "batch":
-                        document = jobs.portal_pdf(row["document_id"])
+                        storage = queue.storage(account)
+                        if storage and storage.expired(row, time.time(), settings.retention_hours):
+                            continue
+                        document = storage.prepare(jobs, row) if storage else jobs.portal_pdf(row["document_id"])
                         if document is not None:
                             candidates.append((row["job_id"], document))
                 if native.submit(account, jobs, candidates):
@@ -314,8 +367,20 @@ def tasks_for(root, settings, bridge):
             return submitted
 
         tasks["batch_submit"] = (settings.batch_submit_minutes * 60, submit_batches)
-        tasks["batch_poll"] = (settings.batch_poll_minutes * 60,
-                               lambda: native.poll({account["workspace"]: jobs for account, jobs in queue.jobs()}))
+        def poll_batches():
+            workspaces = {account["workspace"]: (account, jobs) for account, jobs in queue.jobs()}
+
+            def route(batch, jobs, job, outcome):
+                storage = queue.storage(workspaces[batch["workspace"]][0])
+                if storage:
+                    item = next(row for row in jobs.portal_documents() if row["job_id"] == job)
+                    storage.route(jobs, item, outcome["decision"]["folder"])
+                else:
+                    jobs.mark_routed(job)
+
+            return native.poll({key: pair[1] for key, pair in workspaces.items()}, route=route)
+
+        tasks["batch_poll"] = (settings.batch_poll_minutes * 60, poll_batches)
     if flag(os.environ, "GMAIL_ENABLED", flag(os.environ, "GMAIL_DISCOVERY_ENABLED")):
         def discover_gmail():
             drive = DriveClient.from_environment()
@@ -362,6 +427,8 @@ def main():
         parser.exit(2, "Worker is disabled.\n")
     args.root.mkdir(parents=True, exist_ok=True)
     settings = RuntimeSettings.from_env()
+    if settings.live_inference and not flag(os.environ, "REVIEWER_DRIVE_ENABLED"):
+        parser.exit(2, "Live reviewer inference requires isolated reviewer Drive storage.\n")
     stop = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_: stop.set())

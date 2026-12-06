@@ -21,25 +21,33 @@ def _literal(value: str) -> str:
 
 
 class DriveClient:
-    def __init__(self, service, root_id: str):
+    def __init__(self, service, root_id: str, *, root_name="Bridge Invoice Intelligence", folder_names=FOLDER_NAMES):
         if not root_id.strip() or root_id.strip() == "root":
             raise ValueError("GOOGLE_DRIVE_ROOT_ID must identify a dedicated folder")
+        self.service = service
         self.files = service.files()
         self.root_id = root_id.strip()
+        self.root_name = root_name
+        self.folder_names = folder_names
 
     @classmethod
-    def from_environment(cls, *, refresh: bool = False) -> "DriveClient":
+    def from_environment(cls, *, refresh: bool = False, reviewer=False) -> "DriveClient":
         from google.oauth2 import credentials, service_account
         from googleapiclient.discovery import build
 
-        root_id = os.getenv("GOOGLE_DRIVE_ROOT_ID", "").strip()
+        root_id = os.getenv("REVIEWER_DRIVE_ROOT_ID" if reviewer else "GOOGLE_DRIVE_ROOT_ID", "").strip()
         if not root_id or root_id == "root":
             raise ValueError("GOOGLE_DRIVE_ROOT_ID must identify a dedicated folder")
-        mode = os.getenv("GOOGLE_DRIVE_AUTH_MODE")
+        mode = "oauth" if reviewer else os.getenv("GOOGLE_DRIVE_AUTH_MODE")
         if mode == "oauth":
-            token_path = os.getenv("GOOGLE_DRIVE_OAUTH_TOKEN_FILE")
+            token_path = os.getenv("REVIEWER_DRIVE_OAUTH_TOKEN_FILE" if reviewer else "GOOGLE_DRIVE_OAUTH_TOKEN_FILE")
             if not token_path:
                 raise ValueError("GOOGLE_DRIVE_OAUTH_TOKEN_FILE is required")
+            if reviewer:
+                admin_token = os.getenv("GOOGLE_DRIVE_OAUTH_TOKEN_FILE")
+                if (not os.getenv("GOOGLE_DRIVE_ROOT_ID") or root_id == os.getenv("GOOGLE_DRIVE_ROOT_ID")
+                        or (admin_token and Path(token_path).resolve() == Path(admin_token).resolve())):
+                    raise ValueError("Reviewer Drive requires a separate root and credential file")
             identity = credentials.Credentials.from_authorized_user_file(token_path, scopes=[DRIVE_SCOPE])
         elif mode == "service_account":
             credential_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
@@ -54,7 +62,8 @@ class DriveClient:
             from google.auth.transport.requests import Request
 
             identity.refresh(Request())
-        return cls(build("drive", "v3", credentials=identity, cache_discovery=False), root_id)
+        return cls(build("drive", "v3", credentials=identity, cache_discovery=False), root_id,
+                   root_name="Demo Reviewer Workspace" if reviewer else "Bridge Invoice Intelligence")
 
     def _get_metadata(self, file_id: str) -> dict:
         return self.files.get(
@@ -99,9 +108,9 @@ class DriveClient:
 
     def _ensure_subfolders(self, journal, state: dict) -> dict[str, str]:
         root = self.resolve_root()
-        if root.get("name") != "Bridge Invoice Intelligence":
+        if root.get("name") != self.root_name:
             raise ValueError("Configured Drive root is not the named project folder")
-        children = {name: [] for name in FOLDER_NAMES}
+        children = {name: [] for name in self.folder_names}
         for folder in self._children(root, f"mimeType = {_literal(FOLDER_MIME_TYPE)}"):
             if folder["name"] in children:
                 children[folder["name"]].append(folder["id"])
@@ -186,7 +195,7 @@ class DriveClient:
     def _workflow_folder(self, folder_id: str) -> dict:
         folder = self._get_metadata(folder_id)
         if (folder.get("mimeType") != FOLDER_MIME_TYPE or folder.get("trashed")
-                or folder.get("parents") != [self.root_id] or folder.get("name") not in FOLDER_NAMES):
+                or folder.get("parents") != [self.root_id] or folder.get("name") not in self.folder_names):
             raise ValueError("Drive folder is outside the configured workflow")
         return folder
 
@@ -205,6 +214,29 @@ class DriveClient:
     def download(self, file_id: str) -> bytes:
         self.metadata(file_id)
         return self.files.get_media(fileId=file_id, supportsAllDrives=True).execute()
+
+    def require_owner_only(self, file_id: str) -> None:
+        permissions = self.service.permissions().list(
+            fileId=file_id, supportsAllDrives=True, includePermissionsForView="published",
+            fields="nextPageToken,permissions(type,role,view)",
+        ).execute()
+        grants = permissions.get("permissions", [])
+        if (permissions.get("nextPageToken") or len(grants) != 1
+                or grants[0].get("type") != "user" or grants[0].get("role") != "owner"
+                or grants[0].get("view")):
+            raise ValueError("Reviewer Drive storage must be private and owner-only")
+
+    def delete_reviewer_pdf(self, file_id: str, digest: str) -> None:
+        from googleapiclient.errors import HttpError
+
+        try:
+            original = self.download(file_id)
+            if hashlib.sha256(original).hexdigest() != digest:
+                raise ValueError("Reviewer file changed before retention cleanup")
+            self.files.delete(fileId=file_id, supportsAllDrives=True).execute()
+        except HttpError as error:
+            if error.resp.status != 404:
+                raise
 
     def move(self, file_id: str, source_id: str, destination_id: str) -> dict:
         """Move after the caller has durably recorded the intended transition."""

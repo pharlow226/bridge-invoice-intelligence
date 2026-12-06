@@ -28,6 +28,8 @@ LABELS = {
     "gmail_inspected": "Gmail attachment inspected", "gmail_skip": "Gmail attachment skipped",
     "relevance": "Local invoice relevance evaluated", "drive_intent": "Drive upload identifier saved",
     "drive_link": "Drive reference and source provenance linked",
+    "reviewer_drive_uploaded": "PDF uploaded to the isolated reviewer Drive inbox",
+    "drive_processing": "Original moved to the isolated Processing folder",
     "gmail_attachment": "Gmail attachment identified and downloaded", "gmail_handoff": "Attachment uploaded to Drive",
     "validation_started": "File validation started", "file_validated": "File validation completed",
     "fingerprint": "SHA-256 fingerprint generated", "duplicate": "Existing document matched; no new job created",

@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS portal_processing_modes (
     job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
     mode TEXT NOT NULL CHECK(mode IN ('direct','batch'))
 );
+CREATE TABLE IF NOT EXISTS reviewer_originals (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id)
+);
 INSERT OR IGNORE INTO document_sightings (source, external_id, revision, job_id)
 SELECT 'drive', file_id, revision, job_id FROM drive_sightings;
 CREATE TABLE IF NOT EXISTS invoice_identity (
@@ -239,9 +242,11 @@ class InvoiceJobRepository:
                 connection.execute("INSERT INTO drive_sightings VALUES (?, ?, ?)",
                                    (external_id, revision, job_id))
             if source == "portal" and filename is not None:
+                original = connection.execute("SELECT 1 FROM reviewer_originals WHERE job_id=?",
+                                              (job_id,)).fetchone()
                 connection.execute(
                     "INSERT INTO portal_documents (document_id,job_id,filename,document) VALUES (?,?,?,?)",
-                    (external_id, job_id, filename, document),
+                    (external_id, job_id, filename, b"" if original else document),
                 )
                 connection.execute("INSERT OR IGNORE INTO portal_processing_modes VALUES (?,?)", (job_id, mode))
             connection.execute("UPDATE execution_events SET job=? WHERE execution=? AND job IS NULL",
@@ -268,7 +273,8 @@ class InvoiceJobRepository:
             db.row_factory = sqlite3.Row
             return [dict(row) for row in db.execute(
                 """SELECT d.document_id,d.filename,d.created_at,j.id AS job_id,j.state,
-                          j.request_id,j.cost_ngn,p.outcome_json,COALESCE(m.mode,'direct') AS mode
+                          j.sha256,j.request_id,j.cost_ngn,p.outcome_json,COALESCE(m.mode,'direct') AS mode,
+                          (SELECT MIN(created_at) FROM portal_documents WHERE job_id=j.id) AS first_received
                    FROM portal_documents d JOIN invoice_jobs j ON j.id=d.job_id
                    LEFT JOIN processing_outcomes p ON p.job_id=j.id
                    LEFT JOIN portal_processing_modes m ON m.job_id=j.id ORDER BY d.rowid DESC"""
@@ -279,6 +285,28 @@ class InvoiceJobRepository:
             row = db.execute("SELECT document FROM portal_documents WHERE document_id=?",
                              (document_id,)).fetchone()
         return row[0] if row and row[0] else None
+
+    def clear_staged_pdf(self, job: int) -> None:
+        with closing(self._connect()) as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("INSERT OR IGNORE INTO reviewer_originals VALUES (?)", (job,))
+            db.execute("UPDATE portal_documents SET document=X'' WHERE job_id=?", (job,))
+
+    def redact_reviewer_job(self, job: int, *, settled=False) -> None:
+        with closing(self._connect()) as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("INSERT OR IGNORE INTO reviewer_originals VALUES (?)", (job,))
+            db.execute("UPDATE portal_documents SET document=X'',filename='Expired document' WHERE job_id=?", (job,))
+            db.execute("UPDATE invoice_jobs SET extraction_json=NULL WHERE id=?", (job,))
+            db.execute("""DELETE FROM processing_outcomes WHERE job_id=?
+                          AND json_extract(outcome_json,'$.retention_expired') IS NOT 1""", (job,))
+            if settled:
+                db.execute("""INSERT INTO processing_outcomes VALUES (?,?)
+                              ON CONFLICT(job_id) DO UPDATE SET outcome_json=excluded.outcome_json""",
+                           (job, json.dumps({"retention_expired": True})))
+            db.execute("DELETE FROM imported_receipts WHERE job_id=?", (job,))
+            db.execute("DELETE FROM invoice_identity WHERE job_id=?", (job,))
+            db.execute("DELETE FROM execution_events WHERE job=?", (job,))
 
     def expire_portal_pdfs(self, cutoff: str) -> int:
         with closing(self._connect()) as db, db:

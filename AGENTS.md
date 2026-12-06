@@ -32,3 +32,5 @@ Keep execution traces tied to actual workspace activity and use only approved ev
 Use the same private worker and fenced processing paths for manual and scheduled operations. Keep manual commands durable, administrator-only and distinct from provider inference modes. An interrupted command must never bypass submission reconciliation.
 
 Keep Gmail discovery explicitly scoped and bounded. Filter and screen locally before Bridge. Link administrator Gmail, portal and Drive sightings in their authorized workspace and reuse the canonical reserved Drive ID. Reviewer uploads remain isolated.
+
+Use the separately configured reviewer Drive container only after approval. Verify owner-only permissions and scoped parentage. Keep reviewer Drive IDs and credentials out of browser responses and preserve usage when expiring sensitive originals and results.

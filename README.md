@@ -93,4 +93,6 @@ The authenticated portal includes an **Under the Hood** inspector backed by pers
 
 Administrator manual operations and scheduled execution use the same private worker, queue and claims. Reviewer uploads default to immediate direct queueing. The execution inspector distinguishes the trigger from the inference mode. [Execution triggers](docs/EXECUTION_TRIGGERS.md)
 
-Gmail intake uses bounded read-only discovery, local attachment screening and a resumable Drive handoff. The administrator portal shares the Drive queue when configured. Reviewer uploads remain isolated. See [Gmail intake verification](docs/GMAIL_INTAKE_VERIFICATION.md).
+Gmail intake uses bounded read-only discovery, local attachment screening and a resumable Drive handoff. The administrator portal shares the Drive queue when configured. Reviewer uploads remain workspace-isolated. See [Gmail intake verification](docs/GMAIL_INTAKE_VERIFICATION.md).
+
+The optional [reviewer Drive storage](docs/REVIEWER_DRIVE_STORAGE.md) keeps originals in private per-reviewer Drive workspaces. The portal authorizes and proxies originals, and SQLite retains the queue, results and usage evidence. Live reviewer activation remains gated.

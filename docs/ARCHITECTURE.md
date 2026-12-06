@@ -74,3 +74,7 @@ Web requests enqueue durable administrator operations on the shared volume. The 
 ### Gmail filtering and centralized intake
 
 Gmail filters and checks each attachment locally. Eligible administrator uploads and email attachments share a canonical job and reserved Drive handoff. Immutable source provenance remains available after Drive discovery and routing. See [Gmail intake verification](GMAIL_INTAKE_VERIFICATION.md).
+
+### Reviewer Drive originals
+
+The optional reviewer backend uses a dedicated owner-only Drive container with one private child per workspace. Web uploads are staged in SQLite until verified transfer. The private worker uses the shared fenced engine and confines routing to that child's folder set. The web portal serves originals through the existing authorization boundary. [Storage and retention](REVIEWER_DRIVE_STORAGE.md)

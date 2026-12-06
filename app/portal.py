@@ -35,6 +35,7 @@ from app.main import PUBLIC, app as public_app
 from app.operator_requests import ACTIONS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.processing_engine import ProcessingEngine
+from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag
 from app.usage_ledger import UsageLedger
 
@@ -86,8 +87,16 @@ class DemoControl(BaseModel):
     paused: bool
 
 
-def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=time.time, settings=None, pilot_receipt=None, trace_stream_ticks=15):
+def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=time.time, settings=None, pilot_receipt=None, trace_stream_ticks=15, reviewer_storage=None):
     settings = settings or RuntimeSettings()
+    storage_factory = reviewer_storage or (
+        ReviewerDriveStorage.configured if flag(os.environ, "REVIEWER_DRIVE_ENABLED") else None
+    )
+
+    def expired(session, record):
+        return storage_factory is not None and session["role"] == "reviewer" and ReviewerDriveStorage.expired(
+            record, clock(), settings.retention_hours,
+        )
     root.mkdir(parents=True, exist_ok=True)
     accounts = PortalAccounts(root / "accounts.sqlite", clock, session_secret=settings.session_secret,
                               session_hours=settings.session_hours)
@@ -253,7 +262,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         seen = set()
         known_costs = []
         for record in records:
-            outcome = json.loads(record.pop("outcome_json") or "{}")
+            original_outcome = record.pop("outcome_json")
+            if expired(session, record):
+                record["filename"] = "Expired document"
+                original_outcome = None
+            record.pop("sha256", None)
+            record.pop("first_received", None)
+            outcome = json.loads(original_outcome or "{}")
             record["destination"] = outcome.get("decision", {}).get("folder")
             record["invoice_number"] = (outcome.get("receipt", {}).get("extraction") or {}).get("invoice_number")
             if record["job_id"] in seen:
@@ -271,13 +286,28 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "limits": configuration(session),
                 "usage": usage.summary(session["email"]) if session["role"] == "reviewer" else None}
 
-    def trace_selection(repo, ref, workspace):
+    def check_trace_retention(repo, session, job=None, rows=()):
+        if not storage_factory or session["role"] != "reviewer":
+            return
+        if job is not None:
+            item = next((d for d in repo.portal_documents() if d["job_id"] == job), None)
+            if item is not None and not expired(session, item):
+                return
+        elif rows:
+            oldest = min(row["started_ms"] for row in rows) / 1000
+            if oldest > clock() - settings.retention_hours * 3600:
+                return
+        raise HTTPException(404, "Execution not found in this workspace.")
+
+    def trace_selection(repo, ref, session):
+        workspace = session["workspace"]
         if ref.startswith("op:") and requests.get(ref, workspace) is None:
             raise HTTPException(404, "Execution not found in this workspace.")
         if ref.startswith("job:") and ref[4:].isdigit() and len(ref) < 22:
             job = int(ref[4:])
             summary = repo.trace_summary(job)
             if summary:
+                check_trace_retention(repo, session, job)
                 return {"job": job}, summary
         elif safe_identifier(ref):
             matching = repo.events(execution=ref)
@@ -285,6 +315,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 if ref.startswith("op:"):
                     return {"execution": ref}, None
                 job = matching[-1]["job"]
+                check_trace_retention(repo, session, job, matching)
                 return {"execution": ref}, repo.trace_summary(job) if job else None
         raise HTTPException(404, "Execution not found in this workspace.")
 
@@ -325,7 +356,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def trace_history(request: Request, ref: str, after: int = 0):
         session = identity(request)
         repo = jobs(session)
-        selector, summary = trace_selection(repo, ref, session["workspace"])
+        selector, summary = trace_selection(repo, ref, session)
         operation = None
         if ref.startswith("op:"):
             saved = requests.get(ref, session["workspace"])
@@ -338,7 +369,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     async def trace_stream(request: Request, ref: str, after: int = 0):
         session = identity(request)
         repo = jobs(session)
-        selector, _ = trace_selection(repo, ref, session["workspace"])
+        selector, _ = trace_selection(repo, ref, session)
         cursor = request.headers.get("last-event-id", "")
         supplied = int(cursor) if cursor.isdigit() and len(cursor) < 19 else 0
         token = request.cookies.get(COOKIE)
@@ -351,12 +382,15 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 if (await request.is_disconnected() or current is None
                         or current["workspace"] != session["workspace"]):
                     return
+                try:
+                    _, summary = await asyncio.to_thread(trace_selection, repo, ref, session)
+                except HTTPException:
+                    return
                 rows = await asyncio.to_thread(repo.events, **selector, after=position)
                 for row in rows:
                     position = row["id"]
                     yield f"id: {position}\nevent: stage\ndata: {json.dumps(row)}\n\n"
                 if rows:
-                    _, summary = await asyncio.to_thread(trace_selection, repo, ref, session["workspace"])
                     yield f"event: summary\ndata: {json.dumps(summary_view(summary))}\n\n"
                     command_terminal = rows[-1]["stage"] in {"operation_finished", "operation_interrupted"}
                     trace_terminal = (summary and summary["state"] in {"routed", "uncertain"}
@@ -373,10 +407,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/documents/{doc_id}")
     def detail(request: Request, doc_id: str):
-        repository = jobs(identity(request))
+        session = identity(request)
+        repository = jobs(session)
         document = next((d for d in repository.portal_documents() if d["document_id"] == doc_id), None)
-        if document is None:
+        if document is None or expired(session, document):
             raise HTTPException(404, "Invoice not found.")
+        document.pop("sha256", None)
+        document.pop("first_received", None)
         document["outcome"] = json.loads(document.pop("outcome_json") or "null")
         outcome = document["outcome"]
         if outcome and outcome.pop("provider_error", None):
@@ -386,7 +423,18 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/documents/{doc_id}/pdf")
     def pdf(request: Request, doc_id: str):
-        content = jobs(identity(request)).portal_pdf(doc_id)
+        session = identity(request)
+        repository = jobs(session)
+        if storage_factory and session["role"] == "reviewer":
+            item = next((d for d in repository.portal_documents() if d["document_id"] == doc_id), None)
+            if item is None or expired(session, item):
+                raise HTTPException(404, "Invoice not found.")
+            try:
+                content = storage_factory(root, session["workspace"]).download(item)
+            except Exception:
+                raise HTTPException(503, "Reviewer storage temporarily unavailable.") from None
+        else:
+            content = repository.portal_pdf(doc_id)
         if content is None:
             raise HTTPException(404, "Invoice not found.")
         return Response(content, media_type="application/pdf", headers={
@@ -469,12 +517,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/report")
     def report(request: Request):
-        records = jobs(identity(request)).portal_documents()
+        session = identity(request)
+        records = jobs(session).portal_documents()
         buffer = io.StringIO()
         writer = csv.writer(buffer)
         writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received"))
         for row in records:
-            name = row["filename"]
+            name = "Expired document" if expired(session, row) else row["filename"]
             if name.lstrip().startswith(("=", "+", "-", "@")):
                 name = "'" + name
             writer.writerow((name, row["job_id"], row["state"], row["cost_ngn"], row["created_at"]))
