@@ -20,3 +20,28 @@ The web service uses the reviewer credential only on the server to proxy origina
 ## Local verification
 
 The full regression suite passed 132 tests in 47.23 seconds. Mocked Drive tests verified owner-only workspace checks, concurrent duplicate intake, lost upload and move responses, one model call for duplicate bytes, protected download and trace access, idempotent expiry, and late batch result cleanup. An intermediate test caught an expired journal entry missing its upload field. The expired download path was corrected before the final run. Compose parsed locally. Real folder creation, OAuth scope, retention and permission behavior still require approved live verification.
+
+## Reviewer storage acceptance preflight
+
+The current adapter requires a separate reviewer root and a distinct OAuth token path. An administrator token copied to a different filename would still carry administrator-account authority. The integration requests the full Drive scope, so use a separate operator-controlled Google account containing only reviewer test data. The adapter enforces folder ancestry and owner-only permissions. Google account separation supplies the credential boundary. Reviewer portal users authenticate through the application and receive authorized PDF bytes through the proxy. The server retains Google credentials and Drive references. [Google Drive OAuth scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+
+The local preflight found no reviewer root, Desktop client JSON or refresh-token JSON. Both anticipated JSON paths are ignored by Git. Reviewer Drive, live reviewer inference, worker startup and scheduling were disabled in the local environment.
+
+The regression coverage includes portal login and session checks, per-workspace SQLite and deduplication, owner-only Drive guards with a provider double, lost upload and move responses, protected original and trace access, reviewer expenditure visibility, runtime limits, and shared direct/batch document quota reservations. The daily quota is enforced atomically at inference admission. Upload validation applies file count, size and page limits separately. No live reviewer Drive permission, file transfer, quota expenditure or retention deletion was exercised in this preflight.
+
+## Controlled live reviewer verification
+
+1. Use the separate operator-controlled Google account to create an unshared My Drive folder named `Demo Reviewer Workspace` outside the administrator root. Save a distinct Desktop OAuth client JSON to `credentials/reviewer-drive-oauth-client.json`. Set `REVIEWER_DRIVE_ROOT_ID` to that folder ID in the local ignored environment and set `REVIEWER_DRIVE_OAUTH_TOKEN_FILE=credentials/reviewer-drive-oauth-token.json`.
+2. After reviewer OAuth consent is approved, run the existing authorization helper from the project root. Select the dedicated storage account.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path '.venv/stage4a').Path
+python -m app.drive_oauth --reviewer --approve-full-drive
+Test-Path './credentials/reviewer-drive-oauth-token.json'
+```
+
+3. After separate live storage approval, use isolated local portal state, two synthetic reviewer accounts and two [synthetic practice PDFs](../evaluation/practice/documents/). Keep `DEMO_LIVE_INFERENCE_ENABLED`, `WORKER_ENABLED`, `SCHEDULER_ENABLED` and all provider submission switches off. Enable reviewer storage only in the isolated process. Sign in, upload, repeat one upload, and invoke the existing storage preparation method directly for the canary originals. This path initializes six folders and stages and verifies the original with zero Bridge requests. Repeat preparation using fresh storage instances to verify reuse of the same recorded folder and file IDs.
+4. Compare Drive-download SHA-256 to each fixture. Verify distinct jobs for distinct PDFs, deduplication of identical bytes in the same reviewer workspace and separate workspace identity for identical bytes across reviewers. Confirm owner-only file and folder permissions. Verify the owning reviewer receives PDF bytes and scoped events while another reviewer receives 404 for those resources and 403 for admin controls. Check reports and browser responses for reviewer-level usage only and no Drive credential or private reference leakage.
+5. After separate retention approval, expire only a canary original, verify Drive removal, restricted portal access and preserved non-sensitive usage records. Use mocked inference receipts for reviewer expenditure isolation. Live expenditure remains part of the separately approved direct inference gate.
+
+The full preflight regression suite passed 148 tests in 75.61 seconds.
