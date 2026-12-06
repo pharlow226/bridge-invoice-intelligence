@@ -101,3 +101,7 @@
 ## 2026-12-06 — Live multi-attachment Gmail acceptance
 
 - Verified two eligible PDF transfers, irrelevant brochure exclusion, independent attachment traces, zero-upload replay and provenance-preserving Drive discovery.
+
+## 2026-12-06 — Isolated scheduled Gmail discovery
+
+- Verified normal Inbox discovery, synthetic fixture integrity, persisted scheduler traces and a zero-work local replay.
