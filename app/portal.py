@@ -23,12 +23,13 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.execution_events import safe_identifier, stamp
 from app.job_repository import InvoiceJobRepository
 from app.main import PUBLIC, app as public_app
 from app.portal_accounts import PortalAccounts
@@ -47,8 +48,10 @@ PDF_CHECK = """
 import sys
 from pypdfium2 import PdfDocument, raw
 with PdfDocument(sys.stdin.buffer.read()) as pdf:
-    if not 0 < len(pdf) <= int(sys.argv[1]):
+    if not len(pdf):
         sys.exit(1)
+    if len(pdf) > int(sys.argv[1]):
+        sys.exit(3)
     if raw.FPDF_GetSecurityHandlerRevision(pdf.raw) >= 0:
         sys.exit(1)
 """
@@ -67,6 +70,8 @@ def validate_pdf(content, max_pages=MAX_PAGES):
         raise HTTPException(422, "PDF validation timed out.") from None
     finally:
         PARSER_SLOTS.release()
+    if result.returncode == 3:
+        raise HTTPException(422, {"code": "PAGE_LIMIT", "message": f"Choose a PDF with up to {max_pages} pages."})
     if result.returncode:
         raise HTTPException(422, f"Choose a readable, unencrypted PDF with up to {max_pages} pages.")
 
@@ -80,7 +85,7 @@ class DemoControl(BaseModel):
     paused: bool
 
 
-def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=time.time, settings=None, pilot_receipt=None):
+def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=time.time, settings=None, pilot_receipt=None, trace_stream_ticks=15):
     settings = settings or RuntimeSettings()
     root.mkdir(parents=True, exist_ok=True)
     accounts = PortalAccounts(root / "accounts.sqlite", clock, session_secret=settings.session_secret,
@@ -140,6 +145,16 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             buffer = bytearray()
             async for chunk in request.stream():
                 if len(buffer) + len(chunk) > limit:
+                    if request.url.path == "/portal/upload":
+                        try:
+                            session = identity(request, write=True)
+                        except HTTPException:
+                            pass
+                        else:
+                            repo = await asyncio.to_thread(jobs, session)
+                            await asyncio.to_thread(repo.trace, uuid4().hex, "failure", source="portal",
+                                                    status="failed", code="SIZE_LIMIT",
+                                                    metadata={"max_bytes": limit})
                     return Response('{"detail":{"code":"SIZE_LIMIT","message":"Reduce the number or size of PDFs and try again."}}', 413,
                                     media_type="application/json")
                 buffer.extend(chunk)
@@ -250,6 +265,90 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "limits": configuration(session),
                 "usage": usage.summary(session["email"]) if session["role"] == "reviewer" else None}
 
+    def trace_selection(repo, ref):
+        if ref.startswith("job:") and ref[4:].isdigit() and len(ref) < 22:
+            job = int(ref[4:])
+            summary = repo.trace_summary(job)
+            if summary:
+                return {"job": job}, summary
+        elif safe_identifier(ref):
+            matching = repo.events(execution=ref)
+            if matching:
+                job = matching[-1]["job"]
+                return {"execution": ref}, repo.trace_summary(job) if job else None
+        raise HTTPException(404, "Execution not found in this workspace.")
+
+    def summary_view(summary):
+        if summary is None:
+            return None
+        outcome = json.loads(summary["outcome"] or "{}")
+        receipt = outcome.get("receipt", {})
+        decision = outcome.get("decision", {})
+        invoice = json.loads(summary["extraction_json"] or "{}")
+        usage_data = receipt.get("usage") or {}
+        from app.usage_ledger import reported_or_estimated
+
+        mode = "batch" if outcome.get("batch_id") else summary["mode"]
+        reported, estimated = reported_or_estimated(receipt, mode)
+        invoice_number = invoice.get("invoice_number")
+        if isinstance(invoice_number, str) and safe_identifier(invoice_number.replace("/", "-")) is None:
+            invoice_number = None
+        return {"state": summary["state"], "sources": summary["sources"], "mode": mode,
+                "invoice_number": invoice_number if isinstance(invoice_number, str) else None,
+                "model": safe_identifier(receipt.get("model")),
+                "request_id": safe_identifier(receipt.get("request_id")),
+                "batch_id": safe_identifier(outcome.get("batch_id")),
+                "input_tokens": usage_data.get("prompt_tokens"), "output_tokens": usage_data.get("completion_tokens"),
+                "reported_minor": reported, "estimated_minor": estimated, "latency_ms": receipt.get("latency_ms"),
+                "destination": safe_identifier(decision.get("folder")),
+                "reason_codes": [code for code in decision.get("reason_codes", []) if safe_identifier(code)],
+                "arithmetic_passed": all(decision["arithmetic"].values()) if decision.get("arithmetic") else None}
+
+    @portal.get("/portal/traces")
+    def traces(request: Request):
+        return {"traces": jobs(identity(request)).trace_list()}
+
+    @portal.get("/portal/traces/{ref}")
+    def trace_history(request: Request, ref: str, after: int = 0):
+        repo = jobs(identity(request))
+        selector, summary = trace_selection(repo, ref)
+        return {"events": repo.events(**selector, after=min(max(0, after), 2**63 - 1)), "summary": summary_view(summary)}
+
+    @portal.get("/portal/traces/{ref}/stream")
+    async def trace_stream(request: Request, ref: str, after: int = 0):
+        session = identity(request)
+        repo = jobs(session)
+        selector, _ = trace_selection(repo, ref)
+        cursor = request.headers.get("last-event-id", "")
+        supplied = int(cursor) if cursor.isdigit() and len(cursor) < 19 else 0
+        token = request.cookies.get(COOKIE)
+
+        async def events():
+            position = min(max(0, after, supplied), 2**63 - 1)
+            # Bounded streams reconnect with the last persisted event ID.
+            for _ in range(trace_stream_ticks):
+                current = await asyncio.to_thread(accounts.session, token)
+                if (await request.is_disconnected() or current is None
+                        or current["workspace"] != session["workspace"]):
+                    return
+                rows = await asyncio.to_thread(repo.events, **selector, after=position)
+                for row in rows:
+                    position = row["id"]
+                    yield f"id: {position}\nevent: stage\ndata: {json.dumps(row)}\n\n"
+                if rows:
+                    _, summary = await asyncio.to_thread(trace_selection, repo, ref)
+                    yield f"event: summary\ndata: {json.dumps(summary_view(summary))}\n\n"
+                    if len(rows) < 200 and (summary and summary["state"] in {"routed", "uncertain"}
+                                           or selector.get("execution") and rows[-1]["status"] in {"failed", "skipped"}):
+                        yield "event: finished\ndata: {}\n\n"
+                        return
+                elif position:
+                    yield ": heartbeat\n\n"
+                await asyncio.sleep(1)
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+
     @portal.get("/portal/documents/{doc_id}")
     def detail(request: Request, doc_id: str):
         repository = jobs(identity(request))
@@ -275,16 +374,20 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     def enqueue(session, documents, mode="direct"):
         engine = ProcessingEngine(jobs(session), lambda: int(clock()))
-        return [{"job_id": job, "new_job": created}
-                for name, content in documents
-                for job, created in [engine.receive("portal", uuid4().hex, "1", content, filename=name, mode=mode)]]
+        return [{"job_id": job, "new_job": created, "execution": trace}
+                for trace, name, content in documents
+                for job, created in [engine.receive("portal", trace, "1", content, filename=name, mode=mode)]]
 
     @portal.post("/portal/upload")
     async def upload(request: Request):
         session = identity(request, write=True)
+        repo = jobs(session)
+        trace = uuid4().hex
         try:
             form_data = await request.form(max_files=settings.max_files, max_fields=2)
         except StarletteHTTPException as error:
+            repo.trace(trace, "failure", source="portal", status="failed", code="UPLOAD_LIMIT",
+                       metadata={"max_files": settings.max_files})
             raise HTTPException(400, {"code": "UPLOAD_LIMIT", "message":
                                 f"Choose up to {settings.max_files} PDFs per upload and try again."}) from error
         try:
@@ -296,6 +399,10 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 raise HTTPException(400, f"Confirm authorization and choose up to {settings.max_files} PDFs.")
             documents = []
             for file in files:
+                trace = uuid4().hex
+                started = stamp()
+                repo.trace(trace, "portal_upload", source="portal")
+                repo.trace(trace, "validation_started", source="portal", status="running", started=started)
                 if not isinstance(file, UploadFile):
                     raise HTTPException(422, "Choose PDF files.")
                 content = await file.read(settings.max_file_bytes + 1)
@@ -304,7 +411,16 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 await asyncio.to_thread(validate_pdf, content, settings.max_pages)
                 filename = (file.filename or "invoice.pdf").replace("\\", "/").split("/")[-1]
                 name = "".join(c for c in filename if c.isprintable())[:180] or "invoice.pdf"
-                documents.append((name, content))
+                repo.trace(trace, "file_validated", source="portal", started=started)
+                documents.append((trace, name, content))
+        except HTTPException as error:
+            code = (error.detail.get("code") if isinstance(error.detail, dict) else None) or (
+                "SIZE_LIMIT" if error.status_code == 413 else "TRY_LATER" if error.status_code == 429
+                else "INVALID_PDF" if error.status_code == 422 else "INVALID_UPLOAD"
+            )
+            repo.trace(trace, "failure", source="portal", status="failed", code=code,
+                       metadata={"max_bytes": settings.max_file_bytes, "limit": settings.max_pages})
+            raise
         finally:
             await form_data.close()
         return {"queued": await asyncio.to_thread(enqueue, session, documents, mode)}
@@ -316,8 +432,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         document = path.read_bytes()
         if len(document) > settings.max_file_bytes:
             raise HTTPException(413, "Sample exceeds the configured size limit.")
+        repo = jobs(session)
+        trace, started = uuid4().hex, stamp()
+        repo.trace(trace, "portal_upload", source="portal")
+        repo.trace(trace, "validation_started", source="portal", status="running", started=started)
         validate_pdf(document, settings.max_pages)
-        return {"queued": enqueue(session, [("synthetic-rivermark.pdf", document)])}
+        repo.trace(trace, "file_validated", source="portal", started=started)
+        return {"queued": enqueue(session, [(trace, "synthetic-rivermark.pdf", document)])}
 
     @portal.get("/portal/report")
     def report(request: Request):

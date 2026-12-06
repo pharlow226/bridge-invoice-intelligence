@@ -10,6 +10,7 @@ from uuid import uuid4
 import httpx
 
 from app.bridge_client import BridgeError, parse_completion
+from app.execution_events import stamp
 from app.invoice_policy import decide, invalid_response
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
 from app.usage_ledger import AdmissionDenied
@@ -54,6 +55,7 @@ class NativeBatches:
             key = str(job)
             if key in items:
                 continue
+            started = stamp()
             body = self.bridge.request_body(document, "application/pdf")
             body.pop("model")
             request = {"custom_id": key, "body": body}
@@ -64,14 +66,19 @@ class NativeBatches:
             fence = jobs.claim(job, local, now, 50 * 3600)
             if fence is None:
                 continue
+            execution = f"job:{job}:{fence}"
+            jobs.trace(execution, "batch_eligible", job=job, once=True)
+            jobs.trace(execution, "batch_prepare", job=job, started=started, once=True)
             attempt = f"{local}:{job}" if account["role"] == "reviewer" else None
             if attempt:
                 try:
                     self.usage.reserve(attempt=attempt, workspace=account["workspace"], account=account["email"],
                                        job=job, model=self.bridge.model, source="portal", mode="batch")
-                except AdmissionDenied:
+                except AdmissionDenied as error:
+                    jobs.trace(execution, "quota", job=job, code=error.code, status="skipped", once=True)
                     jobs.release_claim(job, local, fence)
                     break
+                jobs.trace(execution, "quota", job=job, once=True)
             items[key] = {"fence": fence, "attempt": attempt}
             requested.append(request)
         if not requested:
@@ -83,6 +90,9 @@ class NativeBatches:
             if not jobs.start_submission(int(key), local, binding["fence"], int(self.clock())):
                 self._mark(local, "uncertain")
                 return None
+        for key, binding in items.items():
+            jobs.trace(f"job:{key}:{binding['fence']}", "batch_submit", job=int(key),
+                       status="running", once=True)
         try:
             response = self.bridge.client.post(self.url, headers=self.headers, timeout=60, follow_redirects=False,
                                                json={"model": self.bridge.model, "requests": requested})
@@ -90,12 +100,17 @@ class NativeBatches:
             remote = response.json()["id"]
             if not isinstance(remote, str) or not REMOTE_ID.fullmatch(remote):
                 raise ValueError("Unrecognized batch identifier")
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            self._quarantine(jobs, local, items)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            code = ("INSUFFICIENT_CREDITS" if isinstance(error, httpx.HTTPStatusError)
+                    and error.response.status_code == 402 else "UNCERTAIN_API_SUBMISSION")
+            self._quarantine(jobs, local, items, code=code)
             self._mark(local, "uncertain")
             return None
         with closing(self.connect()) as db, db:
             db.execute("UPDATE native_batches SET remote_id=?,state='active' WHERE local_id=?", (remote, local))
+        for key, binding in items.items():
+            jobs.trace(f"job:{key}:{binding['fence']}", "batch_active", job=int(key),
+                       status="awaiting", metadata={"batch_id": remote}, once=True)
         return remote
 
     def _mark(self, local, state):
@@ -117,9 +132,14 @@ class NativeBatches:
             if jobs is None:
                 continue
             url = f"{self.url}/{batch['remote_id']}"
+            started = stamp()
             response = self.bridge.client.get(url, headers=self.headers, timeout=45, follow_redirects=False)
             response.raise_for_status()
-            if response.json()["status"] not in TERMINAL:
+            terminal = response.json()["status"] in TERMINAL
+            for key, binding in json.loads(batch["jobs_json"]).items():
+                jobs.trace(f"job:{key}:{binding['fence']}", "batch_poll", job=int(key), started=started,
+                           status="completed" if terminal else "awaiting", duration=stamp() - started)
+            if not terminal:
                 continue
             results = self.bridge.client.get(url + "/results", headers=self.headers, timeout=60, follow_redirects=False)
             results.raise_for_status()
@@ -139,13 +159,15 @@ class NativeBatches:
             completed += 1
         return completed
 
-    def _quarantine(self, jobs, local, items):
+    def _quarantine(self, jobs, local, items, *, code="UNCERTAIN_API_SUBMISSION"):
         for job, binding in items.items():
             outcome = {"quarantined": True, "reason_codes": ["UNCERTAIN_API_SUBMISSION"],
                        "provider_error": "batch_acceptance_unknown"}
             attempt = binding["attempt"]
             if attempt:
                 outcome["billing_attempt"] = attempt
+            jobs.trace(f"job:{job}:{binding['fence']}", "batch_failed", job=int(job), status="failed",
+                       code=code, once=True)
             jobs.quarantine_submission(int(job), local, binding["fence"], outcome=outcome)
             if attempt:
                 self.usage.change_pending(attempt, uncertain=True)
@@ -159,7 +181,9 @@ class NativeBatches:
             outcome = jobs.processing_outcome(job)
         except ValueError:
             outcome = None
+        execution = f"job:{job}:{binding['fence']}"
         if outcome is None and item is None:
+            jobs.trace(execution, "batch_partial", job=job, status="failed", once=True)
             quarantine = {"quarantined": True, "reason_codes": ["UNCERTAIN_API_SUBMISSION"],
                           "provider_error": "batch_result_missing", "batch_id": batch["remote_id"]}
             if attempt:
@@ -168,13 +192,15 @@ class NativeBatches:
                 self.usage.change_pending(attempt, uncertain=True)
             return
         if outcome is None:
+            jobs.trace(execution, "batch_reconcile", job=job, once=True)
             response = item.get("response") or {}
             try:
                 if item.get("error") or response.get("status_code") != 200:
                     raise BridgeError("invalid_response")
                 reply = parse_completion(response["body"], {"x-request-id": response.get("request_id")}, None)
                 receipt = asdict(reply)
-                decision = decide(reply.extraction)
+                decision = decide(reply.extraction, lambda stage, **event:
+                                  jobs.trace(execution, stage, job=job, once=True, **event))
             except (BridgeError, KeyError):
                 receipt = {"extraction": {}, "model": self.bridge.model, "usage": {},
                            "request_id": response.get("request_id"), "cost_ngn": None, "latency_ms": None}
@@ -189,4 +215,5 @@ class NativeBatches:
             self.usage.record_admin_response(workspace=batch["workspace"], account=batch["account"], job=job,
                                              source="portal", mode="batch", receipt=outcome["receipt"],
                                              timestamp=outcome["completed_at"], batch_id=batch["remote_id"])
+        jobs.trace(execution, "expenditure", job=job, once=True)
         jobs.mark_routed(job)

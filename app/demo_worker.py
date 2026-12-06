@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from app.drive_client import FOLDER_NAMES
 from app.drive_state import DriveState
+from app.execution_events import source_execution, stamp
 from app.job_repository import InvoiceJobRepository
 from app.processing_engine import ProcessingEngine
 
@@ -51,7 +52,7 @@ class DemoRun:
             raise ValueError("Drive file changed during verification")
         return new, document, hashlib.sha256(document).hexdigest()
 
-    def _collect(self, folders):
+    def _collect(self, folders, scheduled_at=None):
         snapshot = self.jobs.demo_snapshot()
         jobs = {row["sha256"]: row for row in snapshot["jobs"]}
         candidates = {}
@@ -63,13 +64,23 @@ class DemoRun:
                     raise ValueError("Bound PDF no longer matches its job")
                 candidates[row["file_id"]] = digest
                 used.add(digest)
-        for entry in sorted(self.drive.discover_invoices(folders[INBOX]), key=lambda item: item["id"]):
+        scan_started = stamp()
+        entries = self.drive.discover_invoices(folders[INBOX])
+        scan_duration = stamp() - scan_started
+        for entry in sorted(entries, key=lambda item: item["id"]):
             if entry["mimeType"] != "application/pdf":
                 continue
             file_id = entry["id"]
+            started = stamp()
             metadata, document, digest = self._document(file_id, (folders[INBOX],))
             if digest not in self.hashes:
                 continue
+            trace = source_execution("drive", file_id)
+            if scheduled_at is not None:
+                self.jobs.trace(trace, "scheduler_trigger", source="drive", started=scheduled_at, once=True)
+            self.jobs.trace(trace, "drive_scan", source="drive", started=scan_started,
+                            duration=scan_duration, once=True)
+            self.jobs.trace(trace, "drive_read", source="drive", started=started, once=True)
             job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
             job = jobs.get(digest)
             if file_id in candidates:
@@ -81,9 +92,9 @@ class DemoRun:
             used.add(digest)
         return dict(list(candidates.items())[:MAX_REQUESTS])
 
-    def preview(self):
+    def preview(self, *, scheduled_at=None):
         with self.journal.locked() as state:
-            return self._collect(self._folders(state))
+            return self._collect(self._folders(state), scheduled_at)
 
     def run(self, approved, bridge):
         if len(approved) > MAX_REQUESTS:
@@ -140,12 +151,19 @@ class DemoRun:
         _, _, actual = self._document(file_id, (folders[PROCESSING], destination))
         if actual != digest:
             raise ValueError("Stored extraction no longer matches the Drive bytes")
+        execution = f"drive-route:{job_id}"
+        started = stamp()
         try:
             self.drive.move(file_id, folders[PROCESSING], destination)
         except Exception:
             if self.drive.metadata(file_id)["parents"] != [destination]:
+                self.jobs.trace(execution, "failure", job=job_id, source="drive",
+                                status="failed", code="ROUTING_FAILED", started=started)
                 raise
         _, _, actual = self._document(file_id, (destination,))
+        if actual == digest:
+            self.jobs.trace(execution, "routing", job=job_id, source="drive", started=started,
+                            metadata={"destination": folder}, once=True)
         if actual != digest or not self.jobs.mark_routed(job_id):
             raise ValueError("Routing confirmation failed")
         self.jobs.demo_event(job_id, file_id, "routed_" + folder)

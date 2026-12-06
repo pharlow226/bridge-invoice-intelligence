@@ -20,6 +20,7 @@ from app.bridge_smoke import PROMPT, ROOT
 from app.demo_worker import DemoRun, STATE
 from app.drive_client import DriveClient
 from app.drive_state import DriveState
+from app.execution_events import stamp
 from app.gmail_intake import GmailIntake
 from app.invoice_contract import CATEGORIES
 from app.job_repository import InvoiceJobRepository
@@ -199,7 +200,8 @@ def tasks_for(root, settings, bridge):
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
             engine = ProcessingEngine(InvoiceJobRepository(state.with_suffix(".sqlite")), lambda: int(time.time()))
-            return GmailIntake.from_environment(settings).ingest(engine, drive, DriveState(state, drive.root_id))
+            return GmailIntake.from_environment(settings).ingest(engine, drive, DriveState(state, drive.root_id),
+                                                                scheduled_at=stamp())
 
         tasks["gmail"] = (settings.gmail_scan_minutes * 60, discover_gmail)
     if flag(os.environ, "DRIVE_DISCOVERY_ENABLED"):
@@ -207,7 +209,7 @@ def tasks_for(root, settings, bridge):
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
             runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
-            plan = runner.preview()
+            plan = runner.preview(scheduled_at=stamp())
             if bridge is not None and flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED"):
                 runner.run(plan, bridge)
             return len(plan)

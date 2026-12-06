@@ -26,3 +26,5 @@ Preserve the 16-field Bridge schema, saved task configuration, evaluation datase
 Use the shared Stage 6A processing engine for future Drive, Gmail and portal adapters. Keep workspace scope explicit. Future accounts, model or quota changes require scoped tests and the applicable authorization gate. Do not expose new upload or inference surfaces before reviewer isolation and billing controls are verified.
 
 Preserve the frozen interactive release scope and the reviewer limits documented in docs/REVIEWER_PORTAL_RELEASE.md. Apply daily document quotas per reviewer and the shared active-job limit across inference modes before enabling billable processing. Keep portal sessions and documents workspace-scoped. Derive operational health from runtime evidence and keep credentials out of the UI.
+
+Keep execution traces tied to actual workspace activity and use only approved event metadata. Preserve persisted ordering and cursor resume. Omit unobserved timings and never materialize private credentials, mailbox content, paths or document bytes in the inspector.

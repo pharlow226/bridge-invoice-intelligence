@@ -28,3 +28,5 @@ Legacy Drive sightings are backfilled additively. Existing verified imported rec
 The full suite reported **98 passed in 13.38 seconds**. It covers the retained Stage 5C/5E regressions and Stage 6A tests for 100 mixed-source sightings, fenced claims across separate processes, workspace database separation, changed hashes and revisions, migration of existing Drive sightings and imported identities, duplicate-number review, restrained semantic codes, and durable invalid/uncertain response outcomes. Gmail and portal provenance tests simulate adapter inputs. Stage 6A made no new live external requests.
 
 See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
+
+The authenticated [execution inspector](EXECUTION_INSPECTOR.md) is included in runtime verification. Record fresh live traces only after the Gmail, direct inference and native batch gates are approved.

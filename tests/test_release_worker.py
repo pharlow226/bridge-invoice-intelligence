@@ -46,6 +46,10 @@ def test_gmail_provenance_resume_and_dedup(tmp_path):
     assert drive._reserve_id.call_count == 1
     job, created = engine.receive("drive", "reserved", "rev", PDF)
     assert job == 1 and not created
+    trace = jobs.events(job=job)
+    assert [event["stage"] for event in trace if event["source"] == "gmail"] == [
+        "gmail_query", "gmail_attachment", "validation_started", "file_validated", "fingerprint", "queue", "gmail_handoff",
+    ]
     assert "from:demo@example.test" in messages.list.call_args.kwargs["q"]
 
 
@@ -85,6 +89,13 @@ def test_native_batch_restarts_and_handles_partial_results(tmp_path):
     assert [row["state"] for row in jobs.demo_snapshot()["jobs"]] == ["routed", "uncertain"]
     assert usage.expenditure(mode="batch")["totals"]["reported_minor"] == 100
     assert jobs.processing_outcome(first)["batch_id"] == "batch_demo"
+    observed = jobs.events(job=first)
+    assert [r["stage"] for r in observed if r["stage"].startswith("batch_")] == [
+        "batch_eligible", "batch_prepare", "batch_submit", "batch_active", "batch_poll", "batch_reconcile",
+    ]
+    assert [r["stage"] for r in observed].count("completed") == 1
+    assert any(r["metadata"].get("batch_id") == "batch_demo" for r in observed)
+    assert any(r["stage"] == "batch_partial" for r in jobs.events(job=second))
 
 
 def test_scheduler_restart_failure_isolation_and_retention(tmp_path):

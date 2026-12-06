@@ -113,3 +113,9 @@ See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for 
 - [x] Implement runtime limits, Gmail intake, native batch, private worker, reviewer PDF expiry and Compose preparation.
 - [ ] Verify native PDF batch compatibility, unified live direct inference, dedicated Gmail OAuth/read and Docker runtime behavior through their separate gates.
 - [ ] Approve public publication and production deployment after local review.
+
+## Execution inspector review
+
+- [x] Instrument source intake, shared claims, processing, decisions, guarded outcomes and native batch state.
+- [x] Verify persisted replay, authenticated SSE cursor resume, workspace isolation and responsive drawer.
+- [ ] Observe the new trace layer during approved live integration canaries. See [execution inspector verification](EXECUTION_INSPECTOR.md).

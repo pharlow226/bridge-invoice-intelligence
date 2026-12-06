@@ -62,3 +62,7 @@ The separate portal uses opaque sessions and maps the authenticated account to o
 One global reviewer ledger serializes account-level quotas, concurrent requests and shared direct and batch document admission. A fenced processing result stores its billing-attempt reference before ledger settlement. Unresolved submissions retain their active slots. Administrator expenditure views aggregate persisted responses by date, role, mode, model and intake channel. Expenditure is observational. [Runtime and billing](PORTAL_RUNTIME_AND_BILLING.md)
 
 See [release integration verification](RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
+
+### Execution observability
+
+Workspace-local SQLite events connect ingestion observations, fenced attempts and outcomes. The portal streams authorized events after the last cursor and can replay them after restart. Use only allowlisted event metadata and measured timings. [Execution inspector](EXECUTION_INSPECTOR.md)

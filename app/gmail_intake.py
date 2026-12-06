@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from app.drive_oauth import authorize
+from app.execution_events import source_execution, stamp
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +74,7 @@ class GmailIntake:
             if len(pdf) <= self.max_bytes:
                 yield f"{message_id}:{attachment or index}", pdf
 
-    def ingest(self, engine, drive, journal):
+    def ingest(self, engine, drive, journal, *, scheduled_at=None):
         from fastapi import HTTPException
 
         from app.portal import validate_pdf
@@ -83,22 +84,33 @@ class GmailIntake:
             inbox = state["folders"]["01_Incoming_Invoices"]
             drive.verify_workflow_folder(inbox, "01_Incoming_Invoices")
             checkpoints = state.setdefault("gmail_attachments", {})
+            queried = stamp()
             for source, pdf in self.attachments():
                 pending = checkpoints.get(source)
                 if pending and pending["complete"]:
                     continue
+                trace, started = source_execution("gmail", source), stamp()
+                if scheduled_at is not None:
+                    engine.jobs.trace(trace, "scheduler_trigger", source="gmail", started=scheduled_at, once=True)
+                engine.jobs.trace(trace, "gmail_query", source="gmail", started=queried, once=True)
+                engine.jobs.trace(trace, "gmail_attachment", source="gmail", once=True)
+                engine.jobs.trace(trace, "validation_started", source="gmail", status="running", started=started, once=True)
                 try:
                     validate_pdf(pdf, self.max_pages)
                 except HTTPException as error:
                     if error.status_code != 422:
                         raise
+                    engine.jobs.trace(trace, "failure", source="gmail", status="failed",
+                                      code="INVALID_PDF", started=started, once=True)
                     continue
+                engine.jobs.trace(trace, "file_validated", source="gmail", started=started, once=True)
                 if pending is None:
                     pending = checkpoints[source] = {"file_id": drive._reserve_id(), "complete": False}
                     journal.save()
                 job, _ = engine.receive("gmail", source, "1", pdf)
                 # The same reserved Drive ID is used after a lost response.
                 drive.upload_smoke_pdf(inbox, f"Gmail invoice {job}.pdf", pdf, pending["file_id"])
+                engine.jobs.trace(trace, "gmail_handoff", job=job, source="gmail", once=True)
                 pending["complete"] = True
                 journal.save()
                 uploaded += 1

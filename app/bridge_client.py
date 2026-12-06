@@ -97,8 +97,11 @@ class BridgeClient:
             "response_format": {"type": "json_object"},
             "max_tokens": 1500,
         }
-    def complete(self, document: bytes, media_type: str, *, filename: str = "invoice.pdf") -> BridgeResult:
+    def complete(self, document: bytes, media_type: str, *, filename: str = "invoice.pdf", on_prepared=None) -> BridgeResult:
+        prepared = perf_counter()
         request = self.request_body(document, media_type, filename=filename)
+        if on_prepared:
+            on_prepared(round((perf_counter() - prepared) * 1000))
         start = perf_counter()
         try:
             response = self.client.post(

@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from app.execution_events import LABELS, SCHEMA as EVENT_SCHEMA, insert as insert_event, source_execution, stamp
 from app.invoice_policy import add_business_duplicate, invoice_identity
 
 SCHEMA = """
@@ -105,7 +106,7 @@ class InvoiceJobRepository:
         with closing(self._connect()) as connection:
             if connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
                 raise RuntimeError("SQLite job repository requires WAL mode")
-            connection.executescript(SCHEMA)
+            connection.executescript(SCHEMA + EVENT_SCHEMA)
             with connection:
                 for job_id, extraction in connection.execute(
                     """SELECT j.id,j.extraction_json FROM invoice_jobs j
@@ -122,6 +123,48 @@ class InvoiceJobRepository:
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
 
+    def trace(self, execution, stage, **event):
+        with closing(self._connect()) as db, db:
+            insert_event(db, execution, stage, **event)
+
+    def trace_bind(self, execution, job):
+        self._update("UPDATE execution_events SET job=? WHERE execution=? AND job IS NULL", (job, execution))
+
+    def trace_list(self):
+        with closing(self._connect()) as db:
+            rows = db.execute("""SELECT execution, job, document FROM (
+                                 SELECT execution,MAX(job) AS job,MAX(document) AS document,MAX(id) AS seen
+                                 FROM execution_events WHERE job IS NULL OR source IN ('drive','gmail')
+                                 GROUP BY execution
+                                 UNION ALL
+                                 SELECT 'job:' || job_id,job_id,NULL,0 FROM imported_receipts
+                                 ) ORDER BY seen DESC LIMIT 30""")
+            return [{"execution": row[0], "job": row[1], "document": row[2]} for row in rows]
+
+    def events(self, *, job=None, execution=None, after=0):
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute("""SELECT id,execution,job,document,source,stage,status,started_ms,
+                                 completed_ms,duration_ms,code,metadata FROM execution_events
+                                 WHERE id>? AND ((? IS NOT NULL AND job=?) OR execution=?)
+                                 ORDER BY id LIMIT 200""", (after, job, job, execution))
+            return [{**dict(row), "metadata": json.loads(row["metadata"]), "summary": LABELS[row["stage"]]}
+                    for row in rows]
+
+    def trace_summary(self, job):
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute("""SELECT j.state,j.extraction_json,COALESCE(p.outcome_json,r.evidence_json)
+                               AS outcome,COALESCE(m.mode,'direct') AS mode
+                               FROM invoice_jobs j LEFT JOIN processing_outcomes p ON p.job_id=j.id
+                               LEFT JOIN imported_receipts r ON r.job_id=j.id
+                               LEFT JOIN portal_processing_modes m ON m.job_id=j.id WHERE j.id=?""",(job,)).fetchone()
+            if row is None:
+                return None
+            sources = [row[0] for row in db.execute(
+                "SELECT DISTINCT source FROM document_sightings WHERE job_id=? ORDER BY source", (job,))]
+            return {**dict(row), "sources": sources}
+
     def discover(self, file_id: str, revision: str, document: bytes) -> int:
         return self.register_document("drive", file_id, revision, document)[0]
 
@@ -129,7 +172,10 @@ class InvoiceJobRepository:
                           *, filename: str | None = None, mode: str = "direct") -> tuple[int, bool]:
         if source not in {"drive", "gmail", "portal"} or not external_id.strip() or not revision.strip():
             raise ValueError("Document source, identifier and revision are required")
+        started = stamp()
         digest = hashlib.sha256(document).hexdigest()
+        hash_duration = stamp() - started
+        trace_id = source_execution(source, external_id)
         with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
@@ -167,7 +213,19 @@ class InvoiceJobRepository:
                     (external_id, job_id, filename, document),
                 )
                 connection.execute("INSERT OR IGNORE INTO portal_processing_modes VALUES (?,?)", (job_id, mode))
+            connection.execute("UPDATE execution_events SET job=? WHERE execution=? AND job IS NULL",
+                               (job_id, trace_id))
+            insert_event(connection, trace_id, "fingerprint", job=job_id, document=trace_id,
+                         source=source, started=started, duration=hash_duration, once=True)
+            if source == "portal" and filename is not None:
+                insert_event(connection, trace_id, "stored", job=job_id, document=trace_id,
+                             source=source, once=True)
+            if created:
+                insert_event(connection, trace_id, "queue", job=job_id, document=trace_id,
+                             source=source, status="queued", once=True)
             if not created and not known_source:
+                insert_event(connection, trace_id, "duplicate", job=job_id, document=trace_id,
+                             source=source, status="skipped", code="DUPLICATE_CONTENT", once=True)
                 connection.execute(
                     """INSERT OR IGNORE INTO demo_events (job_id,file_id,event)
                        VALUES (?,?,'DUPLICATE_CONTENT')""", (job_id, f"{source}:{external_id}"),
@@ -193,11 +251,18 @@ class InvoiceJobRepository:
 
     def expire_portal_pdfs(self, cutoff: str) -> int:
         with closing(self._connect()) as db, db:
-            return db.execute(
+            count = db.execute(
                 """UPDATE portal_documents SET document=X'' WHERE created_at<=? AND length(document)>0
                    AND job_id IN (SELECT id FROM invoice_jobs WHERE state NOT IN ('claimed','submitting'))""",
                 (cutoff,),
             ).rowcount
+
+            db.execute("""DELETE FROM execution_events WHERE started_ms<=CAST(strftime('%s',?) AS INTEGER)*1000
+                          AND (job IS NULL OR job IN (
+                            SELECT p.job_id FROM portal_documents p GROUP BY p.job_id
+                            HAVING MAX(length(p.document))=0
+                          ))""", (cutoff,))
+            return count
 
     def claim(self, job_id: int, owner: str, now: int, lease_seconds: int) -> int | None:
         if not owner.strip() or lease_seconds <= 0:
@@ -210,7 +275,10 @@ class InvoiceJobRepository:
                    RETURNING fence""",
                 (owner, now + lease_seconds, job_id, now),
             ).fetchone()
-            return result[0] if result is not None else None
+            if result is not None:
+                insert_event(connection, f"job:{job_id}:{result[0]}", "claim", job=job_id, once=True)
+                return result[0]
+            return None
 
     def start_submission(self, job_id: int, owner: str, fence: int, now: int,
                          *, digest: str | None = None) -> bool:
@@ -293,6 +361,14 @@ class InvoiceJobRepository:
                         )}
                 db.execute("INSERT INTO processing_outcomes VALUES (?,?)",
                            (job_id, json.dumps(outcome, allow_nan=False)))
+                execution = f"job:{job_id}:{fence}"
+                decision = outcome["decision"]
+                insert_event(db, execution, "business_duplicate", job=job_id,
+                             code="DUPLICATE_INVOICE_NUMBER" if decision.get("matching_jobs") else None,
+                             status="completed" if identity else "skipped", once=True)
+                insert_event(db, execution, "decision", job=job_id,
+                             metadata={"destination": decision["folder"]}, once=True)
+                insert_event(db, execution, "persisted", job=job_id, once=True)
             return updated == 1
 
     def processing_outcome(self, job_id: int) -> dict:
@@ -316,6 +392,11 @@ class InvoiceJobRepository:
 
     def recover_expired(self, now: int) -> int:
         with closing(self._connect()) as connection, connection:
+            expired = connection.execute(
+                "SELECT id,fence FROM invoice_jobs WHERE state IN ('claimed','submitting') AND lease_until<=?", (now,)
+            ).fetchall()
+            for job_id, fence in expired:
+                insert_event(connection, f"job:{job_id}:{fence}", "recovery", job=job_id, once=True)
             connection.execute(
                 """INSERT OR IGNORE INTO processing_outcomes (job_id, outcome_json)
                    SELECT id, ? FROM invoice_jobs WHERE state='submitting' AND lease_until<=?""",
@@ -331,10 +412,15 @@ class InvoiceJobRepository:
             ).rowcount
 
     def mark_routed(self, job_id: int) -> bool:
-        return self._update(
-            "UPDATE invoice_jobs SET state = 'routed' WHERE id = ? AND state = 'extracted'",
-            (job_id,),
-        )
+        with closing(self._connect()) as db, db:
+            row = db.execute(
+                "UPDATE invoice_jobs SET state='routed' WHERE id=? AND state='extracted' RETURNING fence",
+                (job_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            insert_event(db, f"job:{job_id}:{row[0]}", "completed", job=job_id, once=True)
+            return True
 
     def import_receipt(self, job_id: int, digest: str, receipt: dict, decision: dict) -> str:
         """Attach verified historical evidence without entering the submission state."""

@@ -88,3 +88,5 @@ The portal now supports runtime account provisioning and configurable limits. A 
 See [release integration verification](docs/RELEASE_INTEGRATION_VERIFICATION.md) for runtime setup, mock results and external approval gates.
 
 The current local regression suite passed **115 tests**. Reviewer admission uses daily document and concurrency limits. Gmail, native batches, private scheduling and retention have local or mock evidence. The original Drive and Bridge pilot remains the live evidence.
+
+The authenticated portal includes an **Under the Hood** inspector backed by persisted, workspace-scoped execution events. It shows observed intake and processing stages with live SSE, polling fallback and historical replay. [Execution inspector](docs/EXECUTION_INSPECTOR.md)

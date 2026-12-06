@@ -57,3 +57,8 @@
 
 - Removed monetary restrictions and retained historical Bridge expenditure, atomic document quotas and the operator kill switch. Replaced the monetary-exhaustion test with a regression proving that high spend does not prevent a new eligible submission.
 - Added dynamic restriction messaging, separate Gmail attachment intake, native batch transport and reconciliation, private scheduling, retention and non-root Compose preparation.
+
+## 2026-12-06 — Execution inspector
+
+- Added authenticated live and historical execution inspection with workspace-scoped SQLite events, resumable SSE and a responsive drawer.
+- Instrumented intake, direct inference, native batch, guardrails, validation, persistence and routing without issuing new inference requests.

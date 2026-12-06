@@ -5,6 +5,7 @@ import unicodedata
 
 from pydantic import ValidationError
 
+from app.execution_events import stamp
 from app.financial_validation import check_printed_arithmetic
 from app.invoice_contract import InvoiceExtraction
 
@@ -46,15 +47,21 @@ def invalid_response(schema_errors=None):
             "stated_payment_status": None, "payment_restriction": None, "review_priority": None}
 
 
-def decide(raw):
+def decide(raw, observe=None):
+    started = stamp()
     try:
         parsed = InvoiceExtraction.model_validate(raw)
     except ValidationError as error:
+        if observe:
+            observe("schema", started=started, status="failed", code="INVALID_AI_RESPONSE")
         return invalid_response([
             {"path": list(item["loc"]), "type": item["type"]}
             for item in error.errors(include_input=False, include_context=False, include_url=False)
         ])
 
+    if observe:
+        observe("schema", started=started)
+    started = stamp()
     observations = {"document_type": None, "stated_payment_status": None, "payment_restriction": None}
     reasons = list(parsed.review_reasons)
     codes = set()
@@ -79,7 +86,12 @@ def decide(raw):
     ):
         codes.add("DOCUMENT_TYPE_UNCERTAIN")
 
+    semantic_ms = stamp() - started
+    started = stamp()
     arithmetic = check_printed_arithmetic(raw)
+    if observe:
+        observe("finance", started=started, metadata={"passed": bool(arithmetic) and all(arithmetic.values())})
+    started = stamp()
     if any(not passed for check, passed in arithmetic.items() if check != "printed_arithmetic_checkable"):
         codes.add("ARITHMETIC_MISMATCH")
         reasons.append("Printed arithmetic did not pass all checks")
@@ -101,6 +113,8 @@ def decide(raw):
         if not parsed.review_reasons:
             reasons.append("Bridge requested review")
 
+    if observe:
+        observe("exceptions", duration=semantic_ms + stamp() - started, metadata={"count": len(codes)})
     return {"version": 1, "folder": REVIEW if codes else PROCESSED, "arithmetic": arithmetic,
             "reason_codes": sorted(codes), "reasons": reasons, **observations,
             "review_priority": ("high" if "NOT_PAYABLE_MARKING" in codes else "normal") if codes else None}
