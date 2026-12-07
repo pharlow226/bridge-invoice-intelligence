@@ -153,3 +153,7 @@
 ## 2026-12-07 — Native batch execution guard
 
 - Prepared the isolated one-item batch run and priced it from the model catalogue and Bridge batch contract. Live submission awaits direct approval.
+
+## 2026-12-07 — Native PDF batch accepted
+
+- Submitted one approved native batch item and verified durable batch identity. Provider state was in_progress at acceptance.

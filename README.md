@@ -153,4 +153,4 @@ One routed job and one Gmail-origin usage entry persisted. The final Drive paren
 
 Live administrator acceptance confirmed one Gmail-origin job across Gmail, Drive and portal sightings, with five recorded duplicate-content events and one reported charge. Across three synthetic direct runs, Bridge reported NGN 4.86. [Administrator verification](docs/ADMIN_DIRECT_VERIFICATION.md)
 
-The one-item native PDF batch is prepared. Live submission and settlement await direct paid approval. [Release acceptance](docs/RELEASE_ACCEPTANCE.md)
+Bridge accepted the one-item native PDF batch canary. Result reconciliation and actual expenditure remain pending. [Release acceptance](docs/RELEASE_ACCEPTANCE.md)

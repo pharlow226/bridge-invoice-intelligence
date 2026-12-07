@@ -237,3 +237,7 @@ The invoice-015 native batch execution is staged behind a one-item transport gua
 
 The automatic approval review rejected the billable submission because explicit approval for this exact paid action was supplied in the pasted attachment rather than the trusted chat transcript. The command did not start. Post-checks found no submission marker, provider ID or submission event. The unchanged Gmail-origin job is still queued and has no result. Direct approval in chat is required before invoking the single native POST. The private guard then selects batch mode, records the model, correlation key and attempted timestamp before the POST, and persists any returned remote ID for a separate GET-only reconciliation run.
 The full regression suite passed all 150 tests during this preflight.
+
+## Native PDF batch accepted
+
+Bridge accepted one approved native batch item for practice invoice-015.pdf with HTTP 201 and initial status in_progress. The guarded POST used gemini-3.5-flash-lite and a 1,500-token output cap. Reopening SQLite independently confirmed one persisted remote batch identifier and one item keyed to the canonical Gmail-origin job. Local state is active and the job is submitting in batch mode. Completion and actual expenditure are pending. The next reconciliation uses GET requests for the persisted ID. Two existing batch regression tests passed.
