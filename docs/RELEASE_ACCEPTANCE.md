@@ -261,3 +261,10 @@ Local dataset integrity and live saved schema inspection passed. Practice import
 
 
 Stage 7B verified saved baseline settings. Keep the native paid evaluation gate closed until the pilot is reconciled and the exact case set, inferencing controls and provider estimate are confirmed. [Baseline readiness](BRIDGE_BASELINE_READINESS.md)
+
+
+## Stage 7C review
+
+Keep native evaluation, hosted acceptance and publication open. Separate locally verified visuals and interpretation from prior live integration evidence. [Workload decision](BRIDGE_WORKLOAD_DECISION.md)
+
+See [local portal acceptance](PORTAL_LOCAL_ACCEPTANCE.md) for the recorded Chromium and regression evidence. Hosted acceptance remains open.

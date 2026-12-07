@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bridge Invoice Intelligence · Demo workspace</title>
+<title>Bridge Invoice Intelligence · Workspace</title>
 <style>
 :root{font:16px system-ui,sans-serif;color:#18332b;background:#f3f8f5}
 body{margin:0}main{max-width:66rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
@@ -27,10 +27,39 @@ background:#f7faf8;padding:1.4rem;border-left:1px solid #cadfd1;box-shadow:-12px
 #traceSummary{line-height:1.6;overflow-wrap:anywhere}
 @media(min-width:900px){body.inspecting main{margin-right:460px}}
 @media(max-width:600px){#inspector{width:100%;border:0;padding:1rem}}
+
+:root{--ink:#162d25;--muted:#436153;--green:#216343;--line:#d6e6dc;color:var(--ink)}
+body{background:#edf4ef}main{max-width:80rem}
+header{padding-bottom:1.25rem;border-bottom:1px solid var(--line);margin-bottom:1.8rem}
+header>a{font-weight:760;text-decoration:none}
+section{box-shadow:0 7px 24px #1639240a;border-radius:16px}
+button,a,input,select,summary{outline-offset:4px} :focus-visible{outline:3px solid #18734e}
+#loginPanel{max-width:29rem;margin:2rem auto}
+#loginPanel input{display:block;width:100%;margin-top:.35rem}
+#uploadZone{display:grid;gap:.6rem;padding:1rem;background:#eff8f1;border:2px dashed #719580;border-radius:10px}
+#uploadZone[data-drop]{background:#d9f1e0;border-color:var(--green)}
+nav{display:flex;flex-wrap:wrap;gap:.65rem 1.2rem;padding:.85rem 0}
+nav a{font-weight:650} .muted{color:var(--muted)}
+#overview,section{scroll-margin-top:1rem}
+#records,#operationHistory{padding:0;list-style:none}
+#records li,#operations>div{padding:.8rem;border:1px solid var(--line);border-radius:10px}
+#records li>div:first-child{flex:1 1 15rem}
+#operations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.7rem;margin-bottom:.8rem}
+#operations p{margin:.65rem 0 0}
+#detail{background:#f2f8f4;border:1px solid var(--line);border-radius:12px;padding:clamp(.8rem,3vw,1.4rem);margin-top:1rem}
+.invoice-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.7rem}
+.invoice-facts div{padding:.6rem;background:white;border-radius:8px;overflow-wrap:anywhere}
+dt{color:var(--muted);font-size:.85rem}dd{margin:0;font-weight:650}
+.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.55rem;border-bottom:1px solid var(--line)}
+#inspector{width:min(31rem,100%);overscroll-behavior:contain}
+#traceList{list-style:none;border-left:2px solid var(--line);padding-left:.85rem}
+#traceList .trace-group{border:0;background:transparent;font-weight:750;padding:.4rem 0 0}
+@media(min-width:900px){body.inspecting main{margin-right:31rem}}
+@media(max-width:600px){#inspector{width:100%} main{padding:1rem} section{padding:.85rem} #records .row{justify-content:flex-start}}
 </style></head>
 <body><main>
 <header><a href="/">Bridge Invoice Intelligence</a><div class="row"><button id="inspect" aria-controls="inspector" aria-expanded="false" type="button" hidden>Under the Hood</button><button id="logout" type="button" hidden>Sign out</button></div></header>
-<h1>Demonstration workspace</h1>
+<h1 id="workspaceTitle">Sign in to your workspace</h1>
 <p id="message" role="status"></p><button id="retry" type="button" hidden>Retry workspace</button>
 <section id="loginPanel">
 <h2>Sign in</h2>
@@ -41,28 +70,29 @@ background:#f7faf8;padding:1.4rem;border-left:1px solid #cadfd1;box-shadow:-12px
 </form>
 </section>
 <div id="workspace" hidden>
-<p>Uploads enter the processing queue.</p>
-<section><h2>Overview</h2><div id="counts"></div><p id="cost"></p><p id="allowance"></p></section>
-<section><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
-<label>PDF files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
+<nav aria-label="Workspace navigation"><a href="#overview">Overview</a><a href="#uploadPanel">Upload</a><a href="#invoicePanel">Invoices</a><a id="opsNav" href="#settingsPanel" hidden>Intake, queue and scheduling</a><a id="usageNav" href="#usageHeading" hidden>Expenditure</a></nav>
+<section id="overview"><h2>Overview</h2><div id="counts"></div><p id="cost"></p><p id="allowance"></p></section>
+<section id="uploadPanel"><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
+<label id="uploadZone">Drop PDF files here or choose files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
 <label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Next scheduled batch</option></select></label>
 <p id="batchAvailability"></p>
 <label><input type="checkbox" name="authorized" value="yes" required> These documents are synthetic or authorized for this demonstration.</label>
 <button id="uploadSubmit">Process now</button>
 <button type="button" id="sample">Queue synthetic sample</button>
 </form></section>
-<section><div class="row"><h2>Invoices</h2><a href="/portal/report">Download CSV</a></div>
-<form id="filter"><label>Filename or invoice number <input name="q" type="search"></label><label>Status
+<section id="invoicePanel"><div class="row"><h2>Invoices</h2><a href="/portal/report">Download CSV</a></div>
+<form id="filter"><label>Supplier, filename or invoice number <input name="q" type="search"></label><label>Status
 <select name="status"><option value="">All states</option><option>queued</option><option>claimed</option>
 <option>submitting</option><option>uncertain</option><option>extracted</option><option>routed</option></select></label>
+<label>Decision <select name="destination"><option value="">All destinations</option><option value="03_Processed">Processed</option><option value="04_Human_Review">Human Review</option><option value="05_Failed">Failed</option></select></label>
 <button>Filter</button></form>
 <ul id="records"></ul><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
-<div id="detail" hidden><h3 id="detailTitle"></h3><a id="pdf">Download original PDF</a><pre id="json"></pre></div>
+<div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details><summary>Technical evidence and raw JSON</summary><pre id="json"></pre></details></div>
 </section>
 <section id="settingsPanel" hidden><h2>Administrator operations</h2><p id="settings"></p>
 <div id="operations"></div><button id="refreshOperations" type="button">Refresh worker status</button>
 <h3>Recent manual operations</h3><ul id="operationHistory"></ul>
-<h3>Bridge expenditure</h3>
+<h3 id="usageHeading">Bridge expenditure</h3>
 <form id="usageFilter">
 <label>Period <select name="period"><option value="all">All time</option><option value="today">Today</option><option value="week">Last seven days</option><option value="month">This month</option></select></label>
 <label>Role <select name="role"><option value="">All roles</option><option value="admin">Administrator</option><option value="reviewer">Demo reviewer</option></select></label>
@@ -78,14 +108,14 @@ background:#f7faf8;padding:1.4rem;border-left:1px solid #cadfd1;box-shadow:-12px
 <div class="row"><h2 id="inspectorTitle">Under the Hood</h2><button id="closeInspector" type="button">Close inspector</button></div>
 <label>Execution <select id="traceSelection"><option value="">Select an invoice or intake event</option></select></label>
 <p id="traceStatus" role="status"></p>
-<p id="traceSummary"></p><p id="traceElapsed"></p>
-<ol id="traceList" aria-label="Execution timeline"></ol>
+<p id="traceElapsed"></p>
+<p id="traceBusiness"></p><details id="traceTechnical"><summary>Technical execution timeline</summary><p id="traceSummary"></p><ol id="traceList" aria-label="Execution timeline"></ol></details>
 </aside>
 <script>
 const find=id=>document.getElementById(id), message=text=>find("message").textContent=text;
 let csrf="", offset=0, paused=false, viewGeneration=0;
 let traces=[], selectedTrace="", traceVersion=0, stream=null, polling=null, cursor=0, seenEvents=new Set();
-let firstEvent=Infinity,lastEvent=0;
+let lastGroup="", timing={}, overviewEvents=new Set();
 const mobileInspector=matchMedia("(max-width:600px)");
 mobileInspector.addEventListener("change",()=>{
   document.querySelector("main").inert=mobileInspector.matches&&!find("inspector").hidden;
@@ -100,8 +130,51 @@ async function api(path, options={}) {
   return data;
 }
 function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
+const states={queued:"Waiting to process",claimed:"Claimed by worker",submitting:"With Bridge",uncertain:"Needs reconciliation",extracted:"Result saved",routed:"Routed"};
+const destinations={"03_Processed":"Processed","04_Human_Review":"Needs review","05_Failed":"Failed"};
+const sources={drive:"Google Drive",gmail:"Gmail",portal:"Web upload",shared:"Processing"};
+const invoiceLabel=record=>[record.supplier_name,record.invoice_number].filter(Boolean).join(" · ")||record.filename;
+const availability=value=>value===null||value===undefined?"Unavailable":String(value);
+const pluralEntries=(items)=>{const list=document.createElement("ul");for(const item of items)list.append(element("li",item));return list};
+function renderInvoice(data){
+  const view=data.interpretation, invoice=view.invoice, result=find("businessDetails");
+  find("detailTitle").textContent=invoiceLabel({...invoice,filename:data.filename});
+  result.replaceChildren(element("p",view.status));
+  const facts=element("dl","");facts.className="invoice-facts";
+  for(const [label,value] of Object.entries({"Invoice date":invoice.invoice_date,"Due date":invoice.due_date,
+    "Category":invoice.category,"Currency":invoice.currency,"Subtotal":invoice.subtotal,"Tax":invoice.tax,
+    "Tax rate":invoice.tax_rate,"Invoice total":invoice.total,"Final destination":destinations[view.destination],
+    "Reported expenditure":naira(view.reported_minor),"Estimated separately":naira(view.estimated_minor)})){
+    const fact=element("div","");fact.append(element("dt",label),element("dd",availability(value)));facts.append(fact);
+  }
+  result.append(facts);
+  if(invoice.line_items?.length){
+    result.append(element("h4","Purchased items"));
+    const wrap=element("div",""), table=element("table",""), heading=table.createTHead().insertRow();
+    wrap.className="table-wrap";wrap.tabIndex=0;wrap.setAttribute("role","region");wrap.setAttribute("aria-label","Purchased items");
+    for(const label of ["Description","Quantity","Unit price","Amount"]){const th=element("th",label);th.scope="col";heading.append(th);}
+    const body=table.createTBody();
+    for(const item of invoice.line_items){const row=body.insertRow();
+      for(const key of ["description","quantity","unit_price","amount"])row.insertCell().textContent=availability(item[key]);}
+    wrap.append(table);result.append(wrap);
+  }
+  const financialLabels={lines_match:"Line item arithmetic",subtotal_matches:"Subtotal reconciliation",
+    tax_matches:"Tax calculation",total_matches:"Total reconciliation",printed_arithmetic_checkable:"Available figures support arithmetic checks"};
+  const checks=Object.entries(view.financial_checks).map(([key,passed])=>(financialLabels[key]||key)+" · "+(passed?"Passed":"Requires review"));
+  const differences=view.comparisons.filter(item=>Number(item.difference)!==0).map(item=>
+    item.field+" · Extracted "+item.extracted+" · Calculated "+item.calculated+" · Difference "+item.difference+
+    (invoice.currency?" "+invoice.currency:""));
+  result.append(element("h4","Financial findings"),checks.length?pluralEntries([...checks,...differences]):element("p","No financial checks recorded."));
+  if(differences.length)result.append(element("p","Compare these extracted amounts with the original document."));
+  if(view.backend_findings.length)result.append(element("h4","Recorded processing findings"),pluralEntries(view.backend_findings));
+  const observations=[...(invoice.review_reasons||[]),
+    ...(invoice.missing_fields||[]).map(field=>"Missing "+field.replaceAll("_"," ")),
+    ...(invoice.ambiguous_fields||[]).map(item=>item.field.replaceAll("_"," ")+" · "+item.reason)];
+  if(observations.length)result.append(element("h4","Bridge observations"),pluralEntries(observations));
+  result.append(element("h4","Next steps"),pluralEntries(view.next_actions));
+}
 function clearPrivateView(){
-  find("records").replaceChildren();find("json").textContent="";find("detailTitle").textContent="";
+  find("workspaceTitle").textContent="Sign in to your workspace";find("records").replaceChildren();find("businessDetails").replaceChildren();find("preview").removeAttribute("href");find("json").textContent="";find("detailTitle").textContent="";
   find("pdf").removeAttribute("href");find("detail").hidden=true;
   find("expenditure").replaceChildren();find("channels").replaceChildren();
   find("usageSummary").textContent="";find("operations").replaceChildren();find("operationHistory").replaceChildren();
@@ -123,7 +196,7 @@ async function loadUsage(){
   const channels={drive:"Google Drive",gmail:"Gmail",portal:"Web upload"};
   find("channels").replaceChildren(...Object.entries(channels).map(([source,label])=>{
     const rows=data.expenditure.filter(row=>row.source===source);
-    return element("li",`${label} · Reported ${naira(rows.reduce((sum,row)=>sum+(row.reported_minor||0),0))}`);
+    return element("li",`${label} · Reported ${naira(rows.some(row=>row.reported_minor!=null)?rows.reduce((sum,row)=>sum+(row.reported_minor||0),0):null)}`);
   }));
   find("expenditure").replaceChildren(...data.expenditure.map(row=>element("li",
     `${row.model} · ${channels[row.source]||row.source} · ${row.mode} · ${row.role} · ${row.known_requests} responses · Reported ${naira(row.reported_minor)} · Estimated ${naira(row.estimated_minor)}`)));
@@ -201,10 +274,13 @@ async function load({background=false}={}){
   }
   csrf=state.csrf;
   find("loginPanel").hidden=true;find("workspace").hidden=false;find("logout").hidden=false;find("inspect").hidden=false;
+  find("workspaceTitle").textContent=state.role==="admin"?"Administrator Workspace":"Reviewer Workspace";
+  find("opsNav").hidden=find("usageNav").hidden=state.role!=="admin";
+  find("traceTechnical").open=state.role==="admin"&&find("inspector").hidden;
   const recordsChanged=JSON.stringify(traces)!==JSON.stringify(state.records);
   traces=state.records;
   find("counts").replaceChildren(...Object.entries(state.counts).map(([name,count])=>{
-    const card=element("div",name);card.append(element("strong",count));return card;
+    const card=element("div",states[name]||name);card.append(element("strong",count));return card;
   }));
   find("limits").textContent=`Up to ${state.limits.files} PDFs per upload, ${state.limits.size/1000000} MB and ${state.limits.pages} pages each. ${state.limits.concurrent} concurrent inference job(s). Source PDFs retained for ${state.limits.retention_hours} hours in reviewer workspaces.`;
   find("cost").textContent=state.reported_total_ngn===null
@@ -215,7 +291,7 @@ async function load({background=false}={}){
     : state.limits.live_inference
     ?"Eligible uploads wait in the queue until a slot is available."
     :"Live inference is temporarily unavailable. Uploads stay queued and existing results remain accessible.";
-  const reset=state.usage?.resets_at?.replace("T"," ");
+  const reset=state.usage?.resets_at?runtimeTime(Date.parse(state.usage.resets_at)/1000,state.limits.timezone):"Unavailable";
   find("allowance").textContent=state.usage
     ? `Daily submissions: ${state.usage.documents_today}/${state.limits.daily} · ${state.usage.remaining_documents} remaining · Daily reset: ${reset} · ${state.duplicate_sightings} duplicate sightings · Reported inference cost: ${naira(state.usage.reported)} · Estimated separately: ${naira(state.usage.estimated)}`
     : "";
@@ -224,17 +300,23 @@ async function load({background=false}={}){
   find("allowance").textContent += " " + service + quota;
   if(!background||recordsChanged) {
     find("records").replaceChildren(...state.records.map(record=>{
-    const row=element("li",[record.filename,record.invoice_number,record.destination||record.state].filter(Boolean).join(" · ")+" ");
+    const row=element("li","");row.className="row";
+    const title=element("div","");title.append(element("strong",invoiceLabel(record)),
+      element("div",[record.supplier_name&&record.filename,sources[record.source]||record.source,destinations[record.destination]||states[record.state]].filter(Boolean).join(" · ")));
+    row.append(title);
     const button=element("button","Details");
     button.onclick=async()=>{try{
       const generation=viewGeneration;
       const data=await api("documents/"+record.document_id);
       if(generation!==viewGeneration)return;
-      find("detailTitle").textContent=data.filename;
-      find("pdf").href="/portal/documents/"+data.document_id+"/pdf";
-      find("pdf").hidden=!data.download_available;
-      find("json").textContent=JSON.stringify(data,null,2);
+      renderInvoice(data);
+      find("pdf").href="/portal/documents/"+encodeURIComponent(data.document_id)+"/pdf";
+      find("preview").href=find("pdf").href+"?preview=true";
+      find("pdf").hidden=find("preview").hidden=!data.download_available;
+      const {interpretation,...raw}=data;
+      find("json").textContent=JSON.stringify(raw,null,2);
       find("detail").hidden=false;
+      find("detail").focus();
     }catch(error){message(error.message)}};
     const inspect=element("button","Inspect execution");
     inspect.onclick=()=>openInspector("job:"+record.job_id);
@@ -278,6 +360,14 @@ function updateUploadButton(){
   find("uploadSubmit").textContent=find("processingMode").value==="batch"?"Upload & queue for scheduled batch":"Upload & process now";
 }
 find("processingMode").onchange=updateUploadButton;
+const uploadZone=find("uploadZone");
+uploadZone.ondragover=event=>{event.preventDefault();uploadZone.dataset.drop="";};
+uploadZone.ondragleave=()=>{delete uploadZone.dataset.drop;};
+uploadZone.ondrop=event=>{
+  event.preventDefault();delete uploadZone.dataset.drop;
+  const files=event.dataTransfer.files;
+  if(files.length)find("upload").elements.files.files=files;
+};
 handler("sample",async()=>{const data=await api("sample",{method:"POST"});message(data.queued[0].new_job?"Synthetic invoice queued.":"Sample linked to its existing job.");offset=0;await load()});
 handler("usageFilter",loadUsage);
 handler("refreshOperations",loadOperations);
@@ -302,6 +392,8 @@ function closeInspector(){
 }
 function renderSummary(summary){
   if(!summary)return;
+  timing.inference=summary.latency_ms;
+  renderTiming();
   const lines=[summary.invoice_number,summary.sources.join(" / "),summary.mode==="batch"?"Native batch":"Direct inference",
     summary.state,summary.model,summary.request_id&&"Request "+summary.request_id,
     summary.batch_id&&"Batch "+summary.batch_id,
@@ -325,18 +417,44 @@ const explanations={
   UNCERTAIN_API_SUBMISSION:"Submission needs operator review before any retry.",
   ROUTING_FAILED:"The result is saved. The worker can retry routing separately.",
 };
+function renderTiming(){
+  const labels={queue:"Queue wait",manual:"Manual operation wait",worker:"Worker processing",inference:"Bridge inference",
+    provider:"Batch accepted to terminal status observed",reconciliation:"Local reconciliation",routing:"Final routing"};
+  const measured=Object.entries(labels).filter(([key])=>timing[key]!=null)
+    .map(([key,label])=>label+" · "+(timing[key]/1000).toLocaleString(undefined,{maximumFractionDigits:3})+" s");
+  find("traceElapsed").textContent=measured.join(" | ");
+}
 function appendTrace(event){
   if(seenEvents.has(event.id))return;
   seenEvents.add(event.id);cursor=Math.max(cursor,event.id);
   const row=element("li",event.summary);row.dataset.status=event.status;
   const duration=event.duration_ms===null?"":event.duration_ms+" ms";
   const when=new Date(event.started_ms).toLocaleTimeString();
-  firstEvent=Math.min(firstEvent,event.started_ms);
-  lastEvent=Math.max(lastEvent,event.completed_ms||event.started_ms);
-  find("traceElapsed").textContent="Observed elapsed time: "+Math.max(0,lastEvent-firstEvent)+" ms";
+  if(event.metadata.queue_wait_ms!=null){
+    const kind=event.metadata.trigger==="manual"?"manual":"queue";
+    timing[kind]=event.metadata.queue_wait_ms;
+  }
+  if(event.stage==="claim")timing.claim=event.completed_ms??event.started_ms;
+  if(event.stage==="batch_active")timing.batchStart=event.completed_ms??event.started_ms;
+  if(event.stage==="batch_reconcile"&&event.duration_ms!=null)timing.reconciliation=event.duration_ms;
+  if(event.stage==="batch_poll"&&event.status==="completed"&&timing.batchStart!=null&&timing.provider==null)
+    timing.provider=Math.max(0,(event.completed_ms??event.started_ms)-timing.batchStart);
+  if(event.stage==="routing"&&event.duration_ms!=null)timing.routing=event.duration_ms;
+  if(event.stage==="completed"&&event.completed_ms!=null&&timing.claim!=null&&timing.batchStart==null)
+    timing.worker=Math.max(0,event.completed_ms-timing.claim);
+  renderTiming();
+  const group=event.stage==="duplicate"?"Duplicate sighting":event.stage.startsWith("batch_")?"Native batch"
+    :["drive","gmail","portal"].includes(event.source)?sources[event.source]+" activity":"Processing";
+  const groupKey=group+" "+event.execution;
+  if(groupKey!==lastGroup){
+    const heading=element("li",group);heading.className="trace-group";
+    find("traceList").append(heading);lastGroup=groupKey;
+  }
+  if(event.status!=="running")overviewEvents.add(event.summary);
+  find("traceBusiness").replaceChildren(...Array.from(overviewEvents).slice(-4).map(label=>element("div",label)));
   row.append(element("small",[event.source,event.status,when,duration,event.metadata.batch_id,event.code].filter(Boolean).join(" · ")));
   if(explanations[event.code])row.append(element("small",explanations[event.code]));
-  if(event.metadata.trigger){
+  if(event.metadata.trigger&&event.metadata.requested_at!=null&&event.metadata.execution_started_at==null){
     const trigger=event.metadata.trigger==="upload"?"Upload initiated":event.metadata.trigger;
     const triggeredBy=event.metadata.initiator_role==="admin"?"Administrator"
       :event.metadata.initiator_role==="reviewer"?"Reviewer":null;
@@ -364,7 +482,8 @@ function operationStatus(operation){
 }
 async function inspectTrace(ref){
   stopTrace();
-  selectedTrace=ref;cursor=0;seenEvents=new Set();firstEvent=Infinity;lastEvent=0;
+  selectedTrace=ref;cursor=0;seenEvents=new Set();lastGroup="";timing={};overviewEvents=new Set();
+  find("traceBusiness").replaceChildren();
   find("traceElapsed").textContent="";
   find("traceList").replaceChildren();find("traceSummary").textContent="";
   if(!ref){find("traceStatus").textContent="Select an execution to inspect.";return;}
@@ -427,7 +546,7 @@ async function openInspector(ref=selectedTrace){
   document.body.classList.add("inspecting");
   find("inspect").setAttribute("aria-expanded","true");
   find("closeInspector").focus();
-  const select=find("traceSelection"), options=new Map(traces.map(row=>["job:"+row.job_id,row.filename]));
+  const select=find("traceSelection"), options=new Map(traces.map(row=>["job:"+row.job_id,invoiceLabel(row)]));
   try{
     const history=await api("traces");
     for(const row of history.traces){
@@ -439,8 +558,8 @@ async function openInspector(ref=selectedTrace){
   if(ref&&!options.has(ref))options.set(ref,"Selected execution");
   select.replaceChildren(new Option("Select an invoice or intake event",""),
     ...Array.from(options,([key,label])=>new Option(label,key)));
-  select.value=ref;
-  await inspectTrace(ref);
+  select.value=ref||options.keys().next().value||"";
+  await inspectTrace(select.value);
 }
 handler("inspect",()=>openInspector());
 handler("closeInspector",closeInspector);

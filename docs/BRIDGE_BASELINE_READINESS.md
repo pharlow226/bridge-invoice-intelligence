@@ -31,3 +31,6 @@ The live catalog confirmed input/output rates of NGN 471.90 and 3,932.50 per mil
 Exact workload and config IDs were returned in the live API evidence and are available to the project owner separately from public documentation.
 
 The full regression suite passed 152 tests in 77.92 seconds, including two new scorer tests. After the copy update, the six targeted scorer and public branding tests also passed.
+
+
+Stage 7C records the available native and application-controlled options with their remaining provider checks. [Workload decision](BRIDGE_WORKLOAD_DECISION.md)

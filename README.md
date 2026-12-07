@@ -148,3 +148,10 @@ One routed job and one Gmail-origin usage entry persisted. The final Drive paren
 Live administrator acceptance confirmed one Gmail-origin job across Gmail, Drive and portal sightings, with five recorded duplicate-content events and one reported charge. Across three synthetic direct runs, Bridge reported NGN 4.86. [Administrator verification](docs/ADMIN_DIRECT_VERIFICATION.md)
 
 Bridge completed the single native batch on 7 December 2026. The result matched the original canonical Gmail-origin practice invoice and returned an item HTTP 200. The shared validator accepted all 16 fields and routed the original to 04_Human_Review with ARITHMETIC_MISMATCH and MODEL_REVIEW_REQUIRED. The Drive SHA-256 matched the fixture. One extraction and one batch ledger entry persisted. A fresh reconciliation process reopened the saved batch state and performed zero additional settlements or moves. The running administrator portal served the verified PDF, included the job once in CSV and displayed persisted batch stages. Batch cost and model inference latency were unavailable in the provider result. [Batch verification](docs/NATIVE_BATCH_VERIFICATION.md)
+
+
+## Invoice details and evaluation readiness
+
+The authenticated portal presents saved supplier and invoice information, extracted amounts, arithmetic findings, routing and next steps. Its interpretation is deterministic and works without another Bridge request. Bridge native evaluation remains gated on the provider controls and case reconciliation in the [workload decision](docs/BRIDGE_WORKLOAD_DECISION.md).
+
+The Stage 7C suite passed 154 tests. [Local portal acceptance](docs/PORTAL_LOCAL_ACCEPTANCE.md)

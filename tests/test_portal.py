@@ -60,6 +60,11 @@ def test_workspace_isolation_dedup_and_persisted_pdf(portal):
         assert {r["filename"] for r in records} == {"invoice.pdf", "=formula.pdf"}
         doc_id = records[0]["document_id"]
         assert first.get(f"/portal/documents/{doc_id}/pdf").content == SAMPLE.read_bytes()
+        preview = first.get(f"/portal/documents/{doc_id}/pdf?preview=true")
+        assert preview.content == SAMPLE.read_bytes()
+        assert preview.headers["content-disposition"].startswith("inline")
+        assert second.get(f"/portal/documents/{doc_id}/pdf?preview=true").status_code == 404
+        assert first.get(f"/portal/documents/{doc_id}").json()["interpretation"]["status"] == "Waiting for a result"
         assert second.get(f"/portal/documents/{doc_id}").status_code == 404
         assert second.get(f"/portal/documents/{doc_id}/pdf").status_code == 404
         assert second.get("/portal/state").json()["records"] == []

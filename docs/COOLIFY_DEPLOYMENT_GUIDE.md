@@ -110,3 +110,6 @@ Use the [scheduler acceptance guide](SCHEDULER_ACCEPTANCE.md) to distinguish ini
 ## Integrated release candidate
 
 Use `compose.yaml` for the authenticated web and private worker services. Keep both on the same Docker host with one worker replica and the shared `state:/data` volume. Only web receives ingress. Set worker feature switches explicitly during each approved gate. See the [release acceptance report and environment reference](RELEASE_ACCEPTANCE.md).
+
+
+Before hosted acceptance, preserve a timestamped SQLite backup and verify ownership, migrations and rollback with both portal and worker stopped. Bring up the portal and inspect HTTPS, sign-in and scoped document access before starting the private worker. Check its heartbeat before approving scheduler activation. Keep worker-only secrets and OAuth files out of the build and out of the public FastAPI application.

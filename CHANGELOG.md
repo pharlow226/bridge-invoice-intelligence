@@ -4,6 +4,10 @@
 
 ### 2026-12-07
 
+- Refined authenticated invoice workspaces with evidence-based interpretation, protected originals and grouped execution history. Documented the remaining native baseline capability questions.
+
+### 2026-12-07
+
 - Saved and read back a separate capped Bridge baseline configuration. Identified incompatible pilot data and prepared deterministic practice-only scoring.
 
 ### 2026-12-07

@@ -96,3 +96,6 @@ The existing portal presentation translates internal states into business langua
 Planned presentation flow: Bridge extraction and deterministic validation produce persisted evidence. The portal will translate that evidence into invoice summary, findings and next actions using deterministic templates. The interpretation adds no provider call and leaves the existing extraction and routing contracts intact.
 
 The Drive worker verifies original bytes against the canonical SHA-256 before recording one protected administrative copy in SQLite. The web process serves that copy only to authenticated administrators in the shared workspace and does not receive the administrator Drive token. CSV uses the same dashboard records and emits one row per canonical administrator job. Previously stored Drive originals without verified cached bytes need an authorized worker-side verification before the portal can serve them. The controlled live canary backfilled only its own original. Hosted access, storage capacity and backup retention remain deployment checks.
+
+
+Invoice interpretation is a read-time projection of the authorized persisted outcome. It uses no inference, and reports Decimal comparisons separately from the provider's observations and the saved routing decision.

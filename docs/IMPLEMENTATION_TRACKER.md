@@ -226,3 +226,10 @@ Saved Bridge task schema and model verified through GET requests. All 20 fixture
 ## Stage 7B baseline readiness
 
 Separate configuration saved and verified. Pilot correction, practice import, grading and baseline-only provider controls remain open. Offline scoring is covered by the regression suite. [Baseline readiness](BRIDGE_BASELINE_READINESS.md)
+
+
+## Stage 7C
+
+Local portal refinement and deterministic interpretation implemented. Production acceptance still requires secure hosted configuration, worker heartbeat and restart validation. [Workload decision](BRIDGE_WORKLOAD_DECISION.md)
+
+Local Stage 7C regression suite reported 154 passing tests. The targeted portal check and eight screenshot captures are summarized in [portal acceptance](PORTAL_LOCAL_ACCEPTANCE.md).

@@ -29,6 +29,7 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.invoice_interpretation import interpret_invoice
 from app.execution_events import safe_identifier, stamp, triggered
 from app.job_repository import InvoiceJobRepository
 from app.main import PUBLIC, app as public_app
@@ -246,7 +247,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         runtime = worker_status()
         return {"files": settings.max_files, "size": settings.max_file_bytes, "pages": settings.max_pages,
                 "daily": settings.daily_files, "concurrent": settings.max_concurrent,
-                "retention_hours": settings.retention_hours,
+                "retention_hours": settings.retention_hours, "timezone": settings.timezone,
                 "worker_online": bool(runtime.get("online")),
                 "scheduler_enabled": bool(runtime.get("scheduler_enabled")),
                 "batch_enabled": bool(settings.batch_enabled and runtime.get("scheduler_enabled")
@@ -271,7 +272,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         return records
 
     @portal.get("/portal/state")
-    def state(request: Request, offset: int = 0, q: str = "", status: str = ""):
+    def state(request: Request, offset: int = 0, q: str = "", status: str = "", destination: str = ""):
         session = identity(request)
         records = dashboard_documents(session, jobs(session))
         counts = {key: 0 for key in ("queued", "claimed", "submitting", "uncertain", "extracted", "routed")}
@@ -286,7 +287,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             record.pop("first_received", None)
             outcome = json.loads(original_outcome or "{}")
             record["destination"] = outcome.get("decision", {}).get("folder")
-            record["invoice_number"] = (outcome.get("receipt", {}).get("extraction") or {}).get("invoice_number")
+            extraction = (outcome.get("receipt", {}).get("extraction") or {})
+            record["invoice_number"] = extraction.get("invoice_number")
+            record["supplier_name"] = extraction.get("supplier_name")
             if record["job_id"] in seen:
                 continue
             counts[record["state"]] += 1
@@ -294,7 +297,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             if record["cost_ngn"] is not None:
                 known_costs.append(Decimal(record["cost_ngn"]))
         visible = [row for row in records if (not status or row["state"] == status)
-                   and q.casefold() in f'{row["filename"]} {row["invoice_number"] or ""}'.casefold()]
+                   and (not destination or row["destination"] == destination)
+                   and q.casefold() in f'{row["filename"]} {row["invoice_number"] or ""} {row["supplier_name"] or ""}'.casefold()]
         return {"role": session["role"], "csrf": session["csrf"], "counts": counts,
                 "reported_total_ngn": str(sum(known_costs)) if known_costs else None,
                 "duplicate_sightings": len(records) - len(seen),
@@ -439,10 +443,11 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         if outcome and outcome.pop("provider_error", None):
             outcome["message"] = ("Processing could not finish. Check back later or contact the administrator. "
                                   "The original submission will not be retried automatically.")
+        document["interpretation"] = interpret_invoice(outcome, document["state"], document.get("mode"))
         return document
 
     @portal.get("/portal/documents/{doc_id}/pdf")
-    def pdf(request: Request, doc_id: str):
+    def pdf(request: Request, doc_id: str, preview: bool = False):
         session = identity(request)
         repository = jobs(session)
         if storage_factory and session["role"] == "reviewer":
@@ -459,8 +464,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 content = repository.administrator_drive_original(doc_id)
         if content is None:
             raise HTTPException(404, "Invoice not found.")
+        disposition = "inline" if preview else "attachment"
         return Response(content, media_type="application/pdf", headers={
-            "Content-Disposition": 'attachment; filename="invoice.pdf"',
+            "Content-Disposition": f'{disposition}; filename="invoice.pdf"',
             "Content-Security-Policy": "sandbox; default-src 'none'",
         })
 

@@ -1,0 +1,11 @@
+# Stage 7C local portal acceptance
+
+The full suite passed 154 tests in 105.70 seconds. After adding the protected preview assertions, the targeted portal, interpretation and public page suite passed 10 tests in 15.20 seconds. The relevant commands were python -m pytest -q and python -m pytest -q tests/test_portal.py tests/test_invoice_interpretation.py tests/test_public_branding.py.
+
+A separate Chromium check used read-only backups of the local administrator and reviewer databases and fresh test accounts on loopback. The checks exercised authentication, reviewer exclusion from administrator settings, current invoice details, saved event history, Escape to close the drawer, and overflow at widths 390, 768 and 1440. The reviewer record exposed its NGN 2,140 extracted reconciliation difference and the existing Human Review destination. The admin record showed the persisted processed result. Eight private portal screenshots and three public homepage screenshots were captured. Privacy and terms also fit the same three widths. Initial browser attempts exposed a harness port mismatch and a selector matching two sightings. Both were corrected before the successful run.
+
+Protected PDF preview and download reuse the existing workspace and retention checks. The preview route supplies an inline disposition only when requested and retains the existing PDF sandbox. The interface surfaces timing only from recorded history. A batch terminal timestamp is the time the application observed terminal status, which includes polling delay. Unrecorded timings are omitted. The run used no worker, hosted services or new Bridge inference.
+
+The historical repository audit scanned 38 commits and 142 paths for credential, private evidence, SQLite and held-out file locations. Selected Google, GitHub and private-key signatures had zero matches. This was a targeted audit, so unfamiliar secret formats and binary contents require separate review before release. Browser screenshots, database clones and interview materials remain ignored.
+
+Hosted acceptance remains open for Coolify HTTPS, credentials, shared volume permissions, backups and rollback, live reviewer access, private-worker health, scheduler and restart recovery. Complete a hosted keyboard and assistive-technology walkthrough before declaring accessibility acceptance.
