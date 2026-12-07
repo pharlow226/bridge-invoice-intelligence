@@ -444,6 +444,19 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             outcome["message"] = ("Processing could not finish. Check back later or contact the administrator. "
                                   "The original submission will not be retried automatically.")
         document["interpretation"] = interpret_invoice(outcome, document["state"], document.get("mode"))
+        history = repository.trace_summary(document["job_id"]) or {}
+        document["interpretation"]["sources"] = history.get("sources", [])
+        document["interpretation"]["duplicate_events"] = history.get("duplicate_events", 0)
+        if outcome:
+            receipt = outcome.get("receipt") or {}
+            decision = outcome.get("decision") or {}
+            document["outcome"] = {
+                "receipt": {key: receipt[key] for key in
+                            ("extraction", "model", "request_id", "usage", "latency_ms", "cost_ngn")
+                            if key in receipt and not (key == "extraction" and "INVALID_AI_RESPONSE" in (decision.get("reason_codes") or []))},
+                "decision": {key: decision[key] for key in
+                             ("folder", "arithmetic", "reason_codes", "reasons") if key in decision},
+            }
         return document
 
     @portal.get("/portal/documents/{doc_id}/pdf")

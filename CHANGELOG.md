@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Verified plain-language invoice reports for both portal roles, with technical details collapsed by default and no added inference.
+
+### 2026-12-08
+
 - Clarified tax reconciliation in the invoice interpretation, improved inspector keyboard behavior, and documented the staged release and rollback procedure.
 
 ### 2026-12-07

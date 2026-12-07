@@ -240,3 +240,6 @@ Local Stage 7C regression suite reported 154 passing tests. The targeted portal 
 Corrected the saved Zaveli interpretation and refined keyboard access to the inspector. Hosted verification and publication remain approval-gated. See the [Stage 8A publication and Coolify runbook](STAGE_8A_RELEASE_RUNBOOK.md).
 
 [Stage 8A local verification](STAGE_8A_LOCAL_VERIFICATION.md) records 155 passing tests and the hosted checks still open.
+
+
+The mandatory natural-language report check is recorded in [invoice report acceptance](INVOICE_REPORT_ACCEPTANCE.md).

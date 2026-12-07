@@ -158,3 +158,6 @@ The Stage 8A suite passed 155 tests. [Local portal acceptance](docs/PORTAL_LOCAL
 
 
 The Stage 8A release candidate explains tax-rate discrepancies separately from invoice-total reconciliation. See the [publication and Coolify runbook](docs/STAGE_8A_RELEASE_RUNBOOK.md).
+
+
+[Invoice report acceptance](docs/INVOICE_REPORT_ACCEPTANCE.md) covers saved direct and batch results, queued documents and a controlled uncertain-submission case. Both roles see the business report first, with optional sanitized technical details.

@@ -275,3 +275,6 @@ See [local portal acceptance](PORTAL_LOCAL_ACCEPTANCE.md) for the recorded Chrom
 Zaveli tax and total reconciliation are presented separately. The scheduler defaults to disabled in Compose. See the [Stage 8A publication and Coolify runbook](STAGE_8A_RELEASE_RUNBOOK.md) for the deployment, backup, rollback and hosted checks.
 
 [Stage 8A local verification](STAGE_8A_LOCAL_VERIFICATION.md) records the final local evidence.
+
+
+The mandatory natural-language report check is recorded in [invoice report acceptance](INVOICE_REPORT_ACCEPTANCE.md).

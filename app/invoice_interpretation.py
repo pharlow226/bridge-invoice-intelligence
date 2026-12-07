@@ -56,6 +56,39 @@ def financial_comparisons(extraction, checks):
     return comparisons
 
 
+def money_label(currency, value):
+    prefix = "₦" if currency == "NGN" else f"{currency} " if currency else ""
+    try:
+        whole, _, fraction = display_decimal(decimal_value(value)).partition(".")
+        return f"{prefix}{int(whole):,}.{fraction}" if whole != "-0" else f"{prefix}{whole}.{fraction}"
+    except (DecimalException, ValueError, TypeError):
+        return f"{prefix}{value}"
+
+
+def invoice_summary(extraction, checks, status):
+    if not extraction:
+        return "No invoice analysis has been saved. " + {
+            "Submission needs verification": "The submission outcome is uncertain.",
+            "Processing failed": "Processing stopped before an analysis was available.",
+        }.get(status, "Check back after processing.")
+    parts = []
+    issuer = extraction.get("supplier_name")
+    if issuer:
+        parts.append(f"{issuer} issued this invoice.")
+    items = [line["description"] for line in extraction.get("line_items", []) if line.get("description")]
+    if items:
+        parts.append("It covers " + ", ".join(items) + ".")
+    total, currency = extraction.get("total"), extraction.get("currency")
+    if total is not None:
+        amount = money_label(currency, total)
+        tax = extraction.get("tax")
+        tax_text = f" including extracted tax of {money_label(currency, tax)}" if tax is not None else ""
+        parts.append(f"The extracted total is {amount}{tax_text}.")
+    if checks and all(checks.values()):
+        parts.append("The extracted amounts passed all recorded arithmetic checks.")
+    return " ".join(parts) or "An extraction is saved with limited invoice information."
+
+
 def interpret_invoice(outcome, state, mode):
     outcome = outcome or {}
     receipt = outcome.get("receipt") or {}
@@ -63,13 +96,15 @@ def interpret_invoice(outcome, state, mode):
     decision = outcome.get("decision") or {}
     checks = decision.get("arithmetic") or {}
     codes = decision.get("reason_codes") or []
+    if "INVALID_AI_RESPONSE" in codes:
+        extraction = {}
     destination = decision.get("folder")
     if state == "uncertain":
         status = "Submission needs verification"
         next_actions = ["Ask an administrator to reconcile the submission before retrying."]
     elif state == "routed" and destination == PROCESSED:
         status = "Processed"
-        next_actions = ["Use the saved findings for your records."]
+        next_actions = ["Use the saved findings in your normal accounting and internal approval workflow. Processing does not authorize payment."]
     elif destination == FAILED:
         status = "Processing failed"
         next_actions = ["Inspect the original PDF and the recorded processing details."]
@@ -92,6 +127,8 @@ def interpret_invoice(outcome, state, mode):
     reported, estimated = reported_or_estimated(receipt, "batch" if outcome.get("batch_id") else mode)
     return {
         "status": status, "next_actions": next_actions, "destination": destination if state == "routed" else None,
+        "summary": invoice_summary(extraction, checks, status),
+        "invoice_amount": money_label(extraction.get("currency"), extraction["total"]) if extraction.get("total") is not None else None,
         "invoice": extraction, "financial_checks": checks,
         "comparisons": comparisons,
         "backend_findings": decision.get("reasons") or [],

@@ -44,7 +44,13 @@ def test_login_role_logout_and_request_protection(portal):
         assert client.get("/portal/settings").status_code == 200
 
 
-def test_workspace_isolation_dedup_and_persisted_pdf(portal):
+def test_workspace_isolation_dedup_and_persisted_pdf(portal, monkeypatch):
+    from app.bridge_client import BridgeClient
+
+    def forbid_inference(*args, **kwargs):
+        pytest.fail("Reading invoice details must not submit inference")
+
+    monkeypatch.setattr(BridgeClient, "complete", forbid_inference)
     with TestClient(portal, base_url=LOCAL_ORIGIN) as first, TestClient(portal, base_url=LOCAL_ORIGIN) as second:
         headers = login(first)
         login(second, "second")
@@ -65,6 +71,10 @@ def test_workspace_isolation_dedup_and_persisted_pdf(portal):
         assert preview.headers["content-disposition"].startswith("inline")
         assert second.get(f"/portal/documents/{doc_id}/pdf?preview=true").status_code == 404
         assert first.get(f"/portal/documents/{doc_id}").json()["interpretation"]["status"] == "Waiting for a result"
+        markup = first.get("/portal").text
+        assert '<details id="invoiceTechnical"><summary>Advanced technical details</summary>' in markup
+        assert '<details id="traceTechnical"><summary>Technical execution timeline</summary>' in markup
+        assert "No invoice analysis has been saved" in first.get(f"/portal/documents/{doc_id}").json()["interpretation"]["summary"]
         assert second.get(f"/portal/documents/{doc_id}").status_code == 404
         assert second.get(f"/portal/documents/{doc_id}/pdf").status_code == 404
         assert second.get("/portal/state").json()["records"] == []

@@ -171,7 +171,10 @@ class InvoiceJobRepository:
                 return None
             sources = [row[0] for row in db.execute(
                 "SELECT DISTINCT source FROM document_sightings WHERE job_id=? ORDER BY source", (job,))]
-            return {**dict(row), "sources": sources}
+            duplicates = db.execute(
+                "SELECT COUNT(*) FROM execution_events WHERE job=? AND stage='duplicate'", (job,),
+            ).fetchone()[0]
+            return {**dict(row), "sources": sources, "duplicate_events": duplicates}
 
     def job_for_digest(self, digest):
         with closing(self._connect()) as db:

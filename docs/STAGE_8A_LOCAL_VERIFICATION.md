@@ -9,3 +9,6 @@
 - Bridge baseline details, configuration and inquiry remain in the existing workload reports. Reported direct expenditure remains NGN 4.86. NGN 0.87 remains a separate native batch estimate. The actual batch charge is unavailable.
 
 See the [release runbook](STAGE_8A_RELEASE_RUNBOOK.md) for the exact publication and rollback steps.
+
+
+The mandatory natural-language report check is recorded in [invoice report acceptance](INVOICE_REPORT_ACCEPTANCE.md).
