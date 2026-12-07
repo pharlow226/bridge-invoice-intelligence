@@ -177,3 +177,12 @@ The isolated live Gmail scheduler canary for the 6 December 2026 synthetic deliv
 ## Portal interface refinement backlog
 
 Cover authentication, administrator and reviewer dashboards, human-readable job states, worker health, visible quota and retention information, drag-and-drop upload, and readable invoice details. Improve the Under the Hood timeline with a live connection state, queue delay, worker duration and inference latency, a compact model/token/cost summary, and less repeated metadata. Preserve persisted events, cursor replay and responsive desktop, tablet and mobile layouts. The document allowance is consumed at inference admission.
+
+### Authenticated invoice details
+
+- Use a shared administrator and reviewer details page with role-appropriate workspace authorization. Retain the existing authenticated JSON response as the machine-readable API. Provide optional view and copy actions for authorized raw JSON in a collapsed technical section.
+- Show invoice number, filename, status, supplier and tax ID, issue and due dates, currency, category, line items, subtotal, extracted rate, tax and total. Show missing and ambiguous fields clearly.
+- Present financial checks and readable exception reasons, AI review flags and reasons, the independent backend decision, review priority, and final routing destination. Distinguish an extracted-value discrepancy from an error confirmed on the original.
+- Offer an authenticated PDF preview and protected download. Show source, processing mode, model, reported cost, input and output and total tokens, inference latency, queue waiting time and observed processing duration. Link the selected invoice to Under the Hood and derive display values from persisted evidence.
+- Keep private storage IDs, credentials and internal billing attempt identifiers out of responses and presentation. Verify desktop, tablet and mobile layouts, cross-workspace denial, expired originals and raw JSON access.
+- Deliver in the dedicated pre-release frontend refinement stage after the current acceptance checks.

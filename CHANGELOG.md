@@ -121,3 +121,7 @@
 ## 2026-12-07 — Live reviewer direct processing
 
 - Recorded the authenticated reviewer inference, persisted Human Review decision, reviewer usage, and comparison against the practice fixture.
+
+## 2026-12-07 — Original tax reconciliation and invoice details plan
+
+- Reconciled the printed VAT and levy in the live reviewer fixture and documented the future tax-component contract and authenticated details page.
