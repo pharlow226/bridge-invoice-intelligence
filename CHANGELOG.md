@@ -157,3 +157,7 @@
 ## 2026-12-07 — Native PDF batch accepted
 
 - Submitted one approved native batch item and verified durable batch identity. Provider state was in_progress at acceptance.
+
+## 2026-12-07 — Native batch reconciliation
+
+- Reconciled the approved batch item, verified Human Review routing and protected download, and replayed reconciliation with zero extra work.

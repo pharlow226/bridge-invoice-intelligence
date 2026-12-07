@@ -212,4 +212,7 @@ Group persisted events by individual operation or attempt. Show document history
 - [x] Prepare a single-POST native batch guard and record current derived batch pricing.
 
 - [x] Submit and persist the one approved native batch item.
-- [ ] Reconcile the persisted native batch using status and result GET requests.
+
+- [x] Verify completed native PDF batch, deterministic Human Review routing, protected download and zero-work reconciliation replay.
+- [ ] Verify native workload preflight and secure separate approval for paid execution.
+- [ ] Confirm actual batch billing if Bridge exposes a scoped reconciliation field.
