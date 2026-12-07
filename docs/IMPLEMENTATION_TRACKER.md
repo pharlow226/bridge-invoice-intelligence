@@ -170,4 +170,10 @@ The isolated live Gmail scheduler canary for the 6 December 2026 synthetic deliv
 - [ ] Approve one complete live direct invoice run through the portal and worker. See the [release checklist](RELEASE_ACCEPTANCE.md).
 
 - [x] Preview the isolated reviewer portal direct run and verify model pricing.
-- [ ] Approve and execute the single billable reviewer direct request.
+
+- [x] Verify live reviewer inference, Human Review routing, protected downloads, duplicate replay and local persistence. See [reviewer direct verification](REVIEWER_DIRECT_VERIFICATION.md).
+- [ ] Prepare the administrator direct canary and request a separate single-call approval.
+
+## Portal interface refinement backlog
+
+Cover authentication, administrator and reviewer dashboards, human-readable job states, worker health, visible quota and retention information, drag-and-drop upload, and readable invoice details. Improve the Under the Hood timeline with a live connection state, queue delay, worker duration and inference latency, a compact model/token/cost summary, and less repeated metadata. Preserve persisted events, cursor replay and responsive desktop, tablet and mobile layouts. The document allowance is consumed at inference admission.

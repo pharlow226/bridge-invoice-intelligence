@@ -117,3 +117,7 @@
 ## 2026-12-07 — Reviewer direct-processing preflight
 
 - Verified the practice fixture, prepared one authenticated reviewer job and checked current native-PDF model pricing. The live call awaits approval.
+
+## 2026-12-07 — Live reviewer direct processing
+
+- Recorded the authenticated reviewer inference, persisted Human Review decision, reviewer usage, and comparison against the practice fixture.

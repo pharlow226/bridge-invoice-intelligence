@@ -134,3 +134,5 @@ A controlled live retention run removed one synthetic reviewer original and pres
 The retention milestone regression suite passed 149 tests.
 
 The live reviewer direct-processing preflight queued one verified synthetic invoice through the authenticated local portal. Worker inference and end-to-end routing are pending paid approval. [Release acceptance](docs/RELEASE_ACCEPTANCE.md)
+
+On 7 December 2026 the operator ran the approved single direct Bridge request through the authenticated reviewer portal and guarded private worker. Practice invoice-016 returned all 16 fields and routed to Human Review. Bridge reported NGN 1.67, 817 input tokens, 326 output tokens, 1,143 total tokens and 2,814 ms latency. The earlier smoke test reported NGN 1.74, for NGN 3.41 across two requests. These are provider-reported canary measurements. The controlled administrator direct workflow, native batch canary and hosted worker remain pending. [Reviewer verification](docs/REVIEWER_DIRECT_VERIFICATION.md)
