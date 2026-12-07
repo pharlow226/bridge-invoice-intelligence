@@ -132,3 +132,5 @@ The complete regression suite passed 148 tests, including atomic daily document 
 A controlled live retention run removed one synthetic reviewer original and preserved non-sensitive usage. [Reviewer Drive verification](docs/REVIEWER_DRIVE_STORAGE.md)
 
 The retention milestone regression suite passed 149 tests.
+
+The live reviewer direct-processing preflight queued one verified synthetic invoice through the authenticated local portal. Worker inference and end-to-end routing are pending paid approval. [Release acceptance](docs/RELEASE_ACCEPTANCE.md)

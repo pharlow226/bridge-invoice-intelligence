@@ -113,3 +113,7 @@
 ## 2026-12-07 — Live reviewer retention
 
 - Verified controlled single-original deletion, download and trace denial, preserved usage and zero-delete replay. Added regression coverage for concurrent recovery after a lost successful deletion response.
+
+## 2026-12-07 — Reviewer direct-processing preflight
+
+- Verified the practice fixture, prepared one authenticated reviewer job and checked current native-PDF model pricing. The live call awaits approval.

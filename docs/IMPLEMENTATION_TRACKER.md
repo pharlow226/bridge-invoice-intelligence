@@ -168,3 +168,6 @@ The isolated live Gmail scheduler canary for the 6 December 2026 synthetic deliv
 
 - [x] Verify controlled live reviewer retention, redaction, usage preservation and replay.
 - [ ] Approve one complete live direct invoice run through the portal and worker. See the [release checklist](RELEASE_ACCEPTANCE.md).
+
+- [x] Preview the isolated reviewer portal direct run and verify model pricing.
+- [ ] Approve and execute the single billable reviewer direct request.
