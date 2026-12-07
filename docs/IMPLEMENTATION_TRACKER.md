@@ -186,3 +186,7 @@ Cover authentication, administrator and reviewer dashboards, human-readable job 
 - Offer an authenticated PDF preview and protected download. Show source, processing mode, model, reported cost, input and output and total tokens, inference latency, queue waiting time and observed processing duration. Link the selected invoice to Under the Hood and derive display values from persisted evidence.
 - Keep private storage IDs, credentials and internal billing attempt identifiers out of responses and presentation. Verify desktop, tablet and mobile layouts, cross-workspace denial, expired originals and raw JSON access.
 - Deliver in the dedicated pre-release frontend refinement stage after the current acceptance checks.
+
+- [x] Preview the existing Gmail-origin administrator job, current model pricing and isolated manual operation.
+- [ ] Obtain single-request approval and verify the actual direct run.
+- [ ] Add protected administrator Drive-original download and include Drive-only jobs in the CSV export.

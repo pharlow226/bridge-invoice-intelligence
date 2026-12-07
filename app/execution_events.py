@@ -23,7 +23,11 @@ LABELS = {
     "operation_finished": "Worker finished the operation", "operation_interrupted": "Worker interrupted the operation",
 
     "portal_upload": "Authenticated portal submission", "drive_read": "Drive file verified and downloaded",
-    "drive_scan": "Drive inbox scanned", "gmail_query": "Filtered Gmail inbox queried",
+    "drive_scan": "Drive inbox scanned", "drive_folder_check": "Drive workflow folders verified",
+    "drive_auth_refresh": "Drive client initialized and OAuth refreshed",
+    "drive_move_processing": "Original moved to the administrator Processing folder",
+    "drive_verify_processing": "Processing copy downloaded and verified",
+    "gmail_query": "Filtered Gmail inbox queried",
     "gmail_authenticated": "Read-only Gmail access succeeded", "gmail_message": "Gmail message discovered",
     "gmail_inspected": "Gmail attachment inspected", "gmail_skip": "Gmail attachment skipped",
     "relevance": "Local invoice relevance evaluated", "drive_intent": "Drive upload identifier saved",

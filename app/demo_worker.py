@@ -196,20 +196,30 @@ class DemoRun:
                 self._process(folders, file_id, digest, owner, bridge)
 
     def _process(self, folders, file_id, digest, owner, bridge, *, portal_upload=False):
+        started = stamp()
         metadata, document, actual = self._document(file_id, (folders[INBOX], folders[PROCESSING]))
         if actual != digest or (digest not in self.hashes and not portal_upload):
             raise ValueError("Approved document changed")
         job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+        execution = f"drive-preparation:{job_id}:{owner}"
+        self.jobs.trace(execution, "drive_read", job=job_id, source="drive", started=started,
+                        duration=stamp() - started)
         if not self.jobs.bind_demo_file(job_id, file_id, metadata["name"]):
             return
         fence = self.jobs.claim(job_id, owner, self.clock(), 300)
         if fence is None:
             return
         try:
+            started = stamp()
             self.drive.move(file_id, folders[INBOX], folders[PROCESSING])
+            self.jobs.trace(execution, "drive_move_processing", job=job_id, source="drive", started=started,
+                            duration=stamp() - started)
+            started = stamp()
             _, document, actual = self._document(file_id, (folders[PROCESSING],))
             if actual != digest:
                 raise ValueError("Document changed or lease expired before submission")
+            self.jobs.trace(execution, "drive_verify_processing", job=job_id, source="drive", started=started,
+                            duration=stamp() - started)
         except Exception:
             self.jobs.release_claim(job_id, owner, fence)
             raise

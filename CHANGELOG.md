@@ -125,3 +125,7 @@
 ## 2026-12-07 — Original tax reconciliation and invoice details plan
 
 - Reconciled the printed VAT and levy in the live reviewer fixture and documented the future tax-component contract and authenticated details page.
+
+## 2026-12-07 — Administrator direct-processing preflight
+
+- Verified the queued Rivermark original, scoped manual operation and current Bridge pricing. Added Drive preparation timing events.
