@@ -209,3 +209,6 @@ Cover authentication, administrator and reviewer dashboards, human-readable job 
 ### Mandatory execution timing presentation
 
 Group persisted events by individual operation or attempt. Show document history span and duplicate sightings separately from manual wait, worker time, Bridge inference and routing. Preserve start and completion semantics. Rivermark's observed history span was 37,214,860 ms. Its durable manual operation waited 769 seconds and ran for 21 seconds at one-second timestamp resolution. The claim-to-completion interval was 16,007 ms, including 2,399 ms Bridge inference and a 5,261 ms recorded routing span. The older Arovia record shows only saved results and actually recorded events.
+
+- [x] Prepare a single-POST native batch guard and record current derived batch pricing.
+- [ ] Obtain direct chat authorization for one billable invoice-015 batch item, then submit and reconcile.

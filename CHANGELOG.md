@@ -149,3 +149,7 @@
 ## 2026-12-07 — Administrator acceptance and native batch preview
 
 - Rechecked live protected PDFs, canonical CSV and cross-channel duplicate evidence. Prepared a hash-verified one-item native PDF batch payload with no provider submission.
+
+## 2026-12-07 — Native batch execution guard
+
+- Prepared the isolated one-item batch run and priced it from the model catalogue and Bridge batch contract. Live submission awaits direct approval.
