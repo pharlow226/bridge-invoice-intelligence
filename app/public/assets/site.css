@@ -1,11 +1,11 @@
 :root {
   color-scheme: light;
-  --ink: #152c26;
-  --muted: #456057;
-  --paper: #f2f6f3;
-  --line: #cddbd3;
-  --accent: #1d624e;
-  font-family: "Segoe UI", system-ui, sans-serif;
+  --ink: #18181b;
+  --muted: #52525b;
+  --paper: #f8faf9;
+  --line: #e4e7e5;
+  --accent: #14532d;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
 }
@@ -13,7 +13,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; line-height: 1.55; }
 a { color: var(--accent); text-underline-offset: 0.18em; }
-a:focus-visible { outline: 3px solid #b86627; outline-offset: 4px; }
+a:focus-visible { outline: 3px solid #15803d; outline-offset: 4px; }
 h1, h2, h3, p, dl { margin: 0; }
 h1, h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.06; }
 h1 { font-size: clamp(2.65rem, 5.55vw, 5.4rem); letter-spacing: -0.055em; }
@@ -29,10 +29,10 @@ nav a:hover, nav a[aria-current] { text-decoration: underline; }
 .eyebrow { margin-bottom: 1rem; color: var(--accent); font-size: 0.875rem; font-weight: 750; letter-spacing: 0.07em; text-transform: uppercase; }
 .lede { margin-top: 1.3rem; font-size: clamp(1.08rem, 1.7vw, 1.32rem); color: var(--muted); max-width: 53ch; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.7rem; }
-.button { display: inline-block; padding: 0.7rem 1rem; border: 1px solid var(--accent); background: var(--accent); color: white; font-weight: 650; text-decoration: none; border-radius: 0.28rem; }
-.button:hover { background: #164c3d; }
+.button { display: inline-block; padding: 0.7rem 1rem; border: 1px solid var(--accent); background: var(--accent); color: white; font-weight: 650; text-decoration: none; border-radius: 6px; }
+.button:hover { background: #166534; }
 .button-secondary { background: transparent; color: var(--accent); }
-.button-secondary:hover { background: #e2ede6; }
+.button-secondary:hover { background: #f0fdf4; }
 .invoice { position: relative; background: white; border: 1px solid var(--line); border-top: 4px solid var(--accent); padding: clamp(1.1rem, 3vw, 2rem); }
 .invoice h2 { font-size: clamp(1.55rem, 2.5vw, 2rem); }
 .invoice-heading { display: flex; gap: 0.5rem 1rem; justify-content: space-between; align-items: baseline; flex-wrap: wrap; margin-bottom: 1.35rem; }

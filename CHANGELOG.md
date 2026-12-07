@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Refined the sign-in, administrator and reviewer screens with a collapsible workspace shell, a mobile navigation drawer, consistent financial tables and semantic status labels.
+
+### 2026-12-08
+
 - Verified plain-language invoice reports for both portal roles, with technical details collapsed by default and no added inference.
 
 ### 2026-12-08

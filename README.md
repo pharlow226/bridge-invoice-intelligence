@@ -161,3 +161,10 @@ The Stage 8A release candidate explains tax-rate discrepancies separately from i
 
 
 [Invoice report acceptance](docs/INVOICE_REPORT_ACCEPTANCE.md) covers saved direct and batch results, queued documents and a controlled uncertain-submission case. Both roles see the business report first, with optional sanitized technical details.
+
+
+## Portal presentation
+
+The local portal uses a responsive workspace shell and a readable saved invoice report. The [UI acceptance report](docs/STAGE_8B_UI_ACCEPTANCE.md) records browser evidence. Authenticated captures are kept with private review materials.
+
+![Bridge Invoice Intelligence sign-in screen](docs/images/portal-sign-in.png)

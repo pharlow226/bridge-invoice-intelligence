@@ -278,3 +278,6 @@ Zaveli tax and total reconciliation are presented separately. The scheduler defa
 
 
 The mandatory natural-language report check is recorded in [invoice report acceptance](INVOICE_REPORT_ACCEPTANCE.md).
+
+
+Stage 8B local visual and regression evidence is recorded in [UI acceptance](STAGE_8B_UI_ACCEPTANCE.md). Hosted acceptance and deployment approval remain open.

@@ -1,0 +1,29 @@
+from html.parser import HTMLParser
+from pathlib import Path
+
+
+class Controls(HTMLParser):
+    def __init__(self, markup):
+        super().__init__()
+        self.by_id = {}
+        self.feed(markup)
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if "id" in attributes:
+            self.by_id[attributes["id"]] = tag, attributes
+
+
+def test_workspace_navigation_and_technical_disclosures_start_safely():
+    markup = (Path(__file__).resolve().parents[1] / "app/portal.html").read_text(encoding="utf-8")
+    controls = Controls(markup).by_id
+    toggle = controls["navToggle"][1]
+    assert toggle["aria-controls"] == "workspaceNav"
+    assert "hidden" in toggle
+    assert controls["workspaceNav"][0] == "nav"
+    for control in ("opsNav", "usageNav"):
+        assert "hidden" in controls[control][1]
+    for disclosure in ("invoiceTechnical", "traceTechnical"):
+        tag, attributes = controls[disclosure]
+        assert tag == "details"
+        assert "open" not in attributes

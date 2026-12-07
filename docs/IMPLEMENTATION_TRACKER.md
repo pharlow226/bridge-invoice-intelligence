@@ -243,3 +243,8 @@ Corrected the saved Zaveli interpretation and refined keyboard access to the ins
 
 
 The mandatory natural-language report check is recorded in [invoice report acceptance](INVOICE_REPORT_ACCEPTANCE.md).
+
+
+## Stage 8B presentation
+
+The isolated UI branch refreshes the existing portal and the public palette. See [UI acceptance](STAGE_8B_UI_ACCEPTANCE.md) and [design rules](UI_DESIGN_RULES.md).

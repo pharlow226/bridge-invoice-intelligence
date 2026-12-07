@@ -69,3 +69,8 @@ During the dedicated pre-release portal refinement, make the default administrat
 ## Execution timing presentation
 
 Separate full document history, individual operations and duplicate sightings. Display manual wait, worker duration, provider latency and routing duration only from recorded intervals. Preserve start and completion semantics and label historical results without stage evidence.
+
+
+## Frontend design rules
+
+Follow [UI design rules](docs/UI_DESIGN_RULES.md) for presentation changes. These rules preserve all backend safety requirements and release gates.
