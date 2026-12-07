@@ -99,3 +99,6 @@ The Drive worker verifies original bytes against the canonical SHA-256 before re
 
 
 Invoice interpretation is a read-time projection of the authorized persisted outcome. It uses no inference, and reports Decimal comparisons separately from the provider's observations and the saved routing decision.
+
+
+Stage 8A keeps the public-hosted web service distinct from the private worker. Both use the same persistent /data volume in the integrated Compose app. Scheduled work defaults to disabled.

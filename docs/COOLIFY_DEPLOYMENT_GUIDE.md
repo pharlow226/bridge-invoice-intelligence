@@ -113,3 +113,8 @@ Use `compose.yaml` for the authenticated web and private worker services. Keep b
 
 
 Before hosted acceptance, preserve a timestamped SQLite backup and verify ownership, migrations and rollback with both portal and worker stopped. Bring up the portal and inspect HTTPS, sign-in and scoped document access before starting the private worker. Check its heartbeat before approving scheduler activation. Keep worker-only secrets and OAuth files out of the build and out of the public FastAPI application.
+
+
+## Stage 8A integrated release
+
+Use the [Stage 8A publication and Coolify runbook](STAGE_8A_RELEASE_RUNBOOK.md) for the authenticated candidate and controlled cutover. The sections above describe earlier public-only deployments.

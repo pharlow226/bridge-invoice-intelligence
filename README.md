@@ -154,4 +154,7 @@ Bridge completed the single native batch on 7 December 2026. The result matched 
 
 The authenticated portal presents saved supplier and invoice information, extracted amounts, arithmetic findings, routing and next steps. Its interpretation is deterministic and works without another Bridge request. Bridge native evaluation remains gated on the provider controls and case reconciliation in the [workload decision](docs/BRIDGE_WORKLOAD_DECISION.md).
 
-The Stage 7C suite passed 154 tests. [Local portal acceptance](docs/PORTAL_LOCAL_ACCEPTANCE.md)
+The Stage 8A suite passed 155 tests. [Local portal acceptance](docs/PORTAL_LOCAL_ACCEPTANCE.md)
+
+
+The Stage 8A release candidate explains tax-rate discrepancies separately from invoice-total reconciliation. See the [publication and Coolify runbook](docs/STAGE_8A_RELEASE_RUNBOOK.md).

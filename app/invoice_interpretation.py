@@ -23,6 +23,12 @@ def decimal_value(value):
     return number
 
 
+def display_decimal(number):
+    text = format(number, "f")
+    whole, _, fraction = text.partition(".")
+    return f"{whole}.{fraction.rstrip('0').ljust(2, '0')}"
+
+
 def financial_comparisons(extraction, checks):
     def line_totals():
         return sum(decimal_value(item["amount"]) for item in extraction["line_items"])
@@ -42,8 +48,8 @@ def financial_comparisons(extraction, checks):
             extracted = decimal_value(extraction[field])
             calculated = calculation()
             comparisons.append({
-                "field": field, "extracted": extraction[field], "calculated": format(calculated, "f"),
-                "difference": format(extracted - calculated, "f"),
+                "field": field, "extracted": extraction[field], "calculated": display_decimal(calculated),
+                "difference": display_decimal(extracted - calculated),
             })
         except (DecimalException, ValueError, TypeError, KeyError, AttributeError):
             continue
@@ -78,11 +84,16 @@ def interpret_invoice(outcome, state, mode):
     else:
         status = "Waiting for a result"
         next_actions = ["Check the execution history for the most recent update."]
+    comparisons = financial_comparisons(extraction, checks)
+    tax_difference = next((item for item in comparisons if item["field"] == "tax"), None)
+    if checks.get("tax_matches") is False and tax_difference and checks.get("total_matches") is True:
+        next_actions = ["Compare the tax breakdown with the original invoice before proceeding.",
+                        *[action for action in next_actions if action != ACTIONS["ARITHMETIC_MISMATCH"]]]
     reported, estimated = reported_or_estimated(receipt, "batch" if outcome.get("batch_id") else mode)
     return {
         "status": status, "next_actions": next_actions, "destination": destination if state == "routed" else None,
         "invoice": extraction, "financial_checks": checks,
-        "comparisons": financial_comparisons(extraction, checks),
+        "comparisons": comparisons,
         "backend_findings": decision.get("reasons") or [],
         "reason_codes": codes,
         "reported_minor": reported, "estimated_minor": estimated,

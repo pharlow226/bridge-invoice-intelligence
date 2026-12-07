@@ -54,7 +54,7 @@ services:
     command: ["python", "-m", "app.background_worker"]
     environment:
       <<: *reviewer
-      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
+      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-false}
       RETENTION_CLEANUP_INTERVAL_SECONDS: ${RETENTION_CLEANUP_INTERVAL_SECONDS:-3600}
       WORKER_ENABLED: ${WORKER_ENABLED:-true}
       WORKER_DIRECT_ENABLED: ${WORKER_DIRECT_ENABLED:-false}

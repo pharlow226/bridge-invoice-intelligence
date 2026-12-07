@@ -81,7 +81,7 @@ The table lists the resolved Compose defaults. An empty value delegates to the a
 | `DEMO_PASSWORD` | Provision reviewer password | Reviewer login | `(empty)` | Web | Yes |
 | `SESSION_SECRET` | Sign portal sessions | Required | `(empty)` | Web | Yes |
 | `SESSION_EXPIRY_HOURS` | Session lifetime | Optional | `8` | Web | No |
-| `SCHEDULER_ENABLED` | Enable periodic discovery and submission | Optional | `true` | Worker | No |
+| `SCHEDULER_ENABLED` | Enable periodic discovery and submission | Optional | `false` in Compose | Worker | No |
 | `RETENTION_CLEANUP_INTERVAL_SECONDS` | Reviewer cleanup cadence | Optional | `3600` | Worker | No |
 | `WORKER_ENABLED` | Enable processing worker | Optional | `true` | Worker | No |
 | `WORKER_DIRECT_ENABLED` | Enable direct portal processing | Optional | `false` | Worker | No |
@@ -268,3 +268,10 @@ Stage 7B verified saved baseline settings. Keep the native paid evaluation gate 
 Keep native evaluation, hosted acceptance and publication open. Separate locally verified visuals and interpretation from prior live integration evidence. [Workload decision](BRIDGE_WORKLOAD_DECISION.md)
 
 See [local portal acceptance](PORTAL_LOCAL_ACCEPTANCE.md) for the recorded Chromium and regression evidence. Hosted acceptance remains open.
+
+
+## Stage 8A publication gate
+
+Zaveli tax and total reconciliation are presented separately. The scheduler defaults to disabled in Compose. See the [Stage 8A publication and Coolify runbook](STAGE_8A_RELEASE_RUNBOOK.md) for the deployment, backup, rollback and hosted checks.
+
+[Stage 8A local verification](STAGE_8A_LOCAL_VERIFICATION.md) records the final local evidence.

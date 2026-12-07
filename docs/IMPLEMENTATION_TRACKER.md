@@ -233,3 +233,10 @@ Separate configuration saved and verified. Pilot correction, practice import, gr
 Local portal refinement and deterministic interpretation implemented. Production acceptance still requires secure hosted configuration, worker heartbeat and restart validation. [Workload decision](BRIDGE_WORKLOAD_DECISION.md)
 
 Local Stage 7C regression suite reported 154 passing tests. The targeted portal check and eight screenshot captures are summarized in [portal acceptance](PORTAL_LOCAL_ACCEPTANCE.md).
+
+
+## Stage 8A
+
+Corrected the saved Zaveli interpretation and refined keyboard access to the inspector. Hosted verification and publication remain approval-gated. See the [Stage 8A publication and Coolify runbook](STAGE_8A_RELEASE_RUNBOOK.md).
+
+[Stage 8A local verification](STAGE_8A_LOCAL_VERIFICATION.md) records 155 passing tests and the hosted checks still open.

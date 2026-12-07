@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-08
+
+- Clarified tax reconciliation in the invoice interpretation, improved inspector keyboard behavior, and documented the staged release and rollback procedure.
+
 ### 2026-12-07
 
 - Refined authenticated invoice workspaces with evidence-based interpretation, protected originals and grouped execution history. Documented the remaining native baseline capability questions.

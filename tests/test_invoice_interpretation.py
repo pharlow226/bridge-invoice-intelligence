@@ -28,3 +28,19 @@ def test_honors_saved_outcomes_and_does_not_invent_findings():
                                "routed", "direct")
     assert "correction" in review["next_actions"][0]
     assert interpret_invoice({"decision": {"folder": "03_Processed"}}, "extracted", "direct")["destination"] is None
+
+def test_zaveli_tax_mismatch_does_not_fail_total_reconciliation():
+    extraction = {"currency": "NGN", "subtotal": "107000.00", "tax": "10165.00",
+                  "tax_rate": "7.5%", "total": "117165.00"}
+    outcome = {"receipt": {"extraction": extraction},
+               "decision": {"folder": "04_Human_Review",
+                            "arithmetic": {"tax_matches": False, "total_matches": True},
+                            "reason_codes": ["ARITHMETIC_MISMATCH"]}}
+    view = interpret_invoice(outcome, "routed", "direct")
+    assert view["financial_checks"] == {"tax_matches": False, "total_matches": True}
+    comparisons = {entry["field"]: entry for entry in view["comparisons"]}
+    assert comparisons["tax"]["extracted"] == "10165.00"
+    assert comparisons["tax"]["calculated"] == "8025.00"
+    assert comparisons["tax"]["difference"] == "2140.00"
+    assert comparisons["total"]["difference"] == "0.00"
+    assert view["next_actions"] == ["Compare the tax breakdown with the original invoice before proceeding."]
