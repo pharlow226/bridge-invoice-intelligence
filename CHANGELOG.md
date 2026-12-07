@@ -133,3 +133,7 @@
 ## 2026-12-07 — Portal release acceptance
 
 - Made the reviewer and administrator usability, responsive layout and authorization checks mandatory before release.
+
+## 2026-12-07 — Invoice interpretation acceptance requirements
+
+- Added a pre-release requirement for deterministic invoice explanations and action guidance backed by persisted financial evidence.

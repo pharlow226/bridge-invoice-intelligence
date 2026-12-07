@@ -192,3 +192,5 @@ Cover authentication, administrator and reviewer dashboards, human-readable job 
 - [ ] Add protected administrator Drive-original download and include Drive-only jobs in the CSV export.
 
 - [ ] Complete the mandatory customer-facing portal usability gate after the live backend checks. See [acceptance criteria](RELEASE_ACCEPTANCE.md#mandatory-portal-usability-acceptance-before-release).
+
+- [ ] Verify deterministic plain-language invoice interpretation in the pre-release portal stage, including zero-request rendering and truthful treatment of multiple taxes. See [acceptance criteria](RELEASE_ACCEPTANCE.md#mandatory-evidence-based-invoice-interpretation).

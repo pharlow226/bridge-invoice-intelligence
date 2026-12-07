@@ -142,3 +142,5 @@ The original hash-verified invoice prints VAT at 7.5% (NGN 8,025.00) and a levy 
 The Rivermark administrator Gmail-origin invoice is verified and queued for a controlled direct run. Its expected destination is Processed, subject to actual extraction and validation. [Administrator preflight](docs/ADMIN_DIRECT_VERIFICATION.md)
 
 Customer-facing portal refinement is a mandatory pre-release gate. The existing API, authorization and processing contracts are preserved. [Portal acceptance criteria](docs/RELEASE_ACCEPTANCE.md#mandatory-portal-usability-acceptance-before-release)
+
+The pre-release portal gate requires deterministic invoice summaries, financial findings and next actions derived from verified application evidence. Interpretation is planned and will require no additional inference. [Acceptance criteria](docs/RELEASE_ACCEPTANCE.md#mandatory-evidence-based-invoice-interpretation)
