@@ -45,3 +45,11 @@ Test-Path './credentials/reviewer-drive-oauth-token.json'
 5. After separate retention approval, expire only a canary original, verify Drive removal, restricted portal access and preserved non-sensitive usage records. Use mocked inference receipts for reviewer expenditure isolation. Live expenditure remains part of the separately approved direct inference gate.
 
 The full preflight regression suite passed 148 tests in 75.61 seconds.
+
+## Live reviewer storage acceptance
+
+On 7 December 2026 the live Drive API confirmed distinct expected administrator and reviewer identities. The dedicated reviewer root was owned by the reviewer account and exposed only an owner grant. The isolated portal used two synthetic reviewer workspaces with six workflow folders each. Three canonical Drive originals were verified against fixture SHA-256 hashes. The same bytes replayed in one workspace reused its job and original, while those bytes in another workspace created an independent job and Drive file. Repeated initialization and storage preparation reused the same IDs. Authenticated owner downloads matched fixture bytes and exposed scoped execution traces. Cross-reviewer and administrator document requests were denied, and reviewers could not open integration settings, scheduler controls or global usage. Inspected reviewer responses excluded private Drive identifiers. The configured upload cap was enforced. All six credential files were byte-identical before and after and remained ignored and untracked. No administrator Drive original was accessed or changed.
+
+The complete regression suite passed 148 tests, including atomic daily document quotas and interrupted-upload and retention behavior with test doubles. The live gate invoked storage preparation through the existing adapter in isolated local application state. It made zero Bridge requests and incurred zero additional expenditure. Live Drive deletion, production-worker processing and hosted isolation remain separate checks.
+
+Next approval gate: permanently delete one specifically approved synthetic reviewer canary original through the existing retention path. Verify Drive absence, denial of owner download and trace access, preserved non-sensitive usage accounting, and a second cleanup pass with no further deletion. Base the test on isolated state and target no other original.

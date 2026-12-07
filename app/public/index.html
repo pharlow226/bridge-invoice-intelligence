@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An independent invoice processing demonstration using Bridge by Wekoya, with direct Drive intake and planned Gmail intake.">
+  <meta name="description" content="An independent invoice processing demonstration using Bridge by Wekoya, with Google Drive intake, Gmail attachment screening and authenticated portal uploads.">
   <title>Bridge Invoice Intelligence</title>
   <link rel="stylesheet" href="/assets/site.css">
   <link rel="canonical" href="https://bridge.faloyesamuel.com/">
   <link rel="icon" href="/assets/favicon.png" type="image/png" sizes="32x32">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Bridge Invoice Intelligence">
-  <meta property="og:description" content="An independent invoice processing demonstration using Bridge by Wekoya, with direct Drive intake and planned Gmail intake.">
+  <meta property="og:description" content="An independent invoice processing demonstration using Bridge by Wekoya, with Google Drive intake, Gmail attachment screening and authenticated portal uploads.">
   <meta property="og:url" content="https://bridge.faloyesamuel.com/">
   <meta property="og:image" content="https://bridge.faloyesamuel.com/assets/social-card.png">
   <meta property="og:image:width" content="1200">
@@ -43,9 +43,9 @@
       <p class="eyebrow">Project documentation</p>
       <h2 id="workflow-title">From inbox to review</h2>
       <ol class="steps">
-        <li><h3>Collect in Google Drive</h3><p>Finance staff upload PDFs or JPEGs directly to the incoming folder. A planned Gmail module will copy supplier attachments to that same folder. Direct uploads work independently of Gmail.</p></li>
-        <li><h3>Claim once and extract</h3><p>Python and SQLite track duplicate bytes and claim jobs. The shared workflow will send the original document to Bridge for structured extraction and classification.</p></li>
-        <li><h3>Check, route and report</h3><p>The planned Python validator checks schema, totals, tax and business duplicates. It routes invoices to Processed, Human Review, or Failed and records results for audit and reporting.</p></li>
+        <li><h3>Collect in Google Drive</h3><p>Finance staff upload PDFs or JPEGs directly to the incoming folder. Gmail intake screens supplier PDFs and copies eligible attachments to the administrator inbox. Authenticated web uploads use workspace-scoped processing.</p></li>
+        <li><h3>Claim once and extract</h3><p>Python and SQLite track duplicate bytes and claim jobs. The shared workflow sends the original document to Bridge for structured extraction and classification.</p></li>
+        <li><h3>Check, route and report</h3><p>The Python validator checks schema, totals, tax and business duplicates. It routes invoices to Processed, Human Review, or Failed and records results for audit and reporting.</p></li>
       </ol>
     </section>
     <section class="workflow" aria-labelledby="implementation-title">
@@ -55,7 +55,9 @@
         <div><dt>SQLite job claims</dt><dd>Locally tested for duplicate sightings and concurrent claims using mocked inference.</dd></div>
         <div><dt>Bridge extraction</dt><dd>One synthetic PDF extracted through gemini-3.5-flash-lite. All 16 schema keys returned and 13 of 15 non-category fields matched. Arithmetic passed. The model flagged NOT PAYABLE for human review. Latency was 2,601 ms with 817 input and 342 output tokens. Bridge reported NGN 1.74 and the catalogue estimate was NGN 1.73. Billing reconciliation, classification accuracy and the 95% evaluation target remain unverified. Native workload evaluation and optimisation are planned.</dd></div>
         <div><dt>Human Review routing</dt><dd>One synthetic invoice moved to Human Review after its extraction and review decision were saved in SQLite. Replay verified the original PDF hash and one extraction with zero additional moves or inference requests.</dd></div>
-        <div><dt>Gmail and automation</dt><dd>The pilot ran in controlled stages. Autonomous Gmail intake, private worker deployment, batch processing and scheduling are planned. Scheduled processing is disabled.</dd></div>
+        <div><dt>Gmail and automation</dt><dd>Controlled live checks verified Inbox discovery, multiple PDF attachments, irrelevant-document filtering, SHA-256 integrity and replay without duplicate uploads. One isolated scheduler run discovered and screened a synthetic email without an open dashboard. Continuous hosted scheduling and native PDF batch compatibility remain pending.</dd></div>
+        <div><dt>Reviewer workspace</dt><dd>Authenticated uploads, document limits, protected downloads and Under the Hood traces are workspace-scoped. Live checks verified owner-only Drive storage, PDF hashes and upload replay across two synthetic reviewer workspaces. Live retention cleanup remains pending.</dd></div>
+        <div><dt>Regression evidence</dt><dd>148 local tests passed. The hosted portal and private worker remain pending.</dd></div>
       </dl>
     </section>
   </main>

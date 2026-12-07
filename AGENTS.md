@@ -38,3 +38,10 @@ Use the separately configured reviewer Drive container only after approval. Veri
 Keep portal submission and rendering independent of the scheduler and private worker. Test offline queueing, browser reconnect, manual work with scheduling disabled, and scheduled ingestion without a browser. Distinguish mocked worker restart evidence from a verified Coolify restart.
 
 Keep discovery independent from queue draining. Persist the canonical Drive reference and inference mode before processing. Administrator batch jobs settle through native batch reconciliation and route the persisted original. Preserve the single-request limit for controlled live verification.
+
+
+## Website and private project evidence
+
+For each significant implementation, integration, defect fix, verification milestone or architecture change, synchronize the public website, README, changelog, implementation tracker and relevant public engineering evidence. Include architecture, runtime settings, security and concurrency contracts, release acceptance and deployment instructions when affected. Publish observed test counts and measured costs, usage and latency. Identify whether evidence is local, mocked, live or hosted. Update privacy and terms when data access, processing or retention changes. Preserve responsive layout, developer attribution and public links. Verify responsive layout when website copy or presentation changes.
+
+Update the ignored private dossier, interview preparation notes, short demo script and technical walkthrough. Preserve historical decisions, evidence and limitations. Use only capabilities that have passed the applicable gates in final recordings. Exclude private materials, Google Drive IDs, credentials, secrets and held-out evidence from public assets and version control. Include a documentation synchronization summary in every stage completion report. Push and deploy only after approval.
