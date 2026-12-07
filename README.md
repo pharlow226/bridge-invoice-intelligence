@@ -128,3 +128,7 @@ On 7 December 2026 the live Drive API confirmed distinct expected administrator 
 The complete regression suite passed 148 tests, including atomic daily document quotas and interrupted-upload and retention behavior with test doubles. The live gate invoked storage preparation through the existing adapter in isolated local application state. It made zero Bridge requests and incurred zero additional expenditure. Live Drive deletion, production-worker processing and hosted isolation remain separate checks.
 
 [Reviewer storage evidence](docs/REVIEWER_DRIVE_STORAGE.md)
+
+A controlled live retention run removed one synthetic reviewer original and preserved non-sensitive usage. [Reviewer Drive verification](docs/REVIEWER_DRIVE_STORAGE.md)
+
+The retention milestone regression suite passed 149 tests.

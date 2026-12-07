@@ -165,4 +165,6 @@ The isolated live Gmail scheduler canary for the 6 December 2026 synthetic deliv
 - [x] Audit reviewer OAuth, owner-only Drive storage, portal isolation, quota reservations and retention paths.
 
 - [x] Verify reviewer Drive OAuth identity, private root, live storage, protected download and replay across two synthetic workspaces.
-- [ ] Next approval gate: permanently delete one specifically approved synthetic reviewer canary original through the existing retention path. Verify Drive absence, denial of owner download and trace access, preserved non-sensitive usage accounting, and a second cleanup pass with no further deletion. Base the test on isolated state and target no other original.
+
+- [x] Verify controlled live reviewer retention, redaction, usage preservation and replay.
+- [ ] Approve one complete live direct invoice run through the portal and worker. See the [release checklist](RELEASE_ACCEPTANCE.md).

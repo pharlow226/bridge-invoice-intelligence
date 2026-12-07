@@ -53,3 +53,17 @@ On 7 December 2026 the live Drive API confirmed distinct expected administrator 
 The complete regression suite passed 148 tests, including atomic daily document quotas and interrupted-upload and retention behavior with test doubles. The live gate invoked storage preparation through the existing adapter in isolated local application state. It made zero Bridge requests and incurred zero additional expenditure. Live Drive deletion, production-worker processing and hosted isolation remain separate checks.
 
 Next approval gate: permanently delete one specifically approved synthetic reviewer canary original through the existing retention path. Verify Drive absence, denial of owner download and trace access, preserved non-sensitive usage accounting, and a second cleanup pass with no further deletion. Base the test on isolated state and target no other original.
+
+## Live reviewer retention
+
+Live retention acceptance permanently deleted exactly one hash-verified synthetic reviewer original through the application retention task after checking owner-only access, folder ancestry, canonical identity and idle state. The canary advanced its isolated clock and restricted the task to one canonical job. Drive returned 404 after deletion. Authenticated download and trace access returned 404, while the document's staged bytes, filename and synthetic extraction marker were redacted. An artificial zero-cost usage receipt remained intact. Replay issued zero additional delete calls. The other reviewer's two originals and the reviewer workspace folder passed follow-up checks. The canary permitted only the designated reviewer Drive file ID and made no administrator Drive mutations. All six OAuth files matched their pre-test bytes. Zero Bridge requests and zero additional expenditure.
+
+The repository uses a per-workspace journal lock during cleanup. The worker skips claimed jobs, and mocked late native batch settlement preserves usage without restoring an expired original. The retention cutoff and canonical first-received timestamp are compared in UTC. The live check exercised ordinary deletion and replay in isolated state. A regression double simulates a lost successful delete response and concurrent retries, including recovery from a Drive 404. Hosted worker overlap, actual late provider replies and operating-system crash recovery remain separate deployment evidence.
+
+## Next approval gate — one live direct invoice run
+
+Approve one new billable Bridge request for one agreed synthetic PDF through the authenticated portal and existing private worker. Use isolated local state, one workspace and one queued canonical job. Keep scheduled discovery, native batch and unrelated intake disabled. Preview the exact job, workspace, destination and cost basis using verified catalogue pricing. After approval, verify the original hash, staged Drive reference, atomic claim, one request, 16-field schema, Decimal validation, final Drive routing and duplicate replay. Report actual latency, tokens and Bridge-reported charge separately from any estimate. Quarantine an ambiguous submission without resending. A separate approval is required for any second billable test.
+
+Proposed fixture for that preview is practice invoice-016.pdf in a fresh synthetic reviewer workspace. The fixture expects Human Review for multiple taxes. Use the established Gemini 3.5 Flash Lite baseline and verify current pricing before requesting the single paid call.
+
+The retention milestone regression suite passed 149 tests.

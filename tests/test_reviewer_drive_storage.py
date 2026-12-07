@@ -124,6 +124,34 @@ def test_lost_upload_concurrent_replay_and_routing(tmp_path):
     assert "admin" in drive.items
 
 
+def test_retention_recovers_a_lost_delete_response_and_serializes_retry(tmp_path):
+    from googleapiclient.errors import HttpError
+
+    drive, repo, storage = setup(tmp_path)
+    repo.register_document("portal", "document", "1", PDF, filename="synthetic.pdf")
+    item = repo.portal_documents()[0]
+    assert storage.prepare(repo, item) == PDF
+    original_get = drive.files.get.side_effect
+
+    def get(fileId, **kwargs):
+        if fileId not in drive.items:
+            raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"")
+        return original_get(fileId, **kwargs)
+
+    def interrupted_delete(fileId, **kwargs):
+        drive.delete(fileId, **kwargs)
+        raise TimeoutError
+
+    drive.files.get.side_effect = get
+    drive.files.delete.side_effect = interrupted_delete
+    with pytest.raises(TimeoutError):
+        storage.expire(repo, item)
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(lambda _: storage.expire(repo, item), range(2))) == [False, True]
+    assert drive.files.delete.call_count == 1
+    assert storage.download(item) is None
+
+
 def test_reviewer_root_and_workspace_fail_closed(tmp_path):
     drive, repo, first = setup(tmp_path)
     _, other_repo, other = setup(tmp_path, "b" * 32, drive)

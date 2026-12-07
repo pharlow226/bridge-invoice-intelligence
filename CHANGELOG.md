@@ -109,3 +109,7 @@
 ## 2026-12-07 — Live reviewer storage acceptance
 
 - Verified dedicated owner-only Drive storage, isolated synthetic workspaces, hash-matched downloads and upload replay with no Bridge requests. Synchronized the local public site and private demonstration evidence.
+
+## 2026-12-07 — Live reviewer retention
+
+- Verified controlled single-original deletion, download and trace denial, preserved usage and zero-delete replay. Added regression coverage for concurrent recovery after a lost successful deletion response.
