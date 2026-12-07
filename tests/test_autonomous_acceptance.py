@@ -104,9 +104,45 @@ def test_scheduled_drive_without_browser_and_later_admin_result(tmp_path, monkey
         login(reviewer, settings.demo_email)
         rows = admin.get("/portal/state").json()["records"]
         assert rows[0]["destination"] == FAILED
-        assert admin.get("/portal/documents/drive-job:1").json()["download_available"] is False
+        assert admin.get("/portal/documents/drive-job:1").json()["download_available"] is True
+        assert admin.get("/portal/documents/drive-job:1/pdf").content == PDF
         assert reviewer.get("/portal/documents/drive-job:1").status_code == 404
         assert reviewer.get("/portal/state").json()["records"] == []
+
+
+def test_administrator_originals_and_csv_share_canonical_jobs(tmp_path, monkeypatch):
+    import csv
+    import io
+
+    _, state = drive_setup(tmp_path, monkeypatch)
+    repo = InvoiceJobRepository(state.with_suffix(".sqlite"))
+    jobs = {}
+    for source in ("drive", "gmail", "portal"):
+        content = PDF.replace(b"%%EOF", source.encode() + b"\n%%EOF")
+        name = source + "-synthetic"
+        job, _ = repo.register_document(source, name, "1", content, filename=name + ".pdf")
+        repo.discover("original-" + source, "v1", content)
+        repo.save_administrator_drive_original(job, content)
+        jobs[source] = (job, name if source == "portal" else f"drive-job:{job}", content)
+    portal_job, _, portal_pdf = jobs["portal"]
+    assert repo.register_document("portal", "duplicate", "1", portal_pdf, filename="copy.pdf")[0] == portal_job
+    settings = RuntimeSettings(admin_password=PASSWORD, demo_password=PASSWORD)
+    app = create_portal(tmp_path, settings=settings)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as admin, TestClient(app, base_url=LOCAL_ORIGIN) as reviewer:
+        login(admin, settings.admin_email)
+        login(reviewer, settings.demo_email)
+        for source, (job, document, content) in jobs.items():
+            path = f"/portal/documents/{document}"
+            detail = admin.get(path)
+            assert detail.status_code == 200 and detail.json()["job_id"] == job
+            if source != "portal":
+                assert detail.json()["source"] == source
+            assert admin.get(path + "/pdf").content == content
+            assert admin.get(f"/portal/traces/job:{job}").status_code == 200
+            assert reviewer.get(path + "/pdf").status_code == 404
+        rows = list(csv.DictReader(io.StringIO(admin.get("/portal/report").text)))
+        assert len(rows) == 3 and {int(row["Job"]) for row in rows} == {job for job, _, _ in jobs.values()}
+        assert not list(csv.DictReader(io.StringIO(reviewer.get("/portal/report").text)))
 
 
 def test_scheduled_gmail_skipped_attachment_does_not_block_handoff(tmp_path, monkeypatch):

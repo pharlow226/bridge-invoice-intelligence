@@ -11,3 +11,17 @@ Credential initialization and refresh measured 2,863 ms combined, workflow folde
 The protected PDF route currently returns 404 for administrator Drive-only jobs, and CSV export omits them. Detail and trace are available. Track those separately from the billable gate and preserve the worker-only administrator OAuth boundary when adding the download path.
 
 The full local regression suite passed all 149 tests.
+
+## Live result and administrator access
+
+On 7 December 2026 the approved Rivermark administrator queue submitted one native-PDF direct request. The Gmail-origin job reached 03_Processed. All 16 fields passed schema validation and all 11 source-verifiable top-level fields matched the original, including line items and the printed tax. The four review and completeness signals agreed with the clean fixture. Office Supplies was the extracted category and has no annotated category for scoring. All four Decimal arithmetic checks passed. Bridge reported NGN 1.45, 817 input tokens, 270 output tokens, 1,087 total tokens and 2,399 ms inference latency. Claim to completion was 16,007 ms. The three separately verified canaries total NGN 4.86 in provider-reported expenditure. The private report retains the provider request ID.
+
+One routed job and one Gmail-origin usage entry persisted. The final Drive parent and SHA-256 matched. Administrator details and the execution trace remained available. The protected PDF response matched the fixture, and CSV contained the canonical job once. Uploading the same bytes through the portal reused the job, original Drive reference, Gmail provenance and charge. Reopening the local application on the same data preserved the result. No additional inference was made during verification.
+
+The Drive worker verifies original bytes against the canonical SHA-256 before recording one protected administrative copy in SQLite. The web process serves that copy only to authenticated administrators in the shared workspace and does not receive the administrator Drive token. CSV uses the same dashboard records and emits one row per canonical administrator job. Previously stored Drive originals without verified cached bytes need an authorized worker-side verification before the portal can serve them. The controlled live canary backfilled only its own original. Hosted access, storage capacity and backup retention remain deployment checks.
+
+## Next gate — native PDF batch preflight
+
+The existing Gmail-origin practice invoice-015 job is queued, matches its fixture metadata hash and has no saved outcome. Before submission, verify its original Drive hash and batch-only isolation and preview one keyed PDF item using the existing 16-field schema and one authorized native POST. Poll only the returned batch ID, then reconcile the result into the canonical job. Reject direct fallback and quarantine ambiguous submission outcomes. The provider documents Gemini batch pricing at half the direct rate and a temporary hold based on the configured token cap. Actual native compatibility and charges remain unverified. [Bridge batches](https://bridge.wekoya.tech/docs/batches)
+
+The full local suite passed 150 tests, including administrator download and CSV coverage across all three intake channels. Four public branding checks passed after the website copy update.

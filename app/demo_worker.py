@@ -93,6 +93,8 @@ class DemoRun:
                             duration=scan_duration, once=True)
             self.jobs.trace(trace, "drive_read", source="drive", started=started, once=True)
             job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+            if enqueue_mode:
+                self.jobs.save_administrator_drive_original(job_id, document)
             if trigger_id:
                 self.jobs.trace_bind(trace, job_id)
             job = jobs.get(digest)
@@ -159,6 +161,7 @@ class DemoRun:
                     _, document, digest = self._document(file_id, (folders[PROCESSING],))
                     if digest != row["sha256"]:
                         raise ValueError("Batch document changed before submission")
+                    self.jobs.save_administrator_drive_original(row["id"], document)
                 except Exception:
                     self.jobs.trace(f"drive-batch:{row['id']}", "failure", job=row["id"],
                                     source="drive", status="failed", code="DRIVE_PREPARATION_FAILED")
@@ -201,6 +204,7 @@ class DemoRun:
         if actual != digest or (digest not in self.hashes and not portal_upload):
             raise ValueError("Approved document changed")
         job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+        self.jobs.save_administrator_drive_original(job_id, document)
         execution = f"drive-preparation:{job_id}:{owner}"
         self.jobs.trace(execution, "drive_read", job=job_id, source="drive", started=started,
                         duration=stamp() - started)

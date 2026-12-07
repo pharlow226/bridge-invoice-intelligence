@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS drive_sightings (
     job_id INTEGER NOT NULL REFERENCES invoice_jobs(id),
     PRIMARY KEY (file_id, revision)
 );
+CREATE TABLE IF NOT EXISTS administrator_drive_originals (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
+    document BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS document_sightings (
     source TEXT NOT NULL,
     external_id TEXT NOT NULL,
@@ -281,13 +285,17 @@ class InvoiceJobRepository:
             )]
 
     def administrator_drive_documents(self) -> list[dict]:
-        """Read-only dashboard rows for jobs with a Drive sighting and no portal row."""
+        """Read-only canonical dashboard rows backed by a Drive sighting."""
         with closing(self._connect()) as db:
             db.row_factory = sqlite3.Row
             rows = db.execute(
                 """SELECT 'drive-job:' || j.id AS document_id,
                           COALESCE(w.name,'Drive invoice #' || j.id) AS filename,j.id AS job_id,
                           j.state,j.request_id,j.cost_ngn,
+                          (SELECT datetime(MIN(started_ms) / 1000, 'unixepoch')
+                           FROM execution_events WHERE job=j.id) AS created_at,
+                          EXISTS (SELECT 1 FROM administrator_drive_originals a WHERE a.job_id=j.id)
+                              AS original_available,
                           COALESCE(p.outcome_json,r.evidence_json) AS outcome_json,
                           (SELECT source FROM document_sightings s WHERE s.job_id=j.id ORDER BY rowid LIMIT 1)
                               AS source
@@ -296,10 +304,34 @@ class InvoiceJobRepository:
                    LEFT JOIN processing_outcomes p ON p.job_id=j.id
                    LEFT JOIN imported_receipts r ON r.job_id=j.id
                    WHERE EXISTS (SELECT 1 FROM drive_sightings s WHERE s.job_id=j.id)
-                   AND NOT EXISTS (SELECT 1 FROM portal_documents d WHERE d.job_id=j.id)
                    ORDER BY j.id DESC"""
             )
             return [dict(row) for row in rows]
+
+    def save_administrator_drive_original(self, job: int, document: bytes) -> None:
+        digest = hashlib.sha256(document).hexdigest()
+        with closing(self._connect()) as db, db:
+            row = db.execute(
+                """SELECT 1 FROM invoice_jobs j WHERE id=? AND sha256=?
+                   AND EXISTS (SELECT 1 FROM drive_sightings s WHERE s.job_id=j.id)""",
+                (job, digest),
+            ).fetchone()
+            if not row:
+                raise ValueError("Administrator Drive original does not match its canonical job")
+            db.execute("INSERT OR IGNORE INTO administrator_drive_originals VALUES (?,?)", (job, document))
+
+    def administrator_drive_original(self, document_id: str) -> bytes | None:
+        with closing(self._connect()) as db:
+            row = db.execute(
+                """SELECT a.document,j.sha256 FROM administrator_drive_originals a
+                   JOIN invoice_jobs j ON j.id=a.job_id
+                   WHERE 'drive-job:' || j.id=? OR EXISTS (
+                       SELECT 1 FROM portal_documents d WHERE d.job_id=j.id AND d.document_id=?)""",
+                (document_id, document_id),
+            ).fetchone()
+        if row and hashlib.sha256(row[0]).hexdigest() == row[1]:
+            return row[0]
+        return None
 
     def portal_pdf(self, document_id: str) -> bytes | None:
         with closing(self._connect()) as db:

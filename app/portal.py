@@ -263,7 +263,11 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def dashboard_documents(session, repository):
         records = repository.portal_documents()
         if session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
-            records.extend(repository.administrator_drive_documents())
+            portal_jobs = {row["job_id"] for row in records}
+            drive_rows = [row for row in repository.administrator_drive_documents()
+                          if row["source"] != "portal" or row["job_id"] not in portal_jobs]
+            canonical_drive_jobs = {row["job_id"] for row in drive_rows}
+            records = [row for row in records if row["job_id"] not in canonical_drive_jobs] + drive_rows
         return records
 
     @portal.get("/portal/state")
@@ -422,9 +426,12 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         session = identity(request)
         repository = jobs(session)
         document = next((d for d in dashboard_documents(session, repository) if d["document_id"] == doc_id), None)
+        if document is None and session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+            document = next((d for d in repository.portal_documents() if d["document_id"] == doc_id), None)
         if document is None or expired(session, document):
             raise HTTPException(404, "Invoice not found.")
-        document["download_available"] = not doc_id.startswith("drive-job:")
+        document["download_available"] = bool(document.pop("original_available", 0)) if doc_id.startswith(
+            "drive-job:") else True
         document.pop("sha256", None)
         document.pop("first_received", None)
         document["outcome"] = json.loads(document.pop("outcome_json") or "null")
@@ -448,6 +455,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 raise HTTPException(503, "Reviewer storage temporarily unavailable.") from None
         else:
             content = repository.portal_pdf(doc_id)
+            if content is None and session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                content = repository.administrator_drive_original(doc_id)
         if content is None:
             raise HTTPException(404, "Invoice not found.")
         return Response(content, media_type="application/pdf", headers={
@@ -531,7 +540,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     @portal.get("/portal/report")
     def report(request: Request):
         session = identity(request)
-        records = jobs(session).portal_documents()
+        records = dashboard_documents(session, jobs(session))
+        if session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+            records = list({row["job_id"]: row for row in reversed(records)}.values())
         buffer = io.StringIO()
         writer = csv.writer(buffer)
         writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received"))

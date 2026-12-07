@@ -137,3 +137,7 @@
 ## 2026-12-07 — Invoice interpretation acceptance requirements
 
 - Added a pre-release requirement for deterministic invoice explanations and action guidance backed by persisted financial evidence.
+
+## 2026-12-07 — Live administrator direct processing
+
+- Verified one successful Gmail-origin invoice, deterministic arithmetic, Processed routing and replay. Fixed protected administrator downloads and canonical CSV export across intake channels.

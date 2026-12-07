@@ -188,9 +188,10 @@ Cover authentication, administrator and reviewer dashboards, human-readable job 
 - Deliver in the dedicated pre-release frontend refinement stage after the current acceptance checks.
 
 - [x] Preview the existing Gmail-origin administrator job, current model pricing and isolated manual operation.
-- [ ] Obtain single-request approval and verify the actual direct run.
-- [ ] Add protected administrator Drive-original download and include Drive-only jobs in the CSV export.
 
 - [ ] Complete the mandatory customer-facing portal usability gate after the live backend checks. See [acceptance criteria](RELEASE_ACCEPTANCE.md#mandatory-portal-usability-acceptance-before-release).
 
 - [ ] Verify deterministic plain-language invoice interpretation in the pre-release portal stage, including zero-request rendering and truthful treatment of multiple taxes. See [acceptance criteria](RELEASE_ACCEPTANCE.md#mandatory-evidence-based-invoice-interpretation).
+
+- [x] Verify one live Gmail-origin administrator direct inference, Processed routing, protected download, canonical CSV and duplicate replay.
+- [ ] Verify native PDF batch preflight and obtain single-batch-item approval.
