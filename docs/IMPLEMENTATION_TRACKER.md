@@ -221,3 +221,8 @@ Group persisted events by individual operation or attempt. Show document history
 ## Stage 7A workload preflight
 
 Saved Bridge task schema and model verified through GET requests. All 20 fixture hashes verified locally and 13 practice cases prepared offline. Baseline evaluation awaits the provider grading, request and pricing checks in the [preflight report](BRIDGE_WORKLOAD_PREFLIGHT.md).
+
+
+## Stage 7B baseline readiness
+
+Separate configuration saved and verified. Pilot correction, practice import, grading and baseline-only provider controls remain open. Offline scoring is covered by the regression suite. [Baseline readiness](BRIDGE_BASELINE_READINESS.md)

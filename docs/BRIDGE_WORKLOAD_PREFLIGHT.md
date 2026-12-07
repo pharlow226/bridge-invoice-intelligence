@@ -38,3 +38,6 @@ A later Live Name trial should use an explicitly approved version on the direct 
 ## Regression evidence
 
 Run locally with the Stage 4A dependency path. The complete suite passed 150 tests in 75.35 seconds after the public website copy edit. Remote workload reads and catalog lookup were live. Fixture verification and export were offline.
+
+
+Stage 7B supersedes the configuration status above and adds the result-capture and scoring methodology. See [baseline readiness](BRIDGE_BASELINE_READINESS.md).

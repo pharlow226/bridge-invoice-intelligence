@@ -4,6 +4,10 @@
 
 ### 2026-12-07
 
+- Saved and read back a separate capped Bridge baseline configuration. Identified incompatible pilot data and prepared deterministic practice-only scoring.
+
+### 2026-12-07
+
 - Verified the saved Bridge workload schema and synthetic fixture integrity. Prepared the practice-only import and recorded annotation gaps, scoring rules and the paid baseline approval gate.
 
 ### 2026-12-06

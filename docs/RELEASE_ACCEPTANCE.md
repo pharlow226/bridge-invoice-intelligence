@@ -258,3 +258,6 @@ During portal refinement, map durable batch states to Scheduled processing, Proc
 ## Native workload evaluation gate
 
 Local dataset integrity and live saved schema inspection passed. Practice import, provider baseline-only execution, billing checks and independent held-out evaluation remain open. See the [Stage 7A preflight](BRIDGE_WORKLOAD_PREFLIGHT.md).
+
+
+Stage 7B verified saved baseline settings. Keep the native paid evaluation gate closed until the pilot is reconciled and the exact case set, inferencing controls and provider estimate are confirmed. [Baseline readiness](BRIDGE_BASELINE_READINESS.md)
