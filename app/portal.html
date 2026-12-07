@@ -134,6 +134,23 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere}
 .report-brief .invoice-facts {margin:0}
 .report-brief h4 {margin-top:0}
 @media (max-width:1100px) {.report-brief {grid-template-columns:1fr;gap:8px}}
+
+.channel-links {padding-left:8px;border-left:1px solid var(--line);margin-left:10px}
+body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:0}
+.analytics-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px;margin-bottom:14px}
+.analytics-grid div {border:1px solid var(--line);border-radius:var(--radius);padding:9px 11px}
+.analytics-grid strong {display:block;font-size:1.2rem;margin-top:3px}
+.analytics-grid span {color:var(--secondary);font-size:.81rem}
+#channelUsage {margin-bottom:14px}
+#channelContext {color:var(--secondary)}
+#workspace[data-channel] #overview,#workspace[data-channel] #records [data-record-source][hidden] {display:none}
+#workspace[data-channel="drive"] #uploadPanel,#workspace[data-channel="gmail"] #uploadPanel {display:none}
+#workspace[data-channel] #usagePanel {display:none}
+#workspace[data-channel="portal"] #settingsPanel {display:none}
+#workspace[data-channel="drive"] :is(#operations,#operationHistory) [data-operation]:not([data-operation="drive"]),
+#workspace[data-channel="gmail"] :is(#operations,#operationHistory) [data-operation]:not([data-operation="gmail"]) {display:none}
+#workspace[data-channel] #invoicePanel {order:4}
+#workspace[data-channel] .workspace-content {display:flex;flex-direction:column}
 </style></head>
 <body><main>
 <header><div class="header-start"><button id="navToggle" class="icon-button button-secondary" type="button" aria-label="Workspace navigation" aria-controls="workspaceNav" aria-expanded="true" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><a class="brand" href="/">Bridge Invoice Intelligence</a></div><div class="row"><button id="inspect" aria-controls="inspector" aria-expanded="false" type="button" hidden>Under the Hood</button><button id="logout" type="button" hidden>Sign out</button></div></header>
@@ -151,11 +168,18 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere}
 <nav id="workspaceNav" aria-label="Workspace navigation"><a  href="#overview" title="Overview" aria-current="location"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span class="nav-label">Overview</span></a>
 <a  href="#uploadPanel" title="Upload"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/></svg><span class="nav-label">Upload</span></a>
 <a  href="#invoicePanel" title="Invoices"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 11h7m-7 4h7"/></svg><span class="nav-label">Invoices</span></a>
+<a id="ingestionNav" href="#channelPanel" aria-controls="ingestionLinks" aria-expanded="false" title="Ingestions" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M6 12h12M9 19h6"/></svg><span class="nav-label">Ingestions</span></a>
+<div id="ingestionLinks" class="channel-links" hidden>
+<a href="#channelPanel" data-channel-link="portal" title="Manual Upload"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 17V4m-4 4 4-4 4 4M5 17v3h14v-3"/></svg><span class="nav-label">Manual Upload</span></a>
+<a href="#channelPanel" data-channel-link="drive" title="Google Drive"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v11H4z"/></svg><span class="nav-label">Google Drive</span></a>
+<a href="#channelPanel" data-channel-link="gmail" title="Gmail"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v12H4zm0 1 8 6 8-6"/></svg><span class="nav-label">Gmail</span></a>
+</div>
 <a id="opsNav" hidden href="#settingsPanel" title="Operations"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg><span class="nav-label">Operations</span></a>
 <a id="usageNav" hidden href="#usageHeading" title="Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-4m6 4V8m6 8V4"/></svg><span class="nav-label">Expenditure</span></a></nav>
 <button id="navShade" type="button" tabindex="-1" aria-label="Close navigation" hidden></button>
 <div class="workspace-content">
-<section id="overview"><h2>Overview</h2><div id="counts"></div><p id="cost"></p><p id="allowance"></p></section>
+<section id="overview"><h2>Overview</h2><div id="invoiceMetrics" class="analytics-grid"></div><p>All-time outcome totals and invoice value are unavailable.</p><div id="counts"></div><h3>Current invoice page</h3><div id="pageOutcomeMetrics" class="analytics-grid"></div><p id="cost"></p><p id="allowance"></p><div id="overviewUsage" hidden><h3>Bridge resource consumption</h3><p>Usage reflects the expenditure filters.</p><div id="overviewUsageMetrics" class="analytics-grid"></div><div id="overviewChannels"></div></div></section>
+<section id="channelPanel" hidden><h2 id="channelTitle"></h2><p id="channelContext"></p><div id="channelUsage" class="analytics-grid"></div><p>All-time channel outcomes and invoice values are unavailable.</p><p id="channelHistoryScope"></p><div id="channelPageMetrics" class="analytics-grid"></div></section>
 <section id="uploadPanel"><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
 <label id="uploadZone">Drop PDF files here or choose files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
 <label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Next scheduled batch</option></select></label>
@@ -170,13 +194,14 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere}
 <option>submitting</option><option>uncertain</option><option>extracted</option><option>routed</option></select></label>
 <label>Decision <select name="destination"><option value="">All destinations</option><option value="03_Processed">Processed</option><option value="04_Human_Review">Human Review</option><option value="05_Failed">Failed</option></select></label>
 <button>Filter</button></form>
-<ul id="records"></ul><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
+<p id="channelEmpty" hidden>No attributed invoices on this page.</p><ul id="records"></ul><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
 <div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details id="invoiceTechnical"><summary>Advanced technical details</summary><pre id="json"></pre></details></div>
 </section>
 <section id="settingsPanel" hidden><h2>Administrator operations</h2><p id="settings"></p>
 <div id="operations"></div><button id="refreshOperations" type="button">Refresh worker status</button>
 <h3>Recent manual operations</h3><ul id="operationHistory"></ul>
-<h3 id="usageHeading">Bridge expenditure</h3>
+</section><section id="usagePanel" hidden><h2 id="usageHeading">Bridge expenditure</h2>
+<p>Reported charges and estimates are shown separately. Use the filters to change the ledger scope.</p>
 <form id="usageFilter">
 <label>Period <select name="period"><option value="all">All time</option><option value="today">Today</option><option value="week">Last seven days</option><option value="month">This month</option></select></label>
 <label>Role <select name="role"><option value="">All roles</option><option value="admin">Administrator</option><option value="reviewer">Demo reviewer</option></select></label>
@@ -184,7 +209,7 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere}
 <label>Workspace ID <input name="workspace"></label>
 <label>Mode <select name="mode"><option value="">All</option><option>direct</option><option>batch</option></select></label>
 <button>Filter expenditure</button>
-</form><p id="usageSummary"></p><ul id="channels"></ul><ul id="expenditure"></ul>
+</form><div id="usageCards" class="analytics-grid"></div><p id="usageSummary"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
 <button id="demoToggle" type="button">Pause reviewer inference</button></section>
 </div>
 </div>
@@ -202,6 +227,8 @@ let csrf="", offset=0, paused=false, viewGeneration=0;
 let traces=[], selectedTrace="", traceVersion=0, stream=null, polling=null, cursor=0, seenEvents=new Set();
 let lastGroup="", timing={}, overviewEvents=new Set();
 let inspectorOpener=null;
+const channelNames={portal:"Manual Upload",drive:"Google Drive",gmail:"Gmail"};
+let selectedChannel="", usageRows=[], visibleRecords=[];
 const mobileNavigation=matchMedia("(max-width:767px)");
 const navToggle=find("navToggle"), workspaceNav=find("workspaceNav");
 try {
@@ -233,6 +260,14 @@ find("navShade").addEventListener("click",()=>{setMobileNavigation(false);navTog
 workspaceNav.addEventListener("click",event=>{
   const link=event.target.closest("a");
   if(!link)return;
+  if(link.id==="ingestionNav"){
+    event.preventDefault();
+    const links=find("ingestionLinks");
+    links.hidden=!links.hidden;
+    link.setAttribute("aria-expanded",String(!links.hidden));
+    return;
+  }
+  showChannel(link.dataset.channelLink||"");
   workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
   link.setAttribute("aria-current","location");
   if(mobileNavigation.matches){setMobileNavigation(false);navToggle.focus();}
@@ -241,7 +276,7 @@ document.addEventListener("keydown",event=>{
   if(event.key==="Escape"&&document.body.dataset.mobileNav==="open"){
     setMobileNavigation(false);navToggle.focus();
   }else if(event.key==="Tab"&&document.body.dataset.mobileNav==="open"){
-    const links=Array.from(workspaceNav.querySelectorAll("a:not([hidden])"));
+    const links=Array.from(workspaceNav.querySelectorAll("a:not([hidden])")).filter(link=>link.getClientRects().length);
     if(event.shiftKey&&document.activeElement===navToggle){
       event.preventDefault();links.at(-1).focus();
     }else if(!event.shiftKey&&document.activeElement===links.at(-1)){
@@ -333,7 +368,80 @@ function renderInvoice(data){
   if(view.duplicate_events)result.append(element("p","Recorded duplicate sightings reused this job without creating another inference request."));
   result.append(element("h4","Recommended next action"),pluralEntries(view.next_actions));
 }
+function renderMetrics(container, metrics){
+  container.replaceChildren(...metrics.map(([label,value])=>{
+    const card=element("div","");
+    card.append(element("span",label),element("strong",value??"Unavailable"));
+    return card;
+  }));
+}
+function ledgerAggregate(rows,key){
+  const values=rows.map(row=>row[key]).filter(Number.isSafeInteger);
+  return values.length?values.reduce((sum,value)=>sum+value,0):null;
+}
+function ledgerMetrics(rows){
+  const items=ledgerAggregate(rows,"known_requests");
+  const priced=ledgerAggregate(rows,"priced_documents");
+  return [
+    ["Reported expenditure",naira(ledgerAggregate(rows,"reported_minor"))],
+    ["Estimated expenditure",naira(ledgerAggregate(rows,"estimated_minor"))],
+    ["Input tokens",ledgerAggregate(rows,"input_tokens")],
+    ["Output tokens",ledgerAggregate(rows,"output_tokens")],
+    ["Total tokens",ledgerAggregate(rows,"total_tokens")],
+    ["Direct items",ledgerAggregate(rows.filter(row=>row.mode==="direct"),"known_requests")??0],
+    ["Native batch items",ledgerAggregate(rows.filter(row=>row.mode==="batch"),"known_requests")??0],
+    ["Actual charge unavailable",items===null||priced===null?null:items-priced],
+  ];
+}
+function recordSource(record){
+  return record.source||(String(record.document_id).startsWith("drive-job:")?"":"portal");
+}
+function renderChannelHistory(){
+  const rows=[...find("records").querySelectorAll("[data-record-source]")];
+  for(const row of rows)row.hidden=Boolean(selectedChannel&&row.dataset.recordSource!==selectedChannel);
+  find("channelEmpty").hidden=!selectedChannel||rows.some(row=>!row.hidden);
+  if(!selectedChannel)return;
+  renderMetrics(find("channelPageMetrics"),
+    pageOutcomeMetrics(visibleRecords.filter(record=>recordSource(record)===selectedChannel)));
+}
+function pageOutcomeMetrics(rows){
+  const records=new Map(rows.map(record=>[record.job_id,record]));
+  const routed=Array.from(records.values()).filter(record=>record.state==="routed");
+  return [
+    ["Unique jobs on this page",records.size],
+    ["Processed on this page",routed.filter(record=>record.destination==="03_Processed").length],
+    ["Human Review on this page",routed.filter(record=>record.destination==="04_Human_Review").length],
+    ["Failed on this page",routed.filter(record=>record.destination==="05_Failed").length],
+  ];
+}
+function showChannel(channel){
+  selectedChannel=channel;
+  const panel=find("channelPanel"), workspace=find("workspace");
+  panel.hidden=!channel;
+  if(channel){
+    workspace.dataset.channel=channel;
+    find("channelTitle").textContent=channelNames[channel];
+    find("channelContext").textContent=channel==="portal"
+      ?"Use the upload form to submit invoices."
+      :"Scan controls and recorded worker activity are shown below.";
+    find("channelHistoryScope").textContent="Invoice history shows records attributed to this channel on the current results page.";
+    renderMetrics(find("channelUsage"),ledgerMetrics(usageRows.filter(row=>row.source===channel)));
+  }else delete workspace.dataset.channel;
+  renderChannelHistory();
+}
 function clearPrivateView(){
+  usageRows=[];visibleRecords=[];
+  showChannel("");
+  find("ingestionLinks").hidden=true;
+  find("ingestionNav").setAttribute("aria-expanded","false");
+  find("overviewUsage").hidden=true;
+  find("invoiceMetrics").replaceChildren();
+  find("pageOutcomeMetrics").replaceChildren();
+  find("overviewUsageMetrics").replaceChildren();
+  find("overviewChannels").replaceChildren();
+  find("usageCards").replaceChildren();
+  find("channelUsage").replaceChildren();
+  find("channelPageMetrics").replaceChildren();
   setMobileNavigation(false);
   find("navToggle").hidden=true;
   find("workspaceTitle").textContent="Sign in to your workspace";find("records").replaceChildren();find("businessDetails").replaceChildren();find("preview").removeAttribute("href");find("json").textContent="";find("detailTitle").textContent="";
@@ -354,14 +462,43 @@ async function loadUsage(){
   paused=control.paused;
   find("demoToggle").textContent=paused?"Resume reviewer admissions":"Pause reviewer inference";
   const latency=t.average_latency_ms===null?"Unavailable":(t.average_latency_ms/1000).toFixed(3)+" s";
-  find("usageSummary").textContent=`Reported expenditure: ${naira(t.reported_minor)} · Estimated separately: ${naira(t.estimated_minor)} · Inference responses: ${t.known_requests} · Input/output tokens: ${t.input_tokens}/${t.output_tokens} · Average reported cost per priced document: ${naira(t.average_reported_minor)} · Average latency: ${latency}`;
-  const channels={drive:"Google Drive",gmail:"Gmail",portal:"Web upload"};
-  find("channels").replaceChildren(...Object.entries(channels).map(([source,label])=>{
-    const rows=data.expenditure.filter(row=>row.source===source);
-    return element("li",`${label} · Reported ${naira(rows.some(row=>row.reported_minor!=null)?rows.reduce((sum,row)=>sum+(row.reported_minor||0),0):null)}`);
-  }));
+  find("usageSummary").textContent=`Average reported cost per priced document: ${naira(t.average_reported_minor)} · Average latency: ${latency}`;
+  usageRows=data.expenditure;
+  renderMetrics(find("usageCards"),ledgerMetrics(usageRows));
+  const batch=usageRows.filter(row=>row.mode==="batch"), direct=usageRows.filter(row=>row.mode==="direct");
+  renderMetrics(find("overviewUsageMetrics"),[
+    ["Reported expenditure",naira(ledgerAggregate(usageRows,"reported_minor"))],
+    ["Estimated batch expenditure",naira(ledgerAggregate(batch,"estimated_minor"))],
+    ["Total tokens",ledgerAggregate(usageRows,"total_tokens")],
+    ["Direct inference items",ledgerAggregate(direct,"known_requests")??0],
+    ["Native batch items",ledgerAggregate(batch,"known_requests")??0],
+    ["Batch charge unavailable",batch.length
+      ?ledgerAggregate(batch,"known_requests")-ledgerAggregate(batch,"priced_documents"):0],
+  ]);
+  find("overviewUsage").hidden=false;
+  const table=element("table",""), head=table.createTHead().insertRow(), body=table.createTBody();
+  table.setAttribute("aria-label","Bridge usage by ledger source");
+  for(const label of ["Ledger source","Reported expenditure","Input tokens","Output tokens"]){
+    const cell=element("th",label);cell.scope="col";head.append(cell);
+  }
+  const sourceGroups=Object.entries(channelNames);
+  const unknown=usageRows.filter(row=>!Object.hasOwn(channelNames,row.source));
+  if(unknown.length)sourceGroups.push(["unknown","Unattributed"]);
+  for(const [source,label] of sourceGroups){
+    const rows=source==="unknown"?unknown:usageRows.filter(row=>row.source===source);
+    const line=body.insertRow();
+    for(const value of [label,naira(ledgerAggregate(rows,"reported_minor")),
+      ledgerAggregate(rows,"input_tokens"),ledgerAggregate(rows,"output_tokens")])
+      line.insertCell().textContent=value??"Unavailable";
+  }
+  const wrap=element("div","");wrap.className="table-wrap";wrap.tabIndex=0;wrap.append(table);
+  find("overviewChannels").replaceChildren(wrap);
+  find("channels").replaceChildren(...[["Direct",direct],["Native batch",batch]].map(([label,rows])=>
+    element("li",label+" · "+(ledgerAggregate(rows,"known_requests")??0)+" items · Reported "+
+      naira(ledgerAggregate(rows,"reported_minor"))+" · Estimated "+naira(ledgerAggregate(rows,"estimated_minor")))));
+  if(selectedChannel)showChannel(selectedChannel);
   find("expenditure").replaceChildren(...data.expenditure.map(row=>element("li",
-    `${row.model} · ${channels[row.source]||row.source} · ${row.mode} · ${row.role} · ${row.known_requests} responses · Reported ${naira(row.reported_minor)} · Estimated ${naira(row.estimated_minor)}`)));
+    `${row.model} · ${channelNames[row.source]||"Unattributed"} · ${row.mode} · ${row.role} · ${row.known_requests} responses · Reported ${naira(row.reported_minor)} · Estimated ${naira(row.estimated_minor)}`)));
   if(!data.expenditure.length)find("expenditure").append(element("li","No matching inference usage."));
 }
 function runtimeTime(seconds,zone){
@@ -377,7 +514,7 @@ async function loadOperations(){
   const time=seconds=>runtimeTime(seconds,data.timezone);
   find("settings").textContent=`${runtime.online?"Worker online":"Worker offline"} · Scheduler ${runtime.scheduler_enabled?"enabled":"disabled or unavailable"} · Last heartbeat: ${time(runtime.heartbeat)} · Active reviewer attempts: ${data.active_jobs}`;
   find("operations").replaceChildren(...Object.entries(data.actions).map(([key,label])=>{
-    const row=document.createElement("div");
+    const row=document.createElement("div");row.dataset.operation=key;
     const button=element("button",label);
     const config=runtime.operations?.[key];
     const task=runtime.tasks?.[key];
@@ -398,7 +535,8 @@ async function loadOperations(){
         await loadOperations();
       }catch(error){message(error.message);button.disabled=false}
     };
-    row.append(button,element("p",unavailable||[
+    row.append(button,element("p",[
+      unavailable,
       task?.status?"Last scheduled status: "+task.status:"",
       "Last successful run: "+time(task?.succeeded_at),
       config?.next_at?"Next scheduled run: "+time(config.next_at):"",
@@ -410,6 +548,7 @@ async function loadOperations(){
   }));
   find("operationHistory").replaceChildren(...data.requests.map(item=>{
     const row=element("li",`${data.actions[item.action]} · ${item.state} · ${time(item.requested)} `);
+    row.dataset.operation=item.action;
     const button=element("button","Inspect operation");
     button.onclick=()=>openInspector(item.id);
     row.append(button);return row;
@@ -437,11 +576,18 @@ async function load({background=false}={}){
   csrf=state.csrf;
   find("loginPanel").hidden=true;find("workspace").hidden=false;find("logout").hidden=false;find("inspect").hidden=false;
   find("workspaceTitle").textContent=state.role==="admin"?"Administrator Workspace":"Reviewer Workspace";
-  find("opsNav").hidden=find("usageNav").hidden=state.role!=="admin";
+  find("opsNav").hidden=find("usageNav").hidden=find("ingestionNav").hidden=state.role!=="admin";
+  find("usagePanel").hidden=state.role!=="admin";
+  renderMetrics(find("invoiceMetrics"),[
+    ["Unique invoice jobs",Object.values(state.counts).reduce((sum,count)=>sum+count,0)],
+    ["Routed jobs",state.counts.routed],
+    ["Duplicate sightings in records",state.duplicate_sightings],
+  ]);
   find("navToggle").hidden=false;
 
   const recordsChanged=JSON.stringify(traces)!==JSON.stringify(state.records);
-  traces=state.records;
+  traces=state.records;visibleRecords=state.records;
+  renderMetrics(find("pageOutcomeMetrics"),pageOutcomeMetrics(visibleRecords));
   find("counts").replaceChildren(...Object.entries(state.counts).map(([name,count])=>{
     const card=element("div",states[name]||name);card.append(element("strong",count));return card;
   }));
@@ -464,6 +610,7 @@ async function load({background=false}={}){
   if(!background||recordsChanged) {
     find("records").replaceChildren(...state.records.map(record=>{
     const row=element("li","");row.className="row";
+    row.dataset.recordSource=recordSource(record);
     const title=element("div",""), meta=element("div","");meta.className="record-meta";
     const badge=element("span",destinations[record.destination]||states[record.state]);badge.className="state-badge";
     badge.dataset.tone=record.destination==="03_Processed"?"good":record.destination==="05_Failed"?"failed"
@@ -489,7 +636,8 @@ async function load({background=false}={}){
     inspect.onclick=()=>openInspector("job:"+record.job_id);
     row.append(button," ",inspect);return row;
   }));
-    if(!state.records.length)find("records").append(element("li","No invoices match."));
+    renderChannelHistory();
+    if(!state.records.length&&!selectedChannel)find("records").append(element("li","No invoices match."));
   }
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
   find("settingsPanel").hidden=state.role!=="admin";

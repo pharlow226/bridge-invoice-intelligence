@@ -28,3 +28,6 @@ This stage does not add new charts, metrics, workflow states or administrative a
 - The homepage, privacy and terms fit all seven widths. Six representative text and status contrast pairs passed a 4.5:1 check. Chromium inspection is local and does not stand in for hosted assistive-technology testing.
 - Visual inspection found the mobile header wrapping over the drawer. The header was corrected and the final browser assertions check the height at all widths. Screenshots of invoice content omit the sticky header in the report-only crop to keep it from covering evidence. Full-page captures retain the real header.
 - Each verified report uses persisted evidence, apart from the labelled uncertain fixture. No Bridge inference or batch was submitted and there was no additional expenditure.
+
+
+Keep paginated channel outcomes, workspace totals and filtered ledger usage explicitly scoped. See [dashboard metric availability](DASHBOARD_METRIC_AVAILABILITY.md).

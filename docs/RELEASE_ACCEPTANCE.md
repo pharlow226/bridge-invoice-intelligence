@@ -281,3 +281,6 @@ The mandatory natural-language report check is recorded in [invoice report accep
 
 
 Stage 8B local visual and regression evidence is recorded in [UI acceptance](STAGE_8B_UI_ACCEPTANCE.md). Hosted acceptance and deployment approval remain open.
+
+
+Keep paginated channel outcomes, workspace totals and filtered ledger usage explicitly scoped. See [dashboard metric availability](DASHBOARD_METRIC_AVAILABILITY.md).

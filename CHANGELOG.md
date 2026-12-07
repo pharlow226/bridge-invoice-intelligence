@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Added administrator ingestion views and source- and mode-attributed ledger analytics from existing portal responses.
+
+### 2026-12-08
+
 - Refined the sign-in, administrator and reviewer screens with a collapsible workspace shell, a mobile navigation drawer, consistent financial tables and semantic status labels.
 
 ### 2026-12-08

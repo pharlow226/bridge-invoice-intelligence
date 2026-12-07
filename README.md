@@ -168,3 +168,6 @@ The Stage 8A release candidate explains tax-rate discrepancies separately from i
 The local portal uses a responsive workspace shell and a readable saved invoice report. The [UI acceptance report](docs/STAGE_8B_UI_ACCEPTANCE.md) records browser evidence. Authenticated captures are kept with private review materials.
 
 ![Bridge Invoice Intelligence sign-in screen](docs/images/portal-sign-in.png)
+
+
+Administrator ingestion views show authorized history and Bridge ledger usage by channel. See the [dashboard metric availability matrix](docs/DASHBOARD_METRIC_AVAILABILITY.md) for current-page and all-time scope distinctions.

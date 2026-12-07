@@ -248,3 +248,6 @@ The mandatory natural-language report check is recorded in [invoice report accep
 ## Stage 8B presentation
 
 The isolated UI branch refreshes the existing portal and the public palette. See [UI acceptance](STAGE_8B_UI_ACCEPTANCE.md) and [design rules](UI_DESIGN_RULES.md).
+
+
+Keep paginated channel outcomes, workspace totals and filtered ledger usage explicitly scoped. See [dashboard metric availability](DASHBOARD_METRIC_AVAILABILITY.md).

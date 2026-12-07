@@ -11,3 +11,6 @@ Present the saved invoice interpretation before technical evidence. Keep the san
 Use visible focus, labelled controls, consistent close actions and readable contrast. Test authenticated desktop, tablet and mobile views using saved synthetic evidence. Include both rail states, mobile navigation, the report, the inspector, and before and after screenshots. Keep authenticated screenshots and operational evidence in ignored local storage.
 
 These design rules apply only to presentation. Preserve authorization, API contracts, financial logic, event semantics, and all deployment and approval gates.
+
+
+Keep paginated channel outcomes, workspace totals and filtered ledger usage explicitly scoped. See [dashboard metric availability](DASHBOARD_METRIC_AVAILABILITY.md).
