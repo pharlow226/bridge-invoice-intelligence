@@ -188,3 +188,14 @@ Local administrator authentication, structured JSON details, Gmail provenance an
 Credential initialization and refresh measured 2,863 ms combined, workflow folder verification 3,870 ms and the verified Drive download 3,379 ms in the read-only preview. New non-sensitive stage timing covers verified download, move to Processing and post-move verification. Worker and provider timing remains pending the paid test.
 
 The protected PDF route currently returns 404 for administrator Drive-only jobs, and CSV export omits them. Detail and trace are available. Track those separately from the billable gate and preserve the worker-only administrator OAuth boundary when adding the download path.
+
+## Mandatory portal usability acceptance before release
+
+Finish the currently approved live backend acceptance gates before implementing the dedicated portal refinement. Refine the existing authenticated portal and preserve the public site's green, white and neutral visual language. Verify accessible keyboard interaction and mobile, tablet and desktop layouts.
+
+- Reviewer workspace: use plain financial language, status and next actions, grounded invoice totals, searchable history, drag-and-drop PDF upload, immediate or scheduled processing choices, workspace-scoped expenditure, and clear availability and error states. Read all upload, allowance, reset and retention limits from authenticated runtime settings.
+- Administrator workspace: keep operational navigation for invoices, intake, queue, batch, Human Review, expenditure, integration health, scheduling and settings. Enforce administrator permissions on the server.
+- Invoice details: use a structured view with supplier, dates, line items, totals, validation, missing and ambiguous fields, independent AI and backend decisions, and authorized PDF preview or download. Offer optional authorized raw JSON. Describe the multiple-tax example as extracted tax information requiring verification.
+- Under the Hood: default reviewers to a business overview derived from persisted events. Provide a technical view with timestamps, durations, model, tokens, request ID and expenditure. Distinguish queue wait, worker duration and inference latency. Verify live updates, reconnect, history and independent scrolling.
+- Preserve APIs, state machine, role and workspace isolation, credential boundaries, retention, idempotency and quota enforcement. Keep Drive references and internal billing attempt IDs private. Show only measured metrics, recorded events and functioning controls.
+- Before release, verify authentication, uploads, filters, details, PDF access, inspector, expenditure, permissions and responsive layouts. Capture screenshots, run the full regression suite and synchronize public and private project materials.

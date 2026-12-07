@@ -129,3 +129,7 @@
 ## 2026-12-07 — Administrator direct-processing preflight
 
 - Verified the queued Rivermark original, scoped manual operation and current Bridge pricing. Added Drive preparation timing events.
+
+## 2026-12-07 — Portal release acceptance
+
+- Made the reviewer and administrator usability, responsive layout and authorization checks mandatory before release.
