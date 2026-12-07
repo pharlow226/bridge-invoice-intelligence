@@ -141,3 +141,7 @@
 ## 2026-12-07 — Live administrator direct processing
 
 - Verified one successful Gmail-origin invoice, deterministic arithmetic, Processed routing and replay. Fixed protected administrator downloads and canonical CSV export across intake channels.
+
+## 2026-12-07 — Historical administrator original
+
+- Restored the Arovia protected download by verifying and caching its original PDF. Recorded execution-selector and historical-record presentation requirements.

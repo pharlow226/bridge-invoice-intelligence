@@ -195,3 +195,9 @@ Cover authentication, administrator and reviewer dashboards, human-readable job 
 
 - [x] Verify one live Gmail-origin administrator direct inference, Processed routing, protected download, canonical CSV and duplicate replay.
 - [ ] Verify native PDF batch preflight and obtain single-batch-item approval.
+
+### Execution selection and historical records
+
+- [ ] Label executions with supplier and invoice reference when known. Show original source, filename and status as secondary information. Use Administrator Workspace as the administrator view title.
+- [ ] Show the saved result for earlier invoices without detailed stage events. Explain that detailed tracking was unavailable for that run. Preserve genuine later events and never reconstruct a historical timeline from the saved result.
+- [x] Restore Arovia's historical protected administrator download from the verified Human Review original.
