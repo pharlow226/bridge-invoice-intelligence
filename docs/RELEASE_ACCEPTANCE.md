@@ -253,3 +253,8 @@ The provider returned 817 input tokens, 342 output tokens and 1,159 total tokens
 For the workload preflight, validate the frozen prompt, model and 16-field contract. Use practice cases only to check import and scoring. Keep held-out answers private and separate from model selection. Report extractable field agreement, deterministic decision agreement, time and cost independently. Obtain separate approval for the first paid workload run before optimisation or Live Name changes.
 
 During portal refinement, map durable batch states to Scheduled processing, Processing, Complete or Needs attention. Derive these statuses from stored events. In the plain-language view, report the extracted and calculated tax and totals, and recommend comparing the figures with the original. Keep technical identifiers, provider waiting time and application processing time in the authorized inspector.
+
+
+## Native workload evaluation gate
+
+Local dataset integrity and live saved schema inspection passed. Practice import, provider baseline-only execution, billing checks and independent held-out evaluation remain open. See the [Stage 7A preflight](BRIDGE_WORKLOAD_PREFLIGHT.md).

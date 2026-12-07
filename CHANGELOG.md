@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-07
+
+- Verified the saved Bridge workload schema and synthetic fixture integrity. Prepared the practice-only import and recorded annotation gaps, scoring rules and the paid baseline approval gate.
+
 ### 2026-12-06
 
 - Ran one approved Bridge PDF request. All 16 keys validated and Decimal checks passed. Recorded two review-field mismatches, 2.601 seconds latency, 1,159 reported tokens, and NGN 1.74 reply-reported cost. The source invoice stayed in Drive.

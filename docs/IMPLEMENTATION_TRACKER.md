@@ -216,3 +216,8 @@ Group persisted events by individual operation or attempt. Show document history
 - [x] Verify completed native PDF batch, deterministic Human Review routing, protected download and zero-work reconciliation replay.
 - [ ] Verify native workload preflight and secure separate approval for paid execution.
 - [ ] Confirm actual batch billing if Bridge exposes a scoped reconciliation field.
+
+
+## Stage 7A workload preflight
+
+Saved Bridge task schema and model verified through GET requests. All 20 fixture hashes verified locally and 13 practice cases prepared offline. Baseline evaluation awaits the provider grading, request and pricing checks in the [preflight report](BRIDGE_WORKLOAD_PREFLIGHT.md).

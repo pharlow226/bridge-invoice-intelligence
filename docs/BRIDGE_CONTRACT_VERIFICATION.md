@@ -35,3 +35,8 @@ Use the [console checklist](BRIDGE_CONSOLE_VERIFICATION_CHECKLIST.md) to collect
 5. Live Names view showing the name and active and fallback configs if deployed, or the empty state.
 
 Redact keys, account details, balances, real documents and raw attachment data. The public PDF chat contract is sufficient to plan an explicit-model smoke call independently of the saved AI Task. Task-equivalent classification and import still depend on console evidence.
+
+
+## 7 December 2026 workload recheck
+
+Authenticated GET requests located the existing task and verified the saved 16-field schema, baseline model and single pilot case. The [preflight report](BRIDGE_WORKLOAD_PREFLIGHT.md) records current evidence and replaces the older material above where the findings differ.

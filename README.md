@@ -2,34 +2,28 @@
 
 Bridge Invoice Intelligence is an independent demonstration for processing supplier invoices in inconsistent formats. The design uses Bridge by Wekoya for document inference and classification, then Python for deterministic financial checks and human review routing.
 
-**Planned public website** [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com).
-
-The current implementation includes FastAPI branding pages and health endpoint, live Bridge PDF inference and Google Drive checks with a synthetic invoice, a reproducible practice dataset, and a standalone SQLite job repository. Native evaluation and optimisation, broader production validation and routing, and scheduling remain pending. See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
+**Project website** [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com).
 
 ## Architecture
 
-Finance staff can upload invoices directly to the dedicated Google Drive inbox. A planned, optional Gmail module will copy eligible supplier attachments to the same inbox. Direct Drive intake needs no Gmail credentials, and mailbox failures must leave it available. Both channels share one Python and SQLite job queue, one Bridge extraction path, and the same financial checks, human review, routing and reports. [Architecture and decisions](docs/ARCHITECTURE.md)
+Administrator invoices arrive through Google Drive, Gmail or the authenticated portal. Reviewers upload through the portal into isolated Drive workspaces. All three intake channels use the same Python and SQLite job engine, Bridge extraction, Decimal validation, routing and audit history. The optional Gmail module keeps its own authorization and discovery checkpoint. [Architecture](docs/ARCHITECTURE.md)
 
-The shared design preserves Drive revisions and, for future email intake, mailbox, message and attachment identifiers. SHA-256 links identical bytes across channels to one canonical job while retaining each sighting. Different bytes with matching supplier and invoice number require business-duplicate or correction review. Python owns Decimal-based financial checks. This workflow has no payment execution path.
+SHA-256 links identical bytes to one canonical job within an authorized workspace while preserving each sighting. Matching supplier and invoice identifiers across different bytes trigger business-duplicate review. Atomic claims and lease fencing protect state updates. Uncertain submissions require reconciliation, and a Drive routing retry can reuse the saved extraction. Exactly-once provider execution is unverified. [Processing contract](docs/IDEMPOTENCY_AND_CONCURRENCY_CONTRACT.md)
 
 ## Implementation status
 
 | Capability | Evidence |
 | --- | --- |
-| Public pages and health | Implemented and tested locally |
-| Direct Google Drive operations | Live-verified with one synthetic PDF |
-| SQLite identity, claims and fencing | Implemented and tested locally with mocked inference |
-| Bridge extraction | One live PDF response, all 16 fields schema-valid. JPEG remains mock-tested |
-| Gmail invoice intake | Planned as an optional module after the Drive-first release |
-| Financial validation, native evaluation, scheduling and operational reports | Planned. Automated processing stays disabled |
+| Drive and Gmail intake | Controlled live OAuth, discovery, transfer and replay verified locally |
+| Authenticated portal | Controlled live administrator and reviewer workflows, isolated reviewer Drive storage and retention |
+| Direct Bridge inference | Three controlled live PDF requests covering processed and human review outcomes |
+| Native Bridge batch | One live PDF item submitted, reconciled and routed with protected download and reporting |
+| Native workload evaluation | Saved schema checked remotely and practice import prepared offline. Baseline and optimisation pending |
+| Hosting | Public site available. Hosted worker, continuous scheduling and restart recovery await acceptance |
 
 ## Verified reliability
 
-**66 tests passed locally.** A controlled test sent 100 duplicate invoice sightings across 10 concurrent threads and produced **one processing job, one mocked inference request, and one stored extraction**. A separate live Drive check refreshed OAuth, verified seven folders across four initialization calls, and uploaded, discovered, downloaded, and moved one synthetic PDF. No Bridge inference was called. [Live Drive verification](docs/DRIVE_INTEGRATION_VERIFICATION_REPORT.md#stage-4b-live-drive-results)
-
-The SQLite repository deduplicates identical bytes and repeated Drive file revisions. Atomic claims and fencing tokens prevent stale workers from committing results. Uncertain Bridge submissions enter quarantine for reconciliation, and extraction persistence is separate from Drive routing. Cross-process claims, business duplicate detection across different documents, native batch reconciliation, and end-to-end recovery remain activation gates. Exactly-once external execution is unverified. [Concurrency verification](docs/CONCURRENCY_VERIFICATION_REPORT.md) · [Failure recovery](docs/FAILURE_RECOVERY_REPORT.md)
-
-The one approved Bridge call completed in **2.601 s** with **1,159 reported tokens** and **NGN 1.74 reported cost**. Printed arithmetic passed. Thirteen of fifteen fields with expected values matched exactly. The two review fields differed because Bridge flagged the synthetic “NOT PAYABLE” marking. Classification accuracy is unmeasured. [Live inference report](docs/BRIDGE_LIVE_INFERENCE_REPORT.md)
+**150 tests passed locally.** Controlled live direct runs reported **NGN 4.86** in total. The native batch returned usage but did not report a charge. Its catalog-based estimate is **NGN 0.87**, with the actual ledger amount still unavailable. Across four live items Bridge reported **4,548 tokens**. [Direct inference evidence](docs/BRIDGE_LIVE_INFERENCE_REPORT.md) · [Native batch verification](docs/NATIVE_BATCH_VERIFICATION.md) · [Implementation tracker](docs/IMPLEMENTATION_TRACKER.md)
 
 ## Run locally
 
@@ -49,7 +43,7 @@ The public Dockerfile serves the branding pages on port `8000`. Leave Coolify bu
 
 The invoices and suppliers are fictional. The public checkout includes 13 practice cases. Seven held-out cases are retained privately for final evaluation, including their source data and expected answers. To regenerate the available fixtures, run `python -m evaluation.generate`. Local integrity checks assess fixtures and software behavior.
 
-Practice cases are intended for native Bridge evaluation and optimisation after workload multimodal support is confirmed. Held-out cases are reserved for final evaluation without tuning on them. The single smoke result does not establish dataset-wide accuracy, latency, or cost.
+The Stage 7A preflight verified all 20 fixture hashes, matched the saved Bridge AI Task schema to the Python contract, and prepared an offline import of 13 practice cases. The seven held-out cases remain private. Baseline evaluation and optimisation are pending. The 95% field-agreement target and classification accuracy remain unmeasured. See the [workload preflight and scoring methodology](docs/BRIDGE_WORKLOAD_PREFLIGHT.md).
 
 The Stage 5A contract preserves printed strings, accepts null for missing printed values, and validates the 12-label category taxonomy in Python. The saved Bridge schema was reopened and matched the Python export. The `gemini-3.5-flash-lite` baseline is saved. Classification accuracy remains unmeasured because the fixture category answers are unannotated. [Stage 5A schema review](docs/STAGE_5A_SCHEMA_ALIGNMENT.md)
 
