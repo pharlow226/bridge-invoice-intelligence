@@ -65,3 +65,7 @@ During the dedicated pre-release portal refinement, make the default administrat
 - Use the backend decision as the application outcome. Interpret successful, review, duplicate, invalid, uncertain and failed states using the evidence available. Claim reuse or avoided inference cost only when recorded. Use a generic next action where the cause is unknown. Preserve existing API contracts, authorization, retention and the 16-field schema.
 - Show supported arithmetic with extracted values, calculated values and the difference. Distinguish extracted-data inconsistencies from verified source-document errors. For the verified multiple-tax sample, explain the NGN 2,140 discrepancy without claiming the application detected a levy. Avoid invented values, legal conclusions, fraud claims or payment authorization.
 - Require regression coverage for successful processing, multiple-tax discrepancies, missing and ambiguous fields, duplicates, invalid documents, uncertain submissions and processing failures. Assert consistency with persisted decisions and zero provider requests on rendering or regeneration.
+
+## Execution timing presentation
+
+Separate full document history, individual operations and duplicate sightings. Display manual wait, worker duration, provider latency and routing duration only from recorded intervals. Preserve start and completion semantics and label historical results without stage evidence.

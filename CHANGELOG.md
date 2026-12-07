@@ -145,3 +145,7 @@
 ## 2026-12-07 — Historical administrator original
 
 - Restored the Arovia protected download by verifying and caching its original PDF. Recorded execution-selector and historical-record presentation requirements.
+
+## 2026-12-07 — Administrator acceptance and native batch preview
+
+- Rechecked live protected PDFs, canonical CSV and cross-channel duplicate evidence. Prepared a hash-verified one-item native PDF batch payload with no provider submission.

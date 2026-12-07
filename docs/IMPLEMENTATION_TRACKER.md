@@ -201,3 +201,11 @@ Cover authentication, administrator and reviewer dashboards, human-readable job 
 - [ ] Label executions with supplier and invoice reference when known. Show original source, filename and status as secondary information. Use Administrator Workspace as the administrator view title.
 - [ ] Show the saved result for earlier invoices without detailed stage events. Explain that detailed tracking was unavailable for that run. Preserve genuine later events and never reconstruct a historical timeline from the saved result.
 - [x] Restore Arovia's historical protected administrator download from the verified Human Review original.
+
+- [x] Reverify administrator protected originals, canonical CSV and cross-channel duplicate evidence.
+- [x] Complete read-only native PDF batch envelope preview.
+- [ ] Approve one live native PDF batch item and reconcile its result.
+
+### Mandatory execution timing presentation
+
+Group persisted events by individual operation or attempt. Show document history span and duplicate sightings separately from manual wait, worker time, Bridge inference and routing. Preserve start and completion semantics. Rivermark's observed history span was 37,214,860 ms. Its durable manual operation waited 769 seconds and ran for 21 seconds at one-second timestamp resolution. The claim-to-completion interval was 16,007 ms, including 2,399 ms Bridge inference and a 5,261 ms recorded routing span. The older Arovia record shows only saved results and actually recorded events.

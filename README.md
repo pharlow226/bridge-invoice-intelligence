@@ -150,3 +150,5 @@ On 7 December 2026 the approved Rivermark administrator queue submitted one nati
 One routed job and one Gmail-origin usage entry persisted. The final Drive parent and SHA-256 matched. Administrator details and the execution trace remained available. The protected PDF response matched the fixture, and CSV contained the canonical job once. Uploading the same bytes through the portal reused the job, original Drive reference, Gmail provenance and charge. Reopening the local application on the same data preserved the result. No additional inference was made during verification.
 
 [Administrator direct verification](docs/ADMIN_DIRECT_VERIFICATION.md)
+
+Live administrator acceptance confirmed one Gmail-origin job across Gmail, Drive and portal sightings, with five recorded duplicate-content events and one reported charge. Across three synthetic direct runs, Bridge reported NGN 4.86. [Administrator verification](docs/ADMIN_DIRECT_VERIFICATION.md)

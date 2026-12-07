@@ -27,3 +27,18 @@ The existing Gmail-origin practice invoice-015 job is queued, matches its fixtur
 The full local suite passed 150 tests, including administrator download and CSV coverage across all three intake channels. Four public branding checks passed after the website copy update.
 
 The historical Arovia original was separately retrieved from its existing Human Review folder, verified against the practice fixture SHA-256, and backfilled into the administrator's protected download store. The running portal returned HTTP 200 and exact bytes. The read-only check made no Bridge request or Drive move. Rivermark's running details and persisted inspector history were exported to ignored private files.
+
+Final administrator acceptance rechecked the running portal. It returned four distinct canonical CSV jobs, and authenticated downloads of Rivermark and historical Arovia matched their original SHA-256 values. Rivermark retained one extraction, one reported usage entry, one original Drive reference and Gmail provenance alongside Drive and portal sightings. The 64 persisted events include five duplicate-content events. The earlier controlled reupload and local portal restart preserved the result without inference, extra expenditure or another original. Field agreement remains 11 of 11 source-verifiable top-level values. The four clean-fixture review and completeness signals agreed. Category was unscored.
+
+The three direct canaries total NGN 4.86 reported, with an observed mean of NGN 1.62, mean inference latency of 2.605 seconds, 2,451 input tokens and 938 output tokens. These are measurements from three synthetic PDFs.
+
+### Mandatory execution timing presentation
+
+Group persisted events by individual operation or attempt. Show document history span and duplicate sightings separately from manual wait, worker time, Bridge inference and routing. Preserve start and completion semantics. Rivermark's observed history span was 37,214,860 ms. Its durable manual operation waited 769 seconds and ran for 21 seconds at one-second timestamp resolution. The claim-to-completion interval was 16,007 ms, including 2,399 ms Bridge inference and a 5,261 ms recorded routing span. The older Arovia record shows only saved results and actually recorded events.
+
+## Native PDF batch dry preflight
+
+The existing Gmail-origin practice invoice-015 is queued with no prior outcome or recorded Bridge submission. The live Drive inbox PDF matched the practice metadata SHA-256. The offline 4,718-byte batch envelope uses gemini-3.5-flash-lite, one keyed PDF item, the existing extraction prompt and a 1,500-token output cap. The fixture expects Human Review. The provider transport was blocked and the production job was left untouched.
+
+Next gate: approve one billable native batch item. Isolate the selected job in batch mode, post once, persist the returned ID and reconcile only that ID. Use status and results GET requests. Preserve Gmail provenance, protected download and canonical reporting. Quarantine ambiguous submission outcomes. Bridge documents half-price Gemini batch processing with a temporary authorization hold. Actual native PDF compatibility, latency and charge remain unverified. [Bridge batch contract](https://bridge.wekoya.tech/docs/batches)
+The full regression suite passed 150 tests. Four branding checks passed after the website copy update.
