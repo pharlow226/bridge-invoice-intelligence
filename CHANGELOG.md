@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Moved execution inspection into invoice context and organized available intake history under channel tabs and System logs.
+
+### 2026-12-08
+
 - Added administrator ingestion views and source- and mode-attributed ledger analytics from existing portal responses.
 
 ### 2026-12-08

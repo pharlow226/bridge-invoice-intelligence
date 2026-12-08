@@ -23,6 +23,11 @@ def test_workspace_navigation_and_technical_disclosures_start_safely():
     assert controls["workspaceNav"][0] == "nav"
     for control in ("opsNav", "usageNav"):
         assert "hidden" in controls[control][1]
+    assert "inspect" not in controls
+    assert controls["detailInspector"][1]["aria-controls"] == "inspector"
+    assert "hidden" in controls["systemNav"][1]
+    assert "hidden" in controls["executionLogs"][1]
+    assert controls["channelTabs"][1]["role"] == "tablist"
     for disclosure in ("invoiceTechnical", "traceTechnical"):
         tag, attributes = controls[disclosure]
         assert tag == "details"

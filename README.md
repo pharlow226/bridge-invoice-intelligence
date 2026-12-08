@@ -171,3 +171,6 @@ The local portal uses a responsive workspace shell and a readable saved invoice 
 
 
 Administrator ingestion views show authorized history and Bridge ledger usage by channel. See the [dashboard metric availability matrix](docs/DASHBOARD_METRIC_AVAILABILITY.md) for current-page and all-time scope distinctions.
+
+
+[Ingestion history and execution inspector](docs/INGESTION_HISTORY_UI.md) describes the channel tabs, contextual drawer and authorized recent execution index.

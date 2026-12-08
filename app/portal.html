@@ -151,10 +151,25 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 #workspace[data-channel="gmail"] :is(#operations,#operationHistory) [data-operation]:not([data-operation="gmail"]) {display:none}
 #workspace[data-channel] #invoicePanel {order:4}
 #workspace[data-channel] .workspace-content {display:flex;flex-direction:column}
+
+#systemNavTitle{font-size:.73rem;font-weight:700;color:var(--muted);margin:8px 10px 2px}
+#channelTabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:14px;padding-bottom:5px}
+#channelTabs button{background:var(--surface);color:var(--ink);border-color:var(--line)}
+#channelTabs button[aria-selected="true"]{color:var(--brand);background:var(--tint);border-color:var(--brand)}
+#channelTabContent{padding-top:12px;margin-bottom:14px}
+#channelTabContent caption{text-align:left;font-weight:650;margin:0 0 6px}
+#channelTabContent th,#channelTabContent td{text-align:left}
+#channelTabContent table{min-width:max-content}
+#logsList{list-style:none;margin:0;padding:0}
+#logsList li{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:8px;gap:8px}
+#workspace[data-channel]:not([data-channel-tab="invoices"]) #invoicePanel,
+#workspace[data-channel] #operationHistory{display:none}
+#workspace[data-channel] #operationHistoryTitle{display:none}
+
 </style></head>
 <body><main>
-<header><div class="header-start"><button id="navToggle" class="icon-button button-secondary" type="button" aria-label="Workspace navigation" aria-controls="workspaceNav" aria-expanded="true" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><a class="brand" href="/">Bridge Invoice Intelligence</a></div><div class="row"><button id="inspect" aria-controls="inspector" aria-expanded="false" type="button" hidden>Under the Hood</button><button id="logout" type="button" hidden>Sign out</button></div></header>
-<h1 id="workspaceTitle">Sign in to your workspace</h1>
+<header><div class="header-start"><button id="navToggle" class="icon-button button-secondary" type="button" aria-label="Workspace navigation" aria-controls="workspaceNav" aria-expanded="true" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><a class="brand" href="/">Bridge Invoice Intelligence</a></div><div class="row"><button id="logout" type="button" hidden>Sign out</button></div></header>
+<h1 id="workspaceTitle" tabindex="-1">Sign in to your workspace</h1>
 <p id="message" role="status"></p><button id="retry" type="button" hidden>Retry workspace</button>
 <section id="loginPanel">
 <h2>Sign in</h2>
@@ -175,11 +190,23 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 <a href="#channelPanel" data-channel-link="gmail" title="Gmail"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v12H4zm0 1 8 6 8-6"/></svg><span class="nav-label">Gmail</span></a>
 </div>
 <a id="opsNav" hidden href="#settingsPanel" title="Operations"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg><span class="nav-label">Operations</span></a>
-<a id="usageNav" hidden href="#usageHeading" title="Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-4m6 4V8m6 8V4"/></svg><span class="nav-label">Expenditure</span></a></nav>
+<a id="usageNav" hidden href="#usageHeading" title="Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-4m6 4V8m6 8V4"/></svg><span class="nav-label">Expenditure</span></a>
+<div id="systemNav" class="channel-links" role="group" aria-labelledby="systemNavTitle" hidden>
+<p id="systemNavTitle" class="nav-label">System</p>
+<a href="#settingsPanel" title="Integration Health"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span class="nav-label">Integration Health</span></a>
+<a href="#settings" title="Scheduler"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8v5l3 2M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><span class="nav-label">Scheduler</span></a>
+<a id="logsNav" href="#executionLogs" title="Execution Logs"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg><span class="nav-label">Execution Logs</span></a>
+<a href="#demoToggle" title="Settings"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg><span class="nav-label">Settings</span></a>
+</div></nav>
 <button id="navShade" type="button" tabindex="-1" aria-label="Close navigation" hidden></button>
 <div class="workspace-content">
 <section id="overview"><h2>Overview</h2><div id="invoiceMetrics" class="analytics-grid"></div><p>All-time outcome totals and invoice value are unavailable.</p><div id="counts"></div><h3>Current invoice page</h3><div id="pageOutcomeMetrics" class="analytics-grid"></div><p id="cost"></p><p id="allowance"></p><div id="overviewUsage" hidden><h3>Bridge resource consumption</h3><p>Usage reflects the expenditure filters.</p><div id="overviewUsageMetrics" class="analytics-grid"></div><div id="overviewChannels"></div></div></section>
-<section id="channelPanel" hidden><h2 id="channelTitle"></h2><p id="channelContext"></p><div id="channelUsage" class="analytics-grid"></div><p>All-time channel outcomes and invoice values are unavailable.</p><p id="channelHistoryScope"></p><div id="channelPageMetrics" class="analytics-grid"></div></section>
+<section id="channelPanel" hidden><h2 id="channelTitle"></h2><p id="channelContext"></p>
+<div id="channelTabs" role="tablist" aria-label="Ingestion views"></div>
+<div id="channelTabContent" role="tabpanel" tabindex="0" hidden></div>
+<div id="channelUsage" class="analytics-grid"></div><p>All-time channel outcomes and invoice values are unavailable.</p>
+<p id="channelHistoryScope"></p><div id="channelPageMetrics" class="analytics-grid"></div></section>
+<section id="executionLogs" hidden><h2>Execution logs</h2><p>Recent executions available to this administrator workspace.</p><p id="logsStatus" role="status"></p><ul id="logsList"></ul></section>
 <section id="uploadPanel"><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
 <label id="uploadZone">Drop PDF files here or choose files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
 <label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Next scheduled batch</option></select></label>
@@ -195,11 +222,11 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 <label>Decision <select name="destination"><option value="">All destinations</option><option value="03_Processed">Processed</option><option value="04_Human_Review">Human Review</option><option value="05_Failed">Failed</option></select></label>
 <button>Filter</button></form>
 <p id="channelEmpty" hidden>No attributed invoices on this page.</p><ul id="records"></ul><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
-<div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details id="invoiceTechnical"><summary>Advanced technical details</summary><pre id="json"></pre></details></div>
+<div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><button id="detailInspector" class="button-secondary" type="button" aria-controls="inspector" aria-expanded="false">Under the Hood</button><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details id="invoiceTechnical"><summary>Advanced technical details</summary><pre id="json"></pre></details></div>
 </section>
 <section id="settingsPanel" hidden><h2>Administrator operations</h2><p id="settings"></p>
 <div id="operations"></div><button id="refreshOperations" type="button">Refresh worker status</button>
-<h3>Recent manual operations</h3><ul id="operationHistory"></ul>
+<h3 id="operationHistoryTitle">Recent manual operations</h3><ul id="operationHistory"></ul>
 </section><section id="usagePanel" hidden><h2 id="usageHeading">Bridge expenditure</h2>
 <p>Reported charges and estimates are shown separately. Use the filters to change the ledger scope.</p>
 <form id="usageFilter">
@@ -229,6 +256,13 @@ let lastGroup="", timing={}, overviewEvents=new Set();
 let inspectorOpener=null;
 const channelNames={portal:"Manual Upload",drive:"Google Drive",gmail:"Gmail"};
 let selectedChannel="", usageRows=[], visibleRecords=[];
+let channelTab="invoices", operationSnapshot=null;
+let executionLabel="Under the Hood";
+const channelViews={
+  portal:[["invoices","Invoices"],["history","Upload History"]],
+  drive:[["invoices","Invoices"],["history","Scan History"],["routing","Folder Routing"]],
+  gmail:[["invoices","Invoices"],["history","Scan History"],["skipped","Skipped Attachments"]],
+};
 const mobileNavigation=matchMedia("(max-width:767px)");
 const navToggle=find("navToggle"), workspaceNav=find("workspaceNav");
 try {
@@ -238,7 +272,7 @@ function setMobileNavigation(open){
   document.body.dataset.mobileNav=open?"open":"closed";
   find("navShade").hidden=!open;
   document.querySelector(".workspace-content").inert=open;
-  for(const id of ["inspect","logout"])find(id).inert=open;
+  find("logout").inert=open;
   document.querySelector("header .brand").inert=open;
   navToggle.setAttribute("aria-expanded",String(mobileNavigation.matches?open:document.body.dataset.rail!=="collapsed"));
 }
@@ -268,6 +302,8 @@ workspaceNav.addEventListener("click",event=>{
     return;
   }
   showChannel(link.dataset.channelLink||"");
+  find("executionLogs").hidden=link.id!=="logsNav";
+  if(link.id==="logsNav")loadExecutionLogs();
   workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
   link.setAttribute("aria-current","location");
   if(mobileNavigation.matches){setMobileNavigation(false);navToggle.focus();}
@@ -415,6 +451,8 @@ function pageOutcomeMetrics(rows){
   ];
 }
 function showChannel(channel){
+  if(channel!==selectedChannel)channelTab="invoices";
+  const changed=channel!==selectedChannel;
   selectedChannel=channel;
   const panel=find("channelPanel"), workspace=find("workspace");
   panel.hidden=!channel;
@@ -423,14 +461,139 @@ function showChannel(channel){
     find("channelTitle").textContent=channelNames[channel];
     find("channelContext").textContent=channel==="portal"
       ?"Use the upload form to submit invoices."
-      :"Scan controls and recorded worker activity are shown below.";
+      :"Scan controls are below. When enabled, they run the existing scan-and-process operation.";
     find("channelHistoryScope").textContent="Invoice history shows records attributed to this channel on the current results page.";
     renderMetrics(find("channelUsage"),ledgerMetrics(usageRows.filter(row=>row.source===channel)));
-  }else delete workspace.dataset.channel;
+    if(changed)buildChannelTabs();
+    renderChannelTab();
+  }else{
+    delete workspace.dataset.channel;
+    delete workspace.dataset.channelTab;
+  }
   renderChannelHistory();
 }
+function buildChannelTabs(){
+  const tabs=find("channelTabs");
+  tabs.replaceChildren(...channelViews[selectedChannel].map(([value,label])=>{
+    const tab=element("button",label);tab.type="button";tab.id="channel-"+value;
+    tab.setAttribute("role","tab");tab.setAttribute("aria-controls","channelTabContent");
+    tab.dataset.tab=value;
+    tab.addEventListener("click",()=>{channelTab=value;renderChannelTab();});
+    return tab;
+  }));
+}
+find("channelTabs").addEventListener("keydown",event=>{
+  const keys=["ArrowLeft","ArrowRight","Home","End"];
+  if(!keys.includes(event.key))return;
+  const tabs=[...find("channelTabs").querySelectorAll('[role="tab"]')];
+  const current=tabs.indexOf(document.activeElement);
+  if(current<0)return;
+  event.preventDefault();
+  const step=event.key==="ArrowLeft"?-1:1;
+  const index=event.key==="Home"?0:event.key==="End"?tabs.length-1:(current+step+tabs.length)%tabs.length;
+  tabs[index].click();tabs[index].focus();
+});
+function appendHistoryTable(panel,caption,headers,rows){
+  if(!rows.length){panel.append(element("p","No matching records are available."));return;}
+  const table=element("table",""), wrap=element("div","");
+  wrap.className="table-wrap";wrap.tabIndex=0;wrap.setAttribute("role","region");wrap.setAttribute("aria-label",caption);
+  table.createCaption().textContent=caption;
+  const heading=table.createTHead().insertRow();
+  for(const label of headers){const cell=element("th",label);cell.scope="col";heading.append(cell);}
+  const body=table.createTBody();
+  for(const values of rows){
+    const row=body.insertRow();
+    for(const value of values){
+      const cell=row.insertCell();
+      if(value instanceof Node)cell.append(value);
+      else cell.textContent=value??"Unavailable";
+    }
+  }
+  wrap.append(table);panel.append(wrap);
+}
+function renderChannelTab(){
+  if(!selectedChannel)return;
+  find("workspace").dataset.channelTab=channelTab;
+  const panel=find("channelTabContent");
+  panel.hidden=false;
+  panel.replaceChildren();
+  for(const tab of find("channelTabs").children){
+    const active=tab.dataset.tab===channelTab;
+    tab.setAttribute("aria-selected",String(active));tab.tabIndex=active?0:-1;
+    if(active)panel.setAttribute("aria-labelledby",tab.id);
+  }
+  if(channelTab==="invoices"){
+    panel.append(element("p","Use the invoice list below to open individual processing history."));
+    return;
+  }
+  const records=visibleRecords.filter(record=>recordSource(record)===selectedChannel);
+  if(selectedChannel==="portal"){
+    panel.append(element("p","Portal records on the current invoice page."));
+    appendHistoryTable(panel,"Recent uploads",["Document","Received","Mode","Status"],
+      records.map(record=>[invoiceLabel(record),record.created_at,record.mode,
+        destinations[record.destination]||states[record.state]]));
+    return;
+  }
+  if(channelTab==="routing"){
+    const routed=new Map(records.filter(record=>record.state==="routed"&&record.destination).map(record=>[record.job_id,record]));
+    panel.append(element("p","Final workflow destinations for routed Drive-origin records on this page."));
+    appendHistoryTable(panel,"Recorded destinations",["Invoice","Destination"],
+      [...routed.values()].map(record=>[invoiceLabel(record),destinations[record.destination]]));
+    return;
+  }
+  const data=operationSnapshot, task=data?.runtime.tasks?.[selectedChannel]||{};
+  const time=seconds=>seconds==null?"Unavailable":runtimeTime(seconds,data.timezone);
+  if(channelTab==="skipped"){
+    panel.append(element("p","Latest available skip counts. Attachment names and reasons are not exposed in this view."));
+    appendHistoryTable(panel,"Recorded Gmail skip counts",["Scan type","Skipped"],
+      [["Automatic",task.counts?.skipped],["Manual",task.manual_counts?.skipped]]);
+    return;
+  }
+  const automatic=task.attempted_at==null?[]:[[
+    time(task.attempted_at),"Automatic",task.status==="ok"?"Completed":"Unavailable",
+    task.counts?.inspected,task.counts?.eligible,task.counts?.skipped,task.counts?.duplicates,
+    task.counts?.uploaded,null,null,
+  ]];
+  const manual=(data?.requests||[]).filter(item=>item.action===selectedChannel).map(item=>{
+    const button=element("button","Inspect execution");button.type="button";
+    button.onclick=()=>openInspector(item.id);
+    return [time(item.started??item.requested),"Manual",item.state,
+      null,null,null,null,selectedChannel==="gmail"?item.count:null,
+      item.started!=null&&item.finished!=null?Math.max(0,item.finished-item.started)+" s":null,button];
+  });
+  panel.append(element("p","Latest recorded automatic attempt and recent manual operations."));
+  if(selectedChannel==="drive"&&task.count!=null)
+    panel.append(element("p","Latest recorded worker result count: "+task.count));
+  const next=data?.runtime.operations?.[selectedChannel]?.next_at;
+  if(next!=null)panel.append(element("p",(data.runtime.online?"Next scheduled scan: ":"Last recorded schedule: ")+time(next)));
+  appendHistoryTable(panel,"Available scan records",
+    ["Time","Trigger","Status","Inspected","Eligible","Skipped","Duplicates","Transferred","Duration","Execution"],
+    [...automatic,...manual]);
+}
+async function loadExecutionLogs(){
+  const generation=viewGeneration;
+  const target=find("logsList"), status=find("logsStatus");
+  status.textContent="Loading recent executions…";target.replaceChildren();
+  try{
+    const {traces:recent}=await api("traces");
+    if(generation!==viewGeneration||find("executionLogs").hidden)return;
+    const names=new Map(traces.map(record=>[record.job_id,invoiceLabel(record)]));
+    target.replaceChildren(...recent.map(row=>{
+      const item=element("li",names.get(row.job)||(row.job?"Invoice execution":"Intake or operation execution"));
+      const button=element("button","Inspect execution");button.type="button";
+      button.onclick=()=>openInspector(row.job?"job:"+row.job:row.execution);
+      item.append(" ",button);return item;
+    }));
+    status.textContent=recent.length?"Showing up to 30 recent records.":"No execution records available.";
+  }catch(error){if(generation===viewGeneration)status.textContent=error.message;}
+}
 function clearPrivateView(){
-  usageRows=[];visibleRecords=[];
+  usageRows=[];visibleRecords=[];operationSnapshot=null;
+  find("executionLogs").hidden=true;
+  find("systemNav").hidden=true;
+  find("logsList").replaceChildren();
+  find("logsStatus").textContent="";
+  find("channelTabContent").replaceChildren();
   showChannel("");
   find("ingestionLinks").hidden=true;
   find("ingestionNav").setAttribute("aria-expanded","false");
@@ -450,7 +613,7 @@ function clearPrivateView(){
   find("usageSummary").textContent="";find("operations").replaceChildren();find("operationHistory").replaceChildren();
 }
 function signOutView(){
-  viewGeneration++;csrf="";closeInspector();selectedTrace="";traces=[];find("inspect").hidden=true;clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
+  viewGeneration++;csrf="";closeInspector();selectedTrace="";traces=[];clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
 }
 const naira=minor=>minor===null?"Unavailable":"NGN "+(minor/100).toFixed(2);
 async function loadUsage(){
@@ -510,12 +673,14 @@ async function loadOperations(){
   const generation=viewGeneration;
   const data=await api("admin/operations");
   if(generation!==viewGeneration)return;
+  operationSnapshot=data;
+  renderChannelTab();
   const runtime=data.runtime;
   const time=seconds=>runtimeTime(seconds,data.timezone);
   find("settings").textContent=`${runtime.online?"Worker online":"Worker offline"} · Scheduler ${runtime.scheduler_enabled?"enabled":"disabled or unavailable"} · Last heartbeat: ${time(runtime.heartbeat)} · Active reviewer attempts: ${data.active_jobs}`;
   find("operations").replaceChildren(...Object.entries(data.actions).map(([key,label])=>{
     const row=document.createElement("div");row.dataset.operation=key;
-    const button=element("button",label);
+    const button=element("button",key==="gmail"?"Scan Inbox":key==="drive"?"Scan Drive":label);
     const config=runtime.operations?.[key];
     const task=runtime.tasks?.[key];
     const counts=task?.manual_counts||task?.counts;
@@ -539,7 +704,7 @@ async function loadOperations(){
       unavailable,
       task?.status?"Last scheduled status: "+task.status:"",
       "Last successful run: "+time(task?.succeeded_at),
-      config?.next_at?"Next scheduled run: "+time(config.next_at):"",
+      config?.next_at?(runtime.online?"Next scheduled run: ":"Last recorded schedule: ")+time(config.next_at):"",
       task?.count!=null?"Last result count: "+task.count:"",
       key==="batch_poll"&&runtime.active_batches!=null?"Active batches: "+runtime.active_batches:"",
       key==="gmail"&&counts ? `${counts.messages} messages · ${counts.inspected} attachments inspected · ${counts.eligible} eligible · ${counts.uploaded} uploaded · ${counts.skipped} skipped · ${counts.review} intake review · ${counts.duplicates} duplicates · ${counts.previous} already seen` : "",
@@ -574,10 +739,12 @@ async function load({background=false}={}){
     find("batchAvailability").textContent+=" Existing batch jobs stay queued until scheduling resumes.";
   }
   csrf=state.csrf;
-  find("loginPanel").hidden=true;find("workspace").hidden=false;find("logout").hidden=false;find("inspect").hidden=false;
+  find("loginPanel").hidden=true;find("workspace").hidden=false;find("logout").hidden=false;
   find("workspaceTitle").textContent=state.role==="admin"?"Administrator Workspace":"Reviewer Workspace";
   find("opsNav").hidden=find("usageNav").hidden=find("ingestionNav").hidden=state.role!=="admin";
-  find("usagePanel").hidden=state.role!=="admin";
+  find("usagePanel").hidden=find("systemNav").hidden=state.role!=="admin";
+  executionLabel=state.role==="reviewer"?"Processing History":"Under the Hood";
+  find("detailInspector").textContent=executionLabel;
   renderMetrics(find("invoiceMetrics"),[
     ["Unique invoice jobs",Object.values(state.counts).reduce((sum,count)=>sum+count,0)],
     ["Routed jobs",state.counts.routed],
@@ -625,6 +792,7 @@ async function load({background=false}={}){
       const data=await api("documents/"+record.document_id);
       if(generation!==viewGeneration)return;
       renderInvoice(data);
+      find("detailInspector").onclick=event=>openInspector("job:"+record.job_id,event.currentTarget);
       find("pdf").href="/portal/documents/"+encodeURIComponent(data.document_id)+"/pdf";
       find("preview").href=find("pdf").href+"?preview=true";
       find("pdf").hidden=find("preview").hidden=!data.download_available;
@@ -632,11 +800,13 @@ async function load({background=false}={}){
       find("detail").hidden=false;
       find("detail").focus();
     }catch(error){message(error.message)}};
-    const inspect=element("button","Inspect execution");
-    inspect.onclick=()=>openInspector("job:"+record.job_id);
+    const inspect=element("button",executionLabel);
+    inspect.setAttribute("aria-controls","inspector");inspect.setAttribute("aria-expanded","false");
+    inspect.onclick=event=>openInspector("job:"+record.job_id,event.currentTarget);
     row.append(button," ",inspect);return row;
   }));
     renderChannelHistory();
+    renderChannelTab();
     if(!state.records.length&&!selectedChannel)find("records").append(element("li","No invoices match."));
   }
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
@@ -702,9 +872,10 @@ function closeInspector(){
   find("inspector").hidden=true;
   document.querySelector("main").inert=false;
   document.body.classList.remove("inspecting");
-  find("inspect").setAttribute("aria-expanded","false");
-  (inspectorOpener?.isConnected?inspectorOpener:find("inspect")).focus();
+  inspectorOpener?.setAttribute("aria-expanded","false");
+  const restore=inspectorOpener?.isConnected?inspectorOpener:find("workspaceTitle");
   inspectorOpener=null;
+  requestAnimationFrame(()=>{if(find("inspector").hidden)restore.focus();});
 }
 function renderSummary(summary){
   if(!summary)return;
@@ -856,12 +1027,12 @@ async function inspectTrace(ref){
     if(version===traceVersion)find("traceStatus").textContent=error.message;
   }
 }
-async function openInspector(ref=selectedTrace){
-  if(find("inspector").hidden){inspectorOpener=document.activeElement;find("traceTechnical").open=false;}
+async function openInspector(ref=selectedTrace,opener=document.activeElement){
+  if(find("inspector").hidden){inspectorOpener=opener;find("traceTechnical").open=false;}
   find("inspector").hidden=false;
   syncInspectorAccessibility();
   document.body.classList.add("inspecting");
-  find("inspect").setAttribute("aria-expanded","true");
+  inspectorOpener?.setAttribute("aria-expanded","true");
   find("closeInspector").focus();
   const select=find("traceSelection"), options=new Map(traces.map(row=>["job:"+row.job_id,invoiceLabel(row)]));
   try{
@@ -878,7 +1049,6 @@ async function openInspector(ref=selectedTrace){
   select.value=ref||options.keys().next().value||"";
   await inspectTrace(select.value);
 }
-handler("inspect",()=>openInspector());
 handler("closeInspector",closeInspector);
 find("traceSelection").onchange=event=>inspectTrace(event.target.value);
 document.addEventListener("keydown",event=>{

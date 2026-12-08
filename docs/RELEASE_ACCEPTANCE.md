@@ -284,3 +284,6 @@ Stage 8B local visual and regression evidence is recorded in [UI acceptance](STA
 
 
 Keep paginated channel outcomes, workspace totals and filtered ledger usage explicitly scoped. See [dashboard metric availability](DASHBOARD_METRIC_AVAILABILITY.md).
+
+
+Keep contextual invoice actions separate from business overview and administrative monitoring. See [ingestion history UI](INGESTION_HISTORY_UI.md) for exact history coverage.
