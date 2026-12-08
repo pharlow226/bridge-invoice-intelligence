@@ -1,0 +1,23 @@
+# Reviewer workspace acceptance
+
+The reviewer and administrator use the same workspace shell, invoice details and execution drawer. Reviewer navigation adds Manual Upload, personal processing views and personal expenditure. The shared sidebar still opens Under the Hood. An invoice opens with its natural-language report, and its technical disclosure stays collapsed.
+
+| Reviewer view | Existing data | Scope and limits |
+| --- | --- | --- |
+| Overview | Authorized state counts, usage, limits, records | Unique jobs and record sightings are workspace-wide. Outcomes and recent activity are from the current invoice page. |
+| Manual Upload and Upload History | Existing upload form and authorized records | File selection is local presentation. Scheduled submission remains gated by runtime configuration. The history follows the current results page. |
+| Processing Queue | Authorized state, mode and received time | Shows queued and in-progress jobs on the current page. The execution inspector shows recorded stages. |
+| Scheduled Processing | Persisted batch mode and job state | Shows waiting, submission in progress, result processing and final destination where recorded. Provider submission and reconciliation details remain in the authorized execution trace. |
+| Needs Attention and Failed Invoices | Saved destination and uncertain state | Uses existing invoice reports for findings, next actions and protected PDF access. |
+| Duplicate Activity | Workspace duplicate count, repeated job IDs on this page, recorded duplicate events | Lists page records that share a job. Job details and history distinguish actual duplicate reuse. No avoided cost estimate is shown. |
+| My Processing Analytics | Workspace-wide state counts and page-scoped outcomes | The existing response does not expose all-time outcome-specific totals or processed invoice value by currency. |
+| My Expenditure | Existing reviewer account summary | Reported and estimated expenditure, input, output and total tokens, and responses with request IDs. Per-invoice usage remains available through details. Reviewer-specific model, mode and unpriced-batch aggregates are unavailable. |
+| Allowance and retention | Authenticated runtime configuration and reviewer usage | Shows effective upload and concurrency limits, allowance, reset timing and retention. No quota or retention changes. |
+
+No backend endpoint, query, inference, scheduling, authentication or deployment behavior was introduced. Reviewers see no Drive or Gmail administration, global execution logs, integration settings or administrator ledger. Existing server-side permissions remain authoritative.
+
+## Consolidated local acceptance
+
+The full suite passed 156 tests in 84.27 seconds. Chromium exercised reviewer navigation, both sidebar states, keyboard dismissal, personal usage, active SSE monitoring, historical replay, empty and upload-error states, protected preview and download, and administrator authorization boundaries. It checked overview layout at seven widths and captured the dedicated views on desktop and mobile. The scheduled, failed and active execution examples were isolated fixtures. The saved Zaveli report and the reviewer spend totals came from copied synthetic execution evidence. Zero Bridge requests were made. The public homepage was checked at three widths.
+
+Runtime changes in this addendum are limited to app/portal.html and app/public/index.html. tests/test_portal_presentation.py adds checks for initially hidden reviewer content. Documentation updates cover AGENTS.md, README, changelog, UI rules, implementation tracker and release acceptance. The audit confirmed that the portal API call inventory and the administrator action and streaming code were preserved. Hosted verification and assistive-technology acceptance remain open.

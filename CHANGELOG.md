@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Added scoped reviewer upload history, processing views, invoice analytics and personal expenditure within the shared portal shell.
+
+### 2026-12-08
+
 - Placed the live execution monitor in the workspace sidebar with active and recent views, acknowledged-upload selection and explicit connection status.
 
 ### 2026-12-08

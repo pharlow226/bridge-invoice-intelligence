@@ -177,3 +177,6 @@ Administrator ingestion views show authorized history and Bridge ledger usage by
 
 
 [Under the Hood live monitoring](docs/LIVE_EXECUTION_MONITOR_UI.md) describes the sidebar monitor, acknowledged-upload selection, live and historical states, and active-list scope.
+
+
+The [reviewer workspace UI report](docs/REVIEWER_WORKSPACE_UI.md) covers personal processing views, protected reports and expenditure. Before and after authenticated screenshots remain in the private review bundle.

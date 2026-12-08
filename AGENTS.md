@@ -74,3 +74,6 @@ Separate full document history, individual operations and duplicate sightings. D
 ## Frontend design rules
 
 Follow [UI design rules](docs/UI_DESIGN_RULES.md) for presentation changes. These rules preserve all backend safety requirements and release gates.
+
+
+Keep reviewer presentation at parity with the shared portal design. Use only scoped reviewer data for workload and expenditure. Follow [reviewer workspace UI coverage](docs/REVIEWER_WORKSPACE_UI.md).
