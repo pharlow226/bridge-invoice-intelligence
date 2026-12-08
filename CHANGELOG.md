@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Documented the production intake schedule, credential mounts, and separately gated inference profile.
+
+### 2026-12-08
+
 - Documented the GitHub-to-Coolify infrastructure on Oracle Cloud and the hosted demonstration profile for Drive, Gmail and authenticated portal uploads.
 
 ### 2026-12-08

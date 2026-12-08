@@ -110,3 +110,30 @@ For rollback, stop the candidate worker and web, preserve the candidate volume a
 The initial disabled configuration above remains the rehearsal baseline. The hosted demonstration profile enables `WORKER_ENABLED`, `SCHEDULER_ENABLED`, `MANUAL_TRIGGER_ENABLED`, `DRIVE_DISCOVERY_ENABLED`, `GMAIL_ENABLED` and `GMAIL_DISCOVERY_ENABLED`. Keep `WORKER_DIRECT_ENABLED`, `WORKER_DRIVE_INFERENCE_ENABLED`, `WORKER_BATCH_PDF_VERIFIED`, `WEKOYA_BATCH_ENABLED` and `DEMO_LIVE_INFERENCE_ENABLED` false until separate inference approval. Configured discovery can admit invoices and transfer approved eligible originals even when inference is disabled. Keep the workstation worker and scheduler disabled while the hosted worker owns intake.
 
 Before applying this profile to Coolify, provision the administrator password or confirm an existing account. Confirm the administrator Drive folder and the separate Gmail read-only and Drive OAuth credentials. Install the two authorized-user files as `drive-oauth-token.json` and `gmail-oauth-token.json` in the configured worker host credential directory. The worker sees them under `/run/credentials`. The 8 December 2026 workstation check confirmed the authorized-user fields and recorded scopes in both local files, and both private environment files passed application settings parsing. Hosted token mounts, token refresh, folder access and scheduled Gmail discovery require their own hosted checks.
+
+## Production configuration and credential installation
+
+Use the existing Bridge application in Coolify with GitHub branch `main`, base directory `/` and Compose location `/compose.yaml`. Attach the production hostname to web on port 8000 and let both services use the same named `/data` volume. Apply the nonbillable runtime profile first. Leave the workstation worker and scheduler off. The separate approval-gated profile enables direct and batch processing after hosted checks and explicit expenditure approval. Load account passwords through a secured management connection. Check that the administrator and reviewer accounts can sign in using their own workspaces.
+
+The server mounts the administrator and Gmail files read-only under `/run/credentials` and the reviewer file read-only under `/run/reviewer-credentials`. For a fresh installation, use a private temporary directory on the VM and copy only the three authorized-user token files through SSH/SCP. Use the existing VM login and private key locally. From the project directory in PowerShell, set `$vmLogin` and `$vmKey` to that login and key path, then run:
+
+```powershell
+$staging = ssh -o StrictHostKeyChecking=yes -i "$vmKey" "$vmLogin" 'umask 077; mktemp -d'
+if ($LASTEXITCODE -ne 0 -or $staging -notmatch '^/tmp/tmp\.[a-zA-Z0-9]+$') { throw 'Could not create private staging' }
+scp -o StrictHostKeyChecking=yes -i "$vmKey" credentials/drive-oauth-token.json credentials/gmail-oauth-token.json credentials/reviewer-drive-oauth-token.json "${vmLogin}:${staging}/"
+if ($LASTEXITCODE -ne 0) { throw 'Credential transfer failed' }
+```
+
+Set `staging` to the returned staging directory in the trusted VM session. Use the installation commands below for a fresh installation. Remove the three staged token copies and the empty staging directory after successful verification.
+
+```bash
+sudo install -d -m 0750 -o root -g 10001 /var/lib/bridge-invoice/credentials /var/lib/bridge-invoice/reviewer-credentials
+sudo install -m 0440 -o root -g 10001 "$staging/drive-oauth-token.json" /var/lib/bridge-invoice/credentials/drive-oauth-token.json
+sudo install -m 0440 -o root -g 10001 "$staging/gmail-oauth-token.json" /var/lib/bridge-invoice/credentials/gmail-oauth-token.json
+sudo install -m 0440 -o root -g 10001 "$staging/reviewer-drive-oauth-token.json" /var/lib/bridge-invoice/reviewer-credentials/reviewer-drive-oauth-token.json
+sudo setpriv --reuid=10001 --regid=10001 --clear-groups test -r /var/lib/bridge-invoice/credentials/drive-oauth-token.json
+sudo setpriv --reuid=10001 --regid=10001 --clear-groups test -r /var/lib/bridge-invoice/credentials/gmail-oauth-token.json
+sudo setpriv --reuid=10001 --regid=10001 --clear-groups test -r /var/lib/bridge-invoice/reviewer-credentials/reviewer-drive-oauth-token.json
+```
+
+Run the hosted acceptance checklist above on the nonbillable configuration. Use isolated synthetic SQLite state for restoration and migration. Verify OAuth authorization and parentage, bounded Gmail PDF discovery, a browser-independent scheduled tick, duplicate replay, workspace isolation, protected PDF access and persistence across a worker restart before approving inference.

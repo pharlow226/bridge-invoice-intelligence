@@ -114,7 +114,7 @@ The optional reviewer backend uses a dedicated owner-only Drive container with o
 
 ### Browser-independent operation
 
-The private worker runs on its own cadence and the portal reads durable queue and outcome state. Administrator Drive and Gmail discovery share fenced jobs with manual operations. Direct upload polling and recovery continue independently of automatic discovery. [Scheduler acceptance](SCHEDULER_ACCEPTANCE.md)
+The private worker runs on OCI independently of the workstation and browser. The demonstration profile scans Google Drive and Gmail every five minutes and polls the processing queue every five seconds. The portal reads durable queue and outcome state. Administrator Drive and Gmail discovery share fenced jobs with manual operations. Direct upload polling and recovery continue independently of automatic discovery. [Scheduler acceptance](SCHEDULER_ACCEPTANCE.md)
 
 ## Discovery and processing cadence
 
