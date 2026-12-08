@@ -201,6 +201,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 #traceBusiness li[data-status="completed"]::before{background:var(--action);border-color:var(--action)}
 #traceBusiness li:is([data-status="running"],[data-status="awaiting"],[data-status="queued"])::before{border-color:var(--action)}
 #traceBusiness li[data-status="failed"]::before{background:#b42318;border-color:#b42318}
+#traceBusiness li[data-past]:is([data-status="running"],[data-status="awaiting"],[data-status="queued"])::before{border-color:var(--border-control)}
 #traceBusiness li:last-child{border-color:transparent;font-weight:650}
 @media(max-width:768px){.dashboard-grid{grid-template-columns:1fr}}
 </style></head>
@@ -232,11 +233,11 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <a href="#invoicePanel" data-reviewer-view="attention" title="Needs Attention"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 10v4m0 3h.01"/></svg><span class="nav-label">Needs Attention</span></a>
 <a href="#invoicePanel" data-reviewer-view="failed" title="Failed Invoices"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zm4 8 6 6m0-6-6 6"/></svg><span class="nav-label">Failed Invoices</span></a>
 <a href="#duplicatePanel" title="Duplicate Activity"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM4 16V4h12"/></svg><span class="nav-label">Duplicate Activity</span></a>
+<a id="opsNav" hidden href="#settingsPanel" data-system-view="batch" title="Batch Processing"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg><span class="nav-label">Batch Processing</span></a>
 <p class="reviewer-nav-group nav-label">Analytics</p>
 <a href="#reviewerPanel" data-reviewer-view="analytics" title="My Processing Analytics"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5m5 5V6m5 10V9"/></svg><span class="nav-label">My Processing Analytics</span></a>
 <a href="#reviewerPanel" data-reviewer-view="expenditure" title="My Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v12H3zm5 6h.01m8 0h.01"/></svg><span class="nav-label">My Expenditure</span></a>
 </div>
-<a id="opsNav" hidden href="#settingsPanel" data-system-view="batch" title="Batch Processing"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg><span class="nav-label">Batch Processing</span></a>
 <a id="usageNav" hidden href="#usageHeading" title="Bridge Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-4m6 4V8m6 8V4"/></svg><span class="nav-label">Bridge Expenditure</span></a>
 <div id="systemNav" class="channel-links" role="group" aria-labelledby="systemNavTitle" hidden>
 <p id="systemNavTitle" class="nav-label">System</p>
@@ -268,7 +269,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <section id="channelPanel" hidden><h2 id="channelTitle"></h2><p id="channelContext"></p>
 <div id="channelTabs" role="tablist" aria-label="Ingestion views"></div>
 <div id="channelTabContent" role="tabpanel" tabindex="0" hidden></div>
-<div id="channelUsage" class="analytics-grid"></div>
+<p id="channelUsageScope" class="muted"></p><div id="channelUsage" class="analytics-grid"></div>
 <div id="channelPageMetrics" class="analytics-grid"></div><p id="channelHistoryScope"></p></section>
 <section id="executionLogs" hidden><h2>Execution history</h2><form id="historyFilter">
 <label>Invoice <input name="q" type="search" maxlength="256"></label>
@@ -305,7 +306,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <div id="operations"></div><button id="refreshOperations" type="button">Refresh worker status</button>
 <h3 id="operationHistoryTitle">Recent manual operations</h3><ul id="operationHistory"></ul><button id="demoToggle" type="button">Pause reviewer inference</button>
 </section><section id="usagePanel" hidden><h2 id="usageHeading">Bridge expenditure</h2>
-<p>This ledger includes recorded usage across administrator and reviewer accounts by default. Filters change its scope. Overview cost covers recorded costs on unique jobs in the administrator workspace. Estimates are listed separately.</p>
+<p>Wekoya Processing Cost shows recorded AI charges across administrator and reviewer accounts by default. Filters change this scope. Estimated Processing Cost is shown separately.</p>
 <form id="usageFilter">
 <label>Period <select name="period"><option value="all">All time</option><option value="today">Today</option><option value="week">Last seven days</option><option value="month">This month</option></select></label>
 <label>Role <select name="role"><option value="">All roles</option><option value="admin">Administrator</option><option value="reviewer">Demo reviewer</option></select></label>
@@ -444,10 +445,22 @@ async function api(path, options={}) {
 function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
 const states={queued:"Waiting to process",claimed:"Claimed by worker",submitting:"With Bridge",uncertain:"Needs reconciliation",extracted:"Result saved",routed:"Routed"};
 const destinations={"03_Processed":"Processed","04_Human_Review":"Needs review","05_Failed":"Failed"};
-const sources={drive:"Google Drive",gmail:"Gmail",portal:"Web upload",shared:"Processing"};
+const sources={drive:"Google Drive",gmail:"Gmail",portal:"Manual Upload",shared:"Processing"};
 const invoiceLabel=record=>[record.supplier_name,record.invoice_number].filter(Boolean).join(" · ")||record.filename;
 const availability=value=>value===null||value===undefined?"Unavailable":String(value);
 const pluralEntries=(items)=>{const list=document.createElement("ul");for(const item of items)list.append(element("li",item));return list};
+function displayInvoiceDate(value){
+  if(typeof value!=="string")return value;
+  const iso=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const printed=/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(value);
+  let year,month,day;
+  if(iso){[,year,month,day]=iso;}
+  else if(printed&&(Number(printed[1])>12||printed[1]===printed[2])){[,day,month,year]=printed;}
+  else return value;
+  const parsed=new Date(year+"-"+month.padStart(2,"0")+"-"+day.padStart(2,"0")+"T00:00:00Z");
+  if(!Number.isFinite(parsed.getTime())||parsed.getUTCDate()!==Number(day))return value;
+  return new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}).format(parsed);
+}
 function renderInvoice(data){
   const view=data.interpretation, invoice=view.invoice, result=find("businessDetails");
   find("detailTitle").textContent=invoiceLabel({...invoice,filename:data.filename});
@@ -462,10 +475,10 @@ function renderInvoice(data){
   brief.className="report-brief";
   narrative.append(element("h4","Invoice interpretation"),element("p",view.summary));
   const facts=element("dl","");facts.className="invoice-facts";
-  for(const [label,value] of Object.entries({"Invoice date":invoice.invoice_date,"Due date":invoice.due_date,
+  for(const [label,value] of Object.entries({"Invoice date":displayInvoiceDate(invoice.invoice_date),"Due date":displayInvoiceDate(invoice.due_date),
     "Category":invoice.category,"Currency":invoice.currency,"Subtotal":formatMoney(invoice.subtotal,invoice.currency),"Tax":formatMoney(invoice.tax,invoice.currency),
     "Tax rate":invoice.tax_rate,"Invoice total":formatMoney(invoice.total,invoice.currency),"Final destination":destinations[view.destination],
-    "Reported expenditure":naira(view.reported_minor),"Estimated separately":naira(view.estimated_minor)})){
+    "Wekoya Processing Cost":naira(view.reported_minor),"Estimated Processing Cost":naira(view.estimated_minor)})){
     const fact=element("div","");fact.append(element("dt",label),element("dd",availability(value)));facts.append(fact);
   }
   brief.append(narrative,facts);result.append(brief);
@@ -530,9 +543,10 @@ function renderInvoice(data){
   result.append(element("h4","Recommended next action"),pluralEntries(view.next_actions));
 }
 function renderMetrics(container, metrics){
-  container.replaceChildren(...metrics.map(([label,value])=>{
+  container.replaceChildren(...metrics.map(([label,value,description])=>{
     const card=element("div","");
-    card.append(element("span",label),element("strong",value??"Unavailable"));
+    card.append(element("span",label),element("strong",Number.isSafeInteger(value)?value.toLocaleString("en-NG"):value??"Unavailable"));
+    if(description)card.append(element("small",description));
     return card;
   }));
 }
@@ -544,14 +558,14 @@ function ledgerMetrics(rows){
   const items=ledgerAggregate(rows,"known_requests");
   const priced=ledgerAggregate(rows,"priced_documents");
   return [
-    ["Reported expenditure",naira(ledgerAggregate(rows,"reported_minor"))],
-    ["Estimated expenditure",naira(ledgerAggregate(rows,"estimated_minor"))],
+    ["Wekoya Processing Cost",naira(ledgerAggregate(rows,"reported_minor"))],
+    ["Estimated Processing Cost",naira(ledgerAggregate(rows,"estimated_minor"))],
     ["Input tokens",ledgerAggregate(rows,"input_tokens")],
     ["Output tokens",ledgerAggregate(rows,"output_tokens")],
-    ["Total tokens",ledgerAggregate(rows,"total_tokens")],
-    ["Direct items",ledgerAggregate(rows.filter(row=>row.mode==="direct"),"known_requests")??0],
-    ["Native batch items",ledgerAggregate(rows.filter(row=>row.mode==="batch"),"known_requests")??0],
-    ["Actual charge unavailable",items===null||priced===null?null:items-priced],
+    ["Tokens Consumed",ledgerAggregate(rows,"total_tokens")],
+    ["Direct items",items===null?null:ledgerAggregate(rows.filter(row=>row.mode==="direct"),"known_requests")??0],
+    ["Native batch items",items===null?null:ledgerAggregate(rows.filter(row=>row.mode==="batch"),"known_requests")??0],
+    ["Awaiting Cost Confirmation",items===null||priced===null?null:items-priced],
   ];
 }
 function reviewerStatus(record){
@@ -598,8 +612,8 @@ function renderReviewerPanel(){
     return;
   }
   renderMetrics(cards,ledgerMetrics(reviewerLedger));
-  appendHistoryTable(body,"Recorded usage by model and mode",["Model","Mode","Items","Tokens","Reported","Estimated","Actual unavailable"],
-    reviewerLedger.map(row=>[row.model,row.mode,row.known_requests,row.total_tokens,naira(row.reported_minor),
+  appendHistoryTable(body,"Recorded usage by model and mode",["Model","Mode","Items","Tokens","Wekoya Processing Cost","Estimated Processing Cost","Awaiting Cost Confirmation"],
+    reviewerLedger.map(row=>[row.model,row.mode,row.known_requests,row.total_tokens?.toLocaleString("en-NG"),naira(row.reported_minor),
       naira(row.estimated_minor),row.known_requests-row.priced_documents]));
 }
 
@@ -669,10 +683,12 @@ function renderChannelHistory(){
   if(selectedChannel)renderChannelAnalytics();
 }
 function valueLabel(group,outcome){
+  if(group?.[outcome]===0)return outcome==="processed"?"No processed invoices":"No invoices in review";
   const values=Object.entries(group?.values?.[outcome]||{});
   const missing=group?.unavailable_values?.[outcome]||0;
   const recorded=values.map(([currency,value])=>formatMoney(value,currency)).join(" / ");
-  return [recorded,missing?missing+" unavailable":""].filter(Boolean).join(" · ")||"Unavailable";
+  if(recorded&&missing)return recorded+" · Partial value ("+missing+" unavailable)";
+  return recorded||"Unavailable";
 }
 function businessMetrics(group){
   return [["Total invoices",group?.unique],["Processed",group?.processed],["Needs attention",group?.review],
@@ -681,14 +697,18 @@ function businessMetrics(group){
     ["Processed invoice value",valueLabel(group,"processed")],["Review invoice value",valueLabel(group,"review")]];
 }
 function usageMetrics(usage){
-  return [["Reported expenditure",naira(usage?.reported_minor)],["Estimated expenditure",naira(usage?.estimated_minor)],
-    ["Input tokens",usage?.input_tokens],["Output tokens",usage?.output_tokens],["Total tokens",usage?.total_tokens],
-    ["Immediate items",usage?.direct_items],["Native batch items",usage?.batch_items],["Actual charge unavailable",usage?.unpriced_items]];
+  const recorded=Boolean(usage?.direct_items||usage?.batch_items);
+  return [["Wekoya Processing Cost",naira(usage?.reported_minor)],["Estimated Processing Cost",naira(usage?.estimated_minor)],
+    ["Input tokens",usage?.input_tokens],["Output tokens",usage?.output_tokens],["Tokens Consumed",usage?.total_tokens],
+    ["Immediate items",recorded?usage.direct_items:null],["Native batch items",recorded?usage.batch_items:null],["Awaiting Cost Confirmation",recorded?usage.unpriced_items:null]];
 }
 function renderChannelAnalytics(){
   const data=analyticsSnapshot?.channels[selectedChannel];
   renderMetrics(find("channelPageMetrics"),businessMetrics(data));
   renderMetrics(find("channelUsage"),usageMetrics(data?.usage));
+  find("channelUsageScope").textContent=data?.usage.direct_items||data?.usage.batch_items
+    ?"Wekoya charges and tokens recorded for this channel in the available usage ledger."
+    :"No usage records for this channel in the available ledger. Earlier inference may be recorded in another dataset.";
 }
 async function refreshAnalytics(generation,background){
   if(background&&Date.now()-analyticsLoadedAt<30000)return;
@@ -698,8 +718,10 @@ async function refreshAnalytics(generation,background){
   const {totals,channels}=snapshot;
   renderMetrics(find("invoiceMetrics"),[
     ["Processed invoice value",valueLabel(totals,"processed")],["Total invoices",totals.unique],["Queued",totals.queued],
-    ["Duplicate sightings",totals.duplicate_sightings],[workspaceRole==="admin"?"Reported ledger expenditure · all roles":"Reported expenditure · your workspace",naira(totals.usage.reported_minor)],
-    ["Recorded tokens",totals.usage.total_tokens],
+    ["Duplicate sightings",totals.duplicate_sightings],
+    ["Wekoya Processing Cost",naira(totals.usage.reported_minor),
+      workspaceRole==="admin"?"Recorded AI charges across all authorized roles.":"Recorded AI charges for your workspace."],
+    ["Tokens Consumed",totals.usage.total_tokens,workspaceRole==="admin"?"Across all authorized roles.":"For your workspace."],
   ]);
   renderMetrics(find("pageOutcomeMetrics"),[["Processed",totals.processed],["Needs attention",totals.review],["Failed",totals.failed]]);
   const sourcesToShow=workspaceRole==="admin"?Object.keys(channelNames):["portal"];
@@ -1005,7 +1027,7 @@ async function loadUsage(){
   usageRows=data.expenditure;
   renderMetrics(find("usageCards"),ledgerMetrics(usageRows));
   const batch=usageRows.filter(row=>row.mode==="batch"), direct=usageRows.filter(row=>row.mode==="direct");
-  find("ledgerTokens").textContent="Recorded tokens in selected ledger scope: "+availability(ledgerAggregate(usageRows,"total_tokens"));
+  find("ledgerTokens").textContent="Tokens in selected scope: "+availability(ledgerAggregate(usageRows,"total_tokens")?.toLocaleString("en-NG"));
   find("channels").replaceChildren(...[["Direct",direct],["Native batch",batch]].map(([label,rows])=>
     element("li",label+" · "+(ledgerAggregate(rows,"known_requests")??0)+" items · Reported "+
       naira(ledgerAggregate(rows,"reported_minor"))+" · Estimated "+naira(ledgerAggregate(rows,"estimated_minor")))));
@@ -1160,7 +1182,7 @@ async function load({background=false}={}){
       :record.destination==="04_Human_Review"||record.state==="uncertain"?"review"
       :["claimed","submitting","extracted"].includes(record.state)?"active":"neutral";
     for(const value of [record.supplier_name,record.invoice_number||record.filename,
-      sources[recordSource(record)],record.invoice_date,record.due_date,formatMoney(record.total,record.currency),{batch:"Scheduled",direct:"Immediate"}[record.mode]])
+      sources[recordSource(record)],displayInvoiceDate(record.invoice_date),displayInvoiceDate(record.due_date),formatMoney(record.total,record.currency),{batch:"Scheduled",direct:"Immediate"}[record.mode]])
       row.insertCell().textContent=value||"—";
     row.cells[5].className="money";
     row.insertCell().append(badge);
@@ -1342,6 +1364,12 @@ function appendBusinessStage(event){
   const list=find("traceBusiness");
   let item=list.lastElementChild;
   if(item?.dataset.stage!==label||item.dataset.execution!==event.execution){
+    if(item){
+      item.dataset.past="";
+      if(["queued","awaiting","running"].includes(item.dataset.status)){
+        item.lastElementChild.prepend("Earlier stage · ");
+      }
+    }
     item=element("li",label);
     item.dataset.stage=label;item.dataset.execution=event.execution;
     item.append(element("small",""));list.append(item);

@@ -16,3 +16,7 @@ The three independently verified direct receipts sum to **4.86** after counting 
 ## Hosted state
 
 The intended hosted source of expenditure is the approved, persistent `/data/portal/usage.sqlite` on the shared Coolify volume. Administrator jobs use `/data/drive-state.sqlite` when the shared Drive queue is enabled, otherwise their scoped workspace database under `/data/portal`. Reviewer jobs remain workspace scoped under `/data/portal`. Scan evidence uses `/data/portal/operator.sqlite`. The release image does not package the local receipt or any canary databases. No historical verification workspace or ledger is preapproved for import. The hosted volume, billing contents and migrations must be verified separately after release approval. Synthetic evidence and hosted balances are separate datasets.
+
+## Channel breakdown in the visual acceptance dataset
+
+The copied reviewer ledger supplies one Drive direct row for Arovia and one Manual Upload direct row for Zaveli. It supplies no Gmail usage rows. The administrator canary ledger supplies one Gmail direct row for Rivermark and one unpriced Gmail native batch row for Revalo. The Gmail dashboard's unavailable usage in the visual dataset reflects missing rows in that ledger copy, while the canonical invoice totals come from the administrator job database. Display now distinguishes missing usage coverage from confirmed zero in a ledger with evidence. No attribution query or billing calculation changed.

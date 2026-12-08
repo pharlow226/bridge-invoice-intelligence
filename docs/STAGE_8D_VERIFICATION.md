@@ -25,3 +25,9 @@ Diff and baseline checks covered identity, workspace resolution, replay and SSE,
 ## Remaining deployment prerequisites
 
 Complete visual approval, then separately approve publication and deployment. Docker is unavailable on this local host. Rehearse the operator migration on a consistent shared-volume backup and verify restore and runtime access as UID 10001. Confirm the configured administrator account, mounted credentials, HTTPS, worker lock and heartbeat, hosted usage ledger coverage, and scan recovery and retention on the intended volume. Verify hosted scheduling and browser and assistive-technology acceptance only after the applicable approval. Hosted scan history starts when the instrumented worker first records activity against the approved workspace. Historical scan details cannot be backfilled from missing records.
+
+## Stage 8D visual addendum
+
+The accepted design remains. Wekoya Processing Cost refers to actual charges reported in naira. Estimated Processing Cost, Tokens Consumed and Awaiting Cost Confirmation derive from the same fields as before. Missing channel usage displays unavailable, and a zero processed count displays No processed invoices. Reliable dates use a readable shared format and original extracted values remain in technical evidence. The plain-language timeline labels earlier waiting states as historical. The technical events and their delivery remain unchanged. Batch Processing is in the Processing group and the review index lists the dedicated Duplicate Activity view.
+
+The addendum's full regression suite passed 164 tests in 139.73 seconds. The refreshed Chromium review captured 79 screenshots and verified the scoped Wekoya cost label, grouped token count, absent Gmail ledger rows, zero processed reviewer state and historical queue label during local live playback. The final archive contains only screenshots and its updated index.

@@ -282,3 +282,7 @@ See the [API contract](STAGE_8C_ANALYTICS_API.md) and [verification report](STAG
 - [ ] Approve the consolidated local candidate before publication, migration rehearsal on the hosted volume and Coolify deployment.
 
 See the [verification report](STAGE_8D_VERIFICATION.md).
+
+### Stage 8D visual addendum
+
+Applied review feedback to cost terminology and scope, missing and zero values, historical execution labels, date rendering, token formatting and Processing navigation. The final bundle reflects the addendum. See the [local acceptance](STAGE_8D_VERIFICATION.md).

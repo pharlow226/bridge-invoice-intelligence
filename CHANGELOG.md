@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Clarified Wekoya cost and token labels, ledger coverage, invoice value availability and earlier execution stages. Standardized reliable invoice dates in the presentation and placed Batch Processing under Processing.
+
+### 2026-12-08
+
 - Added durable administrator scan history for automatic and manual Gmail and Drive scans, plus redacted Gmail attachment observations and interrupted-scan recovery.
 - Reconciled the isolated canary expenditure datasets and documented the hosted database and migration prerequisites.
 
