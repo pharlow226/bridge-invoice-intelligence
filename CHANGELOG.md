@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Documented the GitHub-to-Coolify infrastructure on Oracle Cloud and the hosted demonstration profile for Drive, Gmail and authenticated portal uploads.
+
+### 2026-12-08
+
 - Updated the README, architecture and public site to describe the implemented ingestion and processing capabilities. Deployment and verification evidence remains in the release documentation.
 
 ### 2026-12-08

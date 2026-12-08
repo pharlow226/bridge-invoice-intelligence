@@ -303,3 +303,5 @@ On 8 December 2026 the reviewer accepted the representative administrator and re
 ### Public product documentation
 
 The README, architecture diagram and website describe the implemented system in present tense. See [release acceptance](RELEASE_ACCEPTANCE.md) and [release preparation](STAGE_9A_RELEASE_PREPARATION.md) for verification results and hosted gates.
+
+The hosted demonstration configuration includes all three administrator intake channels, with live inference separately gated. See [infrastructure](ARCHITECTURE.md#hosting-infrastructure) and [hosted profile verification](STAGE_9A_RELEASE_PREPARATION.md#hosted-demonstration-profile).

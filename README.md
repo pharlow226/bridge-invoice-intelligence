@@ -34,7 +34,7 @@ The public FastAPI app serves the website and `GET /health`. For the authenticat
 
 ## Deployment
 
-`compose.yaml` defines the public FastAPI web service, the private worker, and their shared persistent volume at `/data`. Both services use `Dockerfile.portal`. Runtime secrets stay out of Git and the image build context. Administrator Google credentials and the Bridge key are available to the worker. The web service serves authorized documents through the portal. Integration, scheduling, reviewer and inference switches control activation. [Deployment runbook](docs/STAGE_9A_RELEASE_PREPARATION.md) · [Credential setup](docs/CREDENTIAL_SETUP_GUIDE.md)
+`compose.yaml` defines the public FastAPI web service, the private worker, and their shared persistent volume at `/data`. Both services use `Dockerfile.portal` and a shared Docker named volume for SQLite databases and application state. GitHub manages the source and releases. Coolify builds and orchestrates the Compose services on an Oracle Cloud Infrastructure (OCI) virtual machine. Namecheap manages the domain and DNS, and Traefik routes HTTPS to the web service at [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com). Runtime secrets stay out of Git and the image build context. Administrator Google credentials and the Bridge key are available to the worker. The web service serves authorized documents through the portal. The hosted demonstration profile enables Google Drive and Gmail discovery, manual scans and the scheduler alongside authenticated portal uploads. Separate inference switches govern billable processing. [Deployment runbook](docs/STAGE_9A_RELEASE_PREPARATION.md) · [Credential setup](docs/CREDENTIAL_SETUP_GUIDE.md)
 
 ## Evaluation and release evidence
 

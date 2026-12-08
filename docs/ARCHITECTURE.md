@@ -2,6 +2,33 @@
 
 FastAPI serves the website and authenticated workspaces. The private Python worker handles intake scans, inference, routing and recovery. Both services share the persistent SQLite state mounted at `/data` in the Compose deployment. The public `GET /health` endpoint checks the web process without calling external providers.
 
+## Hosting infrastructure
+
+```mermaid
+flowchart TD
+    GitHub["GitHub source and releases"] --> Coolify["Coolify builds and deploys from GitHub"]
+    DNS["Namecheap domain and DNS"] --> Domain["bridge.faloyesamuel.com"]
+    Domain --> Proxy
+    subgraph OCI["Oracle Cloud Infrastructure virtual machine"]
+        Proxy["Traefik HTTPS reverse proxy"] --> Web["Public FastAPI web service on port 8000"]
+        subgraph Compose["Docker Compose services"]
+            Web
+            Worker["Private Python background worker"]
+            State[("Docker named volume mounted at /data")]
+            Web --> State
+            Worker --> State
+        end
+    end
+    Coolify --> Compose
+    Worker --> Drive["Google Drive"]
+    Worker --> Gmail["Gmail read-only OAuth"]
+    Worker --> Bridge["Wekoya Bridge"]
+```
+
+Coolify builds both images with `Dockerfile.portal` and runs one web service and one private worker. Traefik sends HTTPS traffic to the web service. Both services mount the same persistent Docker volume at `/data`. It contains the portal databases, the usage ledger at `/data/portal/usage.sqlite`, the shared Drive state, and worker status.
+
+The worker starts after the web health check passes. Its own health check reads the persisted heartbeat. Both containers use `restart: unless-stopped`. The web service receives the session secret and account passwords at runtime. The worker receives the Bridge key and mounts separate administrator Drive and Gmail token files read-only. The reviewer Drive token mount is shared where needed for authorized PDF access. See [deployment configuration and hosted verification](STAGE_9A_RELEASE_PREPARATION.md).
+
 ## Invoice ingestion and processing architecture
 
 ```mermaid
@@ -28,7 +55,7 @@ flowchart TD
 ```
 
 - **Google Drive direct upload.** Finance staff place an original in `01_Incoming_Invoices`. The worker discovers it, verifies the bytes, and associates its Drive file ID and revision with the canonical job.
-- **Gmail intake.** The optional read-only adapter screens PDF attachments locally, registers eligible bytes against the canonical job, and transfers the original to the administrator Drive inbox when needed. It reuses the reserved Drive reference, then the worker queues the Drive-backed job. Direct Drive intake requires no Gmail credentials.
+- **Gmail intake.** The read-only adapter screens PDF attachments locally, registers eligible bytes against the canonical job, and transfers the original to the administrator Drive inbox when needed. It reuses the reserved Drive reference, then the worker queues the Drive-backed job. Direct Drive intake requires no Gmail credentials.
 - **Authenticated dashboard upload.** The portal accepts an authorized PDF, records its canonical job and stages the original in SQLite. With `ADMIN_SHARED_DRIVE_QUEUE=true`, the private worker later creates or reuses the Drive reference before processing in the shared administrator Drive queue. With that flag off, the administrator portal queue can process its SQLite-staged original directly. Reviewer uploads stay in their own workspace and use their separate Drive storage when configured.
 - **Processing.** SHA-256 deduplicates unchanged bytes within the authorized workspace. A matching sighting links to the existing job and does not create a second inference submission. The private worker uses an atomic claim and a fenced submission for direct inference or an eligible native batch. Wekoya Bridge supplies the extraction and classification. Python validates the response, checks financial arithmetic with Decimal and records the backend decision. Drive routing follows persistence. The dashboard uses saved decisions and audit events. Payment authorization and execution remain outside scope.
 See the [project specification](PROJECT_SPEC.md) for design requirements and the [release verification checklist](RELEASE_ACCEPTANCE.md) for observed results and deployment acceptance. Practice cases remain separate from held-out evaluation evidence.
