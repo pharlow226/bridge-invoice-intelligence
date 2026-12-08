@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Updated the README, architecture and public site to describe the implemented ingestion and processing capabilities. Deployment and verification evidence remains in the release documentation.
+
+### 2026-12-08
+
 - Clarified Wekoya cost and token labels, ledger coverage, invoice value availability and earlier execution stages. Standardized reliable invoice dates in the presentation and placed Batch Processing under Processing.
 
 ### 2026-12-08

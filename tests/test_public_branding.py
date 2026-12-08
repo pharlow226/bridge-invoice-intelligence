@@ -28,11 +28,11 @@ def test_public_branding_pages(route, heading):
     assert response.text.count(source + ">GitHub</a>") == 2
     if route == "/":
         assert source + ">View source code</a>" in response.text
-        assert "Implementation status" in response.text
-        assert "Live-verified folder setup" in response.text
-        assert "13 of 15 non-category fields matched" in response.text
+        assert "Engineering capabilities" in response.text
+        assert "Direct Google Drive uploads, Gmail PDF attachments and authenticated portal uploads" in response.text
+        assert "release acceptance checklist" in response.text
     elif route == "/privacy":
-        assert "Gmail access is currently disabled" in response.text
+        assert "Continuous Gmail collection is controlled by deployment settings" in response.text
     else:
         assert "Gmail access requires separate authorization" in response.text
 

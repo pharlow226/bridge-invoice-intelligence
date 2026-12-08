@@ -1,37 +1,43 @@
 # Architecture
 
-FastAPI exposes `GET /health` for a process check. A Python function exercises the document handoff with injected Drive and Bridge interfaces. Local tests verify that the original bytes reach the extractor and that a failed download skips inference. Stage 3 adds concrete adapters tested with mocks and a standalone Bridge smoke command. The health route performs no external calls.
+FastAPI serves the website and authenticated workspaces. The private Python worker handles intake scans, inference, routing and recovery. Both services share the persistent SQLite state mounted at `/data` in the Compose deployment. The public `GET /health` endpoint checks the web process without calling external providers.
 
-## Planned invoice processing
+## Invoice ingestion and processing architecture
 
 ```mermaid
 flowchart TD
-    Email[Supplier email] --> Gmail[Optional Gmail attachment intake]
-    Gmail --> Drive[Drive: 01_Incoming_Invoices]
-    Manual[Finance staff direct upload] --> Drive
-    Drive --> Python[Python discovery and SQLite atomic claims]
-    Python --> Bridge[Bridge document inference]
-    Bridge --> Verify[Python schema and Decimal checks]
-    Verify --> Route[Drive: Processed, Human Review, or Failed]
-    Route --> Audit[SQLite audit and operational reporting]
+    DriveUpload["Google Drive direct file upload"] --> Inbox["Google Drive incoming folder"]
+    Inbox --> Discovery["Worker discovers and verifies the original"]
+    Gmail["Gmail PDF attachment intake"] --> Screen["Worker screens PDF attachments"]
+    Portal["Authenticated dashboard file upload"] --> Stage["Portal validates the PDF and stages it in SQLite"]
+    Discovery --> Identity["Canonical job and source provenance in SQLite"]
+    Screen --> Identity
+    Stage --> Identity
+    Identity --> Existing["SHA-256 match reuses the existing job"]
+    Identity --> Queue["New document registers one queued job"]
+    Queue --> Ready["Use the Drive reference or complete the configured handoff"]
+    Queue -->|Portal queue without shared Drive| Claim["Atomic SQLite claim and fenced submission"]
+    Ready --> Claim
+    Claim --> Bridge["Wekoya Bridge extraction and classification"]
+    Bridge --> Verify["Python schema and Decimal validation"]
+    Verify --> Save["Persist extraction, decision and audit events"]
+    Save --> Route["Route the original when Drive storage is configured"]
+    Save --> Dashboard["Authorized dashboard and reporting"]
+    Existing --> Dashboard
+    Route --> Outcomes["Processed, Human Review, or Failed"]
 ```
 
-- **Bridge owns inference and model comparison.** Document understanding, expense classification, native evaluation, and optimisation belong to Bridge. Direct PDF chat and PDF support inside native evaluation have separate test gates.
-- **Python owns financial checks.** The planned validator will preserve printed strings alongside normalized values, check arithmetic with Decimal, and send discrepancies and uncertain duplicates to human review.
-- **SQLite owns durable processing state.** A single-instance deployment can use atomic claims and a persisted audit trail without a separate database. Recovery must reconcile ambiguous submissions and interrupted Drive moves.
-- **Original documents stay in Drive.** The planned workflow routes originals after a durable state transition. It has no payment execution path.
-- **Email is a separate intake module.** It uploads qualifying attachments to the same Drive inbox and has no inference or routing path of its own. Direct uploads work without Gmail credentials. Mailbox outages affect email intake only.
-- **Evaluation preserves independence.** Practice cases are available for tuning. Held-out inputs and ground truth stay private until a final benchmark is recorded.
+- **Google Drive direct upload.** Finance staff place an original in `01_Incoming_Invoices`. The worker discovers it, verifies the bytes, and associates its Drive file ID and revision with the canonical job.
+- **Gmail intake.** The optional read-only adapter screens PDF attachments locally, registers eligible bytes against the canonical job, and transfers the original to the administrator Drive inbox when needed. It reuses the reserved Drive reference, then the worker queues the Drive-backed job. Direct Drive intake requires no Gmail credentials.
+- **Authenticated dashboard upload.** The portal accepts an authorized PDF, records its canonical job and stages the original in SQLite. With `ADMIN_SHARED_DRIVE_QUEUE=true`, the private worker later creates or reuses the Drive reference before processing in the shared administrator Drive queue. With that flag off, the administrator portal queue can process its SQLite-staged original directly. Reviewer uploads stay in their own workspace and use their separate Drive storage when configured.
+- **Processing.** SHA-256 deduplicates unchanged bytes within the authorized workspace. A matching sighting links to the existing job and does not create a second inference submission. The private worker uses an atomic claim and a fenced submission for direct inference or an eligible native batch. Wekoya Bridge supplies the extraction and classification. Python validates the response, checks financial arithmetic with Decimal and records the backend decision. Drive routing follows persistence. The dashboard uses saved decisions and audit events. Payment authorization and execution remain outside scope.
+See the [project specification](PROJECT_SPEC.md) for design requirements and the [release verification checklist](RELEASE_ACCEPTANCE.md) for observed results and deployment acceptance. Practice cases remain separate from held-out evaluation evidence.
 
-The [project specification](PROJECT_SPEC.md) describes the planned workflow. The [contract report](BRIDGE_CONTRACT_VERIFICATION.md) and [implementation tracker](IMPLEMENTATION_TRACKER.md) record what has been verified.
+## Gmail intake and provenance
 
-## Planned email intake
+Gmail uses a separate read-only OAuth grant, a bounded Inbox query and durable checkpoints. It screens attachments independently and retains separate Gmail and Drive sightings when the original is handed off. Message bodies and unrelated inbox contents stay out of Bridge requests.
 
-Use a dedicated finance mailbox, separate OAuth authorization, and read-only access unless mailbox mutation is separately approved. Poll at a configurable cadence with per-mailbox checkpoints and bounded backoff. Handle each attachment independently, including multiple PDFs or supported images in a single message. Validate type, file signature and size before accepting untrusted uploads. Keep only the sender and message metadata needed for intake and audit. Email bodies and unrelated mailbox contents stay out of Bridge requests. Leave original messages intact.
-
-Key email sightings by account, message ID, and attachment ID. Persist the attachment hash and upload intent before creating the Drive file, use a reserved Drive ID, and reconcile uncertain responses against that ID rather than uploading another copy. Advance checkpoints only after outcomes are durable. Gmail read state and labels are insufficient for deduplication.
-
-Store email and direct Drive sightings separately from the canonical job. Key direct observations by Drive file ID and revision. An email upload also gets a Drive observation, which links back to its email provenance. Compute SHA-256 on the original bytes from either channel so byte-identical uploads share one canonical job. Flag different-byte invoices with matching normalized supplier and invoice number for review, retaining correction and revision evidence. All downstream callers use the same SQLite claims, fences, retry rules and routing. A failed move retries routing without issuing another Bridge request.
+The adapter persists the reserved Drive reference before transfer and reconciles uncertain responses against that reference. The shared engine retains the original channel when another sighting references the same canonical job. Possible business duplicates with different bytes go to review under the configured policy. Routing can resume from a saved result without another inference submission.
 
 ## Fixture asset licensing
 
@@ -51,9 +57,9 @@ Bridge supplies extracted fields and semantic observations. Python owns determin
 
 ### Interactive product core
 
-Drive discovery now calls the shared ProcessingEngine for PDF intake and direct inference after a fenced claim. Future Gmail and portal adapters will supply equivalent source identities within an authorized workspace. SQLite records one job per content hash per workspace database, retains source sightings, and commits normalized invoice identity and the versioned decision before Drive routing. [Stages 6A–6H](INTERACTIVE_PRODUCT_PLAN.md)
+Drive discovery, Gmail intake and authenticated dashboard uploads use the shared processing engine with source-specific identities. Direct and native batch processing use fenced claims within the authorized workspace. SQLite records one job per content hash per workspace database, retains source sightings, and commits normalized invoice identity and the versioned decision before Drive routing. [Stages 6A–6H](INTERACTIVE_PRODUCT_PLAN.md)
 
-### Local reviewer workspace
+### Reviewer workspace
 
 The separate portal uses opaque sessions and maps the authenticated account to one isolated SQLite workspace for portal bytes, jobs and provenance. The administrator and reviewer roles share intake code. Only administrators can open settings. Reviewer upload never targets the private Drive root. The web process queues documents and stays disconnected from inference until the reviewer release gates are satisfied. [Portal release controls](REVIEWER_PORTAL_RELEASE.md)
 
@@ -77,7 +83,7 @@ Gmail filters and checks each attachment locally. Eligible administrator uploads
 
 ### Reviewer Drive originals
 
-The optional reviewer backend uses a dedicated owner-only Drive container with one private child per workspace. Web uploads are staged in SQLite until verified transfer. The private worker uses the shared fenced engine and confines routing to that child's folder set. The web portal serves originals through the existing authorization boundary. [Storage and retention](REVIEWER_DRIVE_STORAGE.md)
+The optional reviewer backend uses a dedicated owner-only Drive container with one private child per workspace. Authenticated portal uploads are staged in SQLite until verified transfer. The private worker uses the shared fenced engine and confines routing to that child's folder set. The web portal serves originals through the existing authorization boundary. [Storage and retention](REVIEWER_DRIVE_STORAGE.md)
 
 ### Browser-independent operation
 
@@ -89,19 +95,19 @@ Gmail and Drive scan independently within one private worker. Gmail activates th
 
 Production Gmail discovery defaults to `in:inbox has:attachment filename:pdf -in:spam -in:trash` for the business mailbox. Labels and sender allowlists are optional. The adapter screens PDF attachments locally before Drive handoff and records uncertain PDFs for intake review. Discovery defaults to a seven-day window and up to 50 messages and 50 attachments per pass. An interrupted scan retains its date bounds and cursor. A subsequent scan can extend the lower bound to cover time since the last completed scan. Messages must satisfy the current Inbox policy.
 
-Local multi-attachment tests cover distinct and identical bytes across filenames, two and five eligible documents, concurrent workers sharing the same journal, nested MIME parts, corrupt input, lost transfer responses, restart and per-pass limits. Transport failures allow sibling attachments to proceed and retain a retry checkpoint. An explicit encrypted PDF or multiple distinct printed invoice references is recorded for intake review before transfer. The reference check is heuristic, with bounded PDF text extraction. It cannot reliably detect separate invoices without distinctive printed references or with image-only text. An attached .eml is screened only if Gmail exposes nested MIME parts.
+Transport failures allow sibling attachments to proceed and retain a retry checkpoint. An explicit encrypted PDF or multiple distinct printed invoice references is recorded for intake review before transfer. The reference check is heuristic, with bounded PDF text extraction. It cannot reliably detect separate invoices without distinctive printed references or with image-only text. An attached .eml is screened only if Gmail exposes nested MIME parts.
 
-The existing portal presentation translates internal states into business language. Reviewer activity defaults to a business overview derived from persisted events, with a technical view available. Administrator controls remain server-authorized. These changes are a pre-release gate and remain pending.
+The existing portal presentation translates internal states into business language. Reviewer activity defaults to a business overview derived from persisted events, with a technical view available. Administrator controls remain server-authorized.
 
-Planned presentation flow: Bridge extraction and deterministic validation produce persisted evidence. The portal will translate that evidence into invoice summary, findings and next actions using deterministic templates. The interpretation adds no provider call and leaves the existing extraction and routing contracts intact.
+Bridge extraction and deterministic validation produce persisted evidence. The portal translates that evidence into an invoice summary, findings and next actions using deterministic templates. The interpretation adds no provider call and leaves the existing extraction and routing contracts intact.
 
-The Drive worker verifies original bytes against the canonical SHA-256 before recording one protected administrative copy in SQLite. The web process serves that copy only to authenticated administrators in the shared workspace and does not receive the administrator Drive token. CSV uses the same dashboard records and emits one row per canonical administrator job. Previously stored Drive originals without verified cached bytes need an authorized worker-side verification before the portal can serve them. The controlled live canary backfilled only its own original. Hosted access, storage capacity and backup retention remain deployment checks.
+The Drive worker verifies original bytes against the canonical SHA-256 before recording one protected administrative copy in SQLite. The web process serves that copy only to authenticated administrators in the shared workspace and does not receive the administrator Drive token. CSV uses the same dashboard records and emits one row per canonical administrator job. Previously stored Drive originals without verified cached bytes need an authorized worker-side verification before the portal can serve them.
 
 
 Invoice interpretation is a read-time projection of the authorized persisted outcome. It uses no inference, and reports Decimal comparisons separately from the provider's observations and the saved routing decision.
 
 
-Stage 8A keeps the public-hosted web service distinct from the private worker. Both use the same persistent /data volume in the integrated Compose app. Scheduled work defaults to disabled.
+The Compose deployment separates the public web service from the private worker. Both use the same persistent /data volume in the integrated Compose app. Scheduled work defaults to disabled.
 
 ## Read-only portal analytics
 
