@@ -309,3 +309,7 @@ Review the sanitized Desktop archive and [local verification report](STAGE_8D_VE
 ## Stage 9A preparation checkpoint
 
 The frozen candidate passed 164 local tests. Git ancestry, security scanning, static Docker configuration and synthetic operator database migration were checked. Visual approval, Docker build and restored-volume rehearsal remain open. [Publication and hosted acceptance checklist](STAGE_9A_RELEASE_PREPARATION.md)
+
+## Final Stage 8 visual approval
+
+On 8 December 2026 the operator approved the visual design represented in the 79-screenshot archive for `de21be0`, following review of the index and representative screens. The approval covers the visual design for release preparation. Docker runtime, hosted migration, hosted assistive-technology testing and live processing are independent gates. See the [stage 9A release preparation runbook](STAGE_9A_RELEASE_PREPARATION.md) before requesting publication approval.

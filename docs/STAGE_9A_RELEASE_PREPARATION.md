@@ -13,11 +13,11 @@
 | SQLite rehearsal | On local synthetic state, copied a pre-8D operator database with the SQLite backup API, restored it into a separate file and initialized the new schema twice. The legacy operation and new scan both remained readable. Integrity and foreign-key checks passed. The untouched backup retained the old schema. A first Windows cleanup attempt hit an open SQLite file handle. Explicit connection closure resolved the rehearsal and cleanup on retry. |
 | Regression and archive | `python -m pytest -q` with the existing local OAuth dependency returned 164 passed in 86.91 seconds. The desktop ZIP passed CRC checks and contains 79 screenshots and the index for `de21be0`. Public release-status copy passed local Chromium width checks at 390, 768 and 1440 px. |
 
-The visual decision, Docker image build and restored-volume rehearsal are open. GitHub publication, Coolify changes, production data changes and any billable request require their own approval.
+The operator approved the representative Stage 8 visual design on 8 December 2026. Docker image build and restored-volume rehearsal are open. GitHub publication, Coolify changes, production data changes and any billable request require their own approval.
 
 ## Operator actions and Git publication
 
-After the visual decision and publication approval, verify the expected repository and disable **Auto Deploy** and **Preview Deployments** on the existing Coolify resource and any candidate Application that tracks this repo. Check other deployment webhooks. Save the current deployment SHA, image ID, host routing and named volume identity. Keep the old route serving while the candidate is prepared. [Coolify automatic deployments](https://coolify.io/docs/applications/deployments/automatic-deployments)
+After separate publication approval, verify the expected repository and disable **Auto Deploy** and **Preview Deployments** on the existing Coolify resource and any candidate Application that tracks this repo. Check other deployment webhooks. Save the current deployment SHA, image ID, host routing and named volume identity. Keep the old route serving while the candidate is prepared. [Coolify automatic deployments](https://coolify.io/docs/applications/deployments/automatic-deployments)
 
 Run from the approved local checkout in PowerShell. Use the full SHA approved at publication, which may include this release-preparation commit.
 
@@ -98,3 +98,9 @@ For rollback, stop the candidate worker and web, preserve the candidate volume a
 
 7. Obtain separate approval for each controlled direct or native batch request. Preview the exact synthetic bytes, workspace, processing mode and pricing evidence. Enforce the one-new-request limit for each controlled verification. Observe actual ledger reporting, route and protected PDF access. For native batch, retain unpriced actual charges as unavailable when Bridge omits the charge. Verify failure handling and durable reconciliation before considering a retry.
 8. Obtain separate approval for continuous automatic scheduling and live inference. Preserve per-reviewer document limits and the shared active-job ceiling. Confirm off-browser intake and queue draining, duplicate replay, restart recovery and held uncertain attempts before opening the hosted demonstration. Record expected versus observed results with date, scope and cost. Keep native workload evaluation outside this release gate.
+
+## Operator handoff after visual approval
+
+1. Provide access to an isolated Docker-capable rehearsal host or run the build and volume rehearsal there. Inspect the candidate's parsed Compose configuration, restore an approved backup into a new named volume, and capture integrity, UID/GID and initialization results before connecting a candidate to hosted state. Keep all live switches off.
+2. In Coolify, verify Auto Deploy and Preview Deployments are disabled for resources tracking this repository. Confirm any independent deployment webhook is paused, and record the current application commit, routing and actual volume name. Preserve the running release.
+3. Approve publication separately by naming the full candidate SHA and confirming Coolify will not deploy it automatically. Use the guarded Git commands above after approval. Approve deployment and each hosted activation separately.

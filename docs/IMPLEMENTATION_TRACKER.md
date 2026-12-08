@@ -295,3 +295,7 @@ Applied review feedback to cost terminology and scope, missing and zero values, 
 - [ ] Obtain publication approval before any push. Hosted deployment and activation remain separate gates.
 
 See [release evidence and runbook](STAGE_9A_RELEASE_PREPARATION.md).
+
+### Final visual approval recorded
+
+On 8 December 2026 the reviewer accepted the representative administrator and reviewer dashboards, independent navigation, financial and Wekoya cost presentation, invoice interpretation, scan history and Under the Hood views in the 79-screenshot archive for `de21be0`. Feature development and the UI remain frozen. Docker build, restored-volume migration rehearsal, publication approval, and hosted acceptance remain open.
