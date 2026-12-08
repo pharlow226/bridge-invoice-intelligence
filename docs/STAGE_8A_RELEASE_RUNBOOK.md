@@ -68,3 +68,7 @@ If cutover fails, disable worker execution first, stop the candidate, and restor
 ## Stage 8D database initialization
 
 The operator database initializes `intake_scans`, `intake_attachment_observations` and the scan scope index through idempotent creation. Restore the approved state volume into an isolated rehearsal volume and verify existing requests, old analytics, current scan tables, admin-only access, cleanup and interruption recovery with mocked connectors before hosted activation. The image supplies no fixture ledger. Keep the existing hosted `/data/portal/usage.sqlite` authoritative and leave isolated canary ledgers outside production. See the [expenditure audit](STAGE_8D_EXPENDITURE_RECONCILIATION.md).
+
+## Stage 9A publication gate
+
+Use the [final release preparation](STAGE_9A_RELEASE_PREPARATION.md) for the verified base SHA, exact publication commands, Coolify settings, volume rehearsal and hosted verification order. Recovery and retention may run with the scheduler disabled, so rehearse the worker against a restored copy first.

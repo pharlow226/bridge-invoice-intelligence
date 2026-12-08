@@ -286,3 +286,12 @@ See the [verification report](STAGE_8D_VERIFICATION.md).
 ### Stage 8D visual addendum
 
 Applied review feedback to cost terminology and scope, missing and zero values, historical execution labels, date rendering, token formatting and Processing navigation. The final bundle reflects the addendum. See the [local acceptance](STAGE_8D_VERIFICATION.md).
+
+## Stage 9A release candidate preparation
+
+- [x] Freeze product development at `de21be0` and verify regression, remote ancestry, Git history, Docker context and synthetic migration.
+- [x] Prepare publication commands, Coolify configuration, rollback and hosted acceptance.
+- [ ] Obtain final visual approval and complete Docker runtime and restored-volume rehearsal.
+- [ ] Obtain publication approval before any push. Hosted deployment and activation remain separate gates.
+
+See [release evidence and runbook](STAGE_9A_RELEASE_PREPARATION.md).

@@ -1,0 +1,100 @@
+# Stage 9A release preparation
+
+8 December 2026. Frozen application baseline `de21be0ee07ff84316934963acf96480416bad0a` on `codex/stage-8b-enterprise-ui`. The preparation commit updates the public status copy and release documentation. Product code and deployment definitions remain at the frozen baseline.
+
+## Local evidence and publication gates
+
+| Check | Observed result |
+| --- | --- |
+| Git ancestry | Read-only `git ls-remote` returned GitHub main `7b2133bd1bfc51ab3436285fa9508713beb502ad`. It is an ancestor of the baseline. The baseline is 41 commits ahead and 0 behind. Recheck immediately before publication. |
+| Worktree | No tracked changes at the start. Existing untracked Office files and a diagnostic log were left outside Git and the build context. |
+| Security | Gitleaks 8.30.1 with full redaction scanned 50 reachable baseline commits and reported zero leaks. A restricted-path audit covered 166 unique historical paths and found none outside the example environment and held-out README exceptions. Exact-value comparison found zero matches for 12 locally configured identifiers. The audit covers available values and reachable objects. |
+| Build context and service definitions | Static audit identified 45 allowlisted files and no untracked payload under app. Parsed Compose and inspected the Dockerfile, build context, runtime mounts, service environments, UID/GID, checks, dependencies, and restart policy. Docker CLI/runtime unavailable on this workstation. |
+| SQLite rehearsal | On local synthetic state, copied a pre-8D operator database with the SQLite backup API, restored it into a separate file and initialized the new schema twice. The legacy operation and new scan both remained readable. Integrity and foreign-key checks passed. The untouched backup retained the old schema. A first Windows cleanup attempt hit an open SQLite file handle. Explicit connection closure resolved the rehearsal and cleanup on retry. |
+| Regression and archive | `python -m pytest -q` with the existing local OAuth dependency returned 164 passed in 86.91 seconds. The desktop ZIP passed CRC checks and contains 79 screenshots and the index for `de21be0`. Public release-status copy passed local Chromium width checks at 390, 768 and 1440 px. |
+
+The visual decision, Docker image build and restored-volume rehearsal are open. GitHub publication, Coolify changes, production data changes and any billable request require their own approval.
+
+## Operator actions and Git publication
+
+After the visual decision and publication approval, verify the expected repository and disable **Auto Deploy** and **Preview Deployments** on the existing Coolify resource and any candidate Application that tracks this repo. Check other deployment webhooks. Save the current deployment SHA, image ID, host routing and named volume identity. Keep the old route serving while the candidate is prepared. [Coolify automatic deployments](https://coolify.io/docs/applications/deployments/automatic-deployments)
+
+Run from the approved local checkout in PowerShell. Use the full SHA approved at publication, which may include this release-preparation commit.
+
+```powershell
+$candidate = '<approved full commit SHA>'
+git remote get-url origin
+git fetch origin refs/heads/main:refs/remotes/origin/main
+if ($LASTEXITCODE -ne 0) { throw 'Remote fetch failed.' }
+git show -s --format='%H %s' $candidate
+if ($LASTEXITCODE -ne 0) { throw 'Candidate SHA is unavailable.' }
+git merge-base --is-ancestor origin/main $candidate
+if ($LASTEXITCODE -ne 0) { throw 'Publication would not be a fast-forward.' }
+git diff --check "origin/main..${candidate}"
+if ($LASTEXITCODE -ne 0) { throw 'Candidate diff check failed.' }
+git log --oneline "origin/main..${candidate}"
+git status --short
+# Execute the approved update only after verifying the SHA and disabled auto-deploy.
+git push origin "${candidate}:refs/heads/main"
+if ($LASTEXITCODE -ne 0) { throw 'Publication failed.' }
+$published = (git ls-remote --exit-code origin refs/heads/main) -split '\s+'
+if ($LASTEXITCODE -ne 0 -or $published[0] -ne $candidate) { throw 'Remote SHA differs from the approved release.' }
+```
+
+Use the sanctioned GitHub path if branch protection rejects a direct fast-forward. Stop for review if remote history moved. Do not stage local review files or force-update main.
+
+## Coolify configuration after deployment approval
+
+1. Use a Git-based Application on the existing server. Select the repository above and branch `main`. Set build strategy **Docker Compose**, base directory `/` and Compose location `/compose.yaml`. Inspect parsed content and the resolved persistent volume. Keep automatic deployments and previews disabled. [Coolify Docker Compose](https://coolify.io/docs/applications/builds/docker-compose)
+2. Assign the domain to **web only**, using `https://bridge.faloyesamuel.com:8000` when entering the service target. Public HTTPS uses port 443. The worker has no domain or published port. Keep the production origin configured in Compose. Preserve the old route until cutover approval, then place it on the new web service.
+3. Both containers run as UID/GID `10001:10001` and mount the same named volume at `/data`. Preserve the actual volume name across release and rollback. Set **runtime-only** web session secret and admin password. Keep the existing session secret stable on redeploy. Set reviewer credentials when opening the reviewer gate. Admin Drive and Gmail OAuth files are mounted read-only on the worker only. The reviewer OAuth file is available to both services for authorized protected PDF access and processing when enabled. Bridge key and model are worker-only. Mount prepared host credential directories with root:10001 ownership, directories 0750 and token files 0440. Compose expects the bind directories to exist even with integrations disabled.
+4. Set `WORKER_ENABLED=true` for the heartbeat check on the **rehearsal volume**. Keep `SCHEDULER_ENABLED`, `MANUAL_TRIGGER_ENABLED`, `DRIVE_DISCOVERY_ENABLED`, `GMAIL_ENABLED`, `GMAIL_DISCOVERY_ENABLED`, `WORKER_DIRECT_ENABLED`, `WORKER_DRIVE_INFERENCE_ENABLED`, `WEKOYA_BATCH_ENABLED`, `WORKER_BATCH_PDF_VERIFIED`, `DEMO_ENABLED`, `DEMO_LIVE_INFERENCE_ENABLED` and `REVIEWER_DRIVE_ENABLED` false initially. Leave Bridge and Google runtime credentials unset until integration approval. The worker still runs local recovery and retention tasks with scheduling disabled. Rehearse it against a restored copy before connecting it to persistent hosted data.
+5. Build and test the approved SHA on the Docker host before cutover. Use `docker compose config --quiet` with restricted runtime environment injection and `docker compose build web worker` on an approved isolated checkout. Verify effective runtime variables by key name and mount destinations only. Web probes `/health` locally with the production Host header every 30 seconds. Worker waits for healthy web, then reports a persisted heartbeat checked every 30 seconds with a 300-second freshness threshold. Both use `unless-stopped`. Worker has a three-minute stop grace period.
+6. Confirm the restored rehearsal and baseline state. After approval, take a fresh volume backup, manually deploy the verified SHA and wait for both service checks. Confirm the assigned domain, TLS and persistence before configuring any live integration.
+
+## Backup, migration and rollback
+
+On the approved Docker host, record the running web and worker container IDs and installed image ID. Inspect their actual shared mount with `docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$WEB_CONTAINER"` and compare both services. Stop worker first, allow its grace period, then stop web. Confirm no writers share the volume, including the previous release.
+
+Store an encrypted or access-restricted backup outside the repository. The following Bash example assumes `STATE_VOL`, `IMAGE_ID`, `BACKUP_DIR` and the new empty `REHEARSAL_VOL` were verified by the operator.
+
+```bash
+umask 077
+docker volume inspect "$STATE_VOL" >/dev/null
+docker run --rm --network none --user 0:0 --entrypoint sh \
+  --mount "type=volume,src=$STATE_VOL,dst=/copy,readonly" \
+  --mount "type=bind,src=$BACKUP_DIR,dst=/backup" \
+  "$IMAGE_ID" -ec 'tar -cpf /backup/state.tar -C /copy .'
+sha256sum "$BACKUP_DIR/state.tar" > "$BACKUP_DIR/state.tar.sha256"
+sha256sum -c "$BACKUP_DIR/state.tar.sha256"
+docker volume create "$REHEARSAL_VOL"
+docker run --rm --network none --user 0:0 --entrypoint sh \
+  --mount "type=volume,src=$REHEARSAL_VOL,dst=/restore" \
+  --mount "type=bind,src=$BACKUP_DIR,dst=/backup,readonly" \
+  "$IMAGE_ID" -ec 'test -z "$(ls -A /restore)"; tar -xpf /backup/state.tar -C /restore'
+```
+
+Copy the full state volume together so SQLite WAL and sidecars, Drive state, and reviewer workspaces stay consistent. Run SQLite `PRAGMA integrity_check` and `PRAGMA foreign_key_check` against databases in the restored copy. Require `ok` and no foreign-key rows. Confirm permissions with the nonroot candidate image. Initialize `OperatorRequests(Path("/data/portal/operator.sqlite"))` twice on the rehearsal volume and verify legacy operation counts, the two Stage 8D tables, the scan scope index and authorized routes. Run both services only against that restored rehearsal copy. Check sensitive state references without printing values. [Docker volume backup and restore](https://docs.docker.com/engine/storage/volumes/#back-up-restore-or-migrate-data-volumes)
+
+The intended hosted ledger is `/data/portal/usage.sqlite`. Other state includes `/data/portal/accounts.sqlite`, `operator.sqlite`, `native-batches.sqlite`, reviewer workspace job databases and worker status. With the shared administrator queue enabled, the administrator job database is `/data/drive-state.sqlite` and the Drive journal is `/data/drive-state.json`. The image contains no local canary databases or pinned receipt. Review hosted ledger coverage separately before reporting hosted spend.
+
+For rollback, stop the candidate worker and web, preserve the candidate volume and migration evidence, and restore the previous approved image and hostname mapping. If the previous image cannot read the candidate state, restore the pre-change archive into a **new** volume and bind the previous image to it. Verify archive hash, integrity, permissions and role isolation. Keep processing disabled until uncertain submissions, saved outcomes and post-backup ledger entries have been reconciled. Restoring application state does not reverse a provider submission. Leave both volumes available for investigation.
+
+## Hosted acceptance order
+
+### Nonbillable foundation
+
+1. Verify HTTPS, redirect behavior, homepage, privacy, terms, `/health`, and no worker ingress. Check the expected running release SHA.
+2. Verify the initialized shared database, operator migration, intended ledger, role-scoped login and logout, secure cookies and cross-workspace denials for invoices, PDF access, analytics and execution history. Enable reviewer sign-in only for the approved controlled check.
+3. Observe worker heartbeat and scheduler/inference switches. Test a controlled worker stop and restart. Confirm heartbeat staleness, volume continuity, retained state and authorized replay. Use mocked or seeded synthetic events for SSE reconnect and retention checks on the rehearsal volume.
+4. Submit an approved synthetic upload with inference disabled. Check queued state, replay and duplicate reuse, quota and limits from authenticated runtime settings, cross-workspace denial, and protected PDF access or explicit unavailability. Verify natural-language reports and expenditure labels against seeded or already recorded evidence. Check dashboard, tables, inspector and upload at desktop and mobile widths with keyboard and assistive-technology coverage.
+
+### Separately approved integrations without Bridge inference
+
+5. Verify administrator Drive authentication and scoped folder access using the dedicated credential. Verify Gmail read-only scope separately. Confirm Drive still works without Gmail credentials. With inference gates closed, verify one controlled authorized manual scan per approved channel, durable scan and skip records, and canonical reuse on replay. Confirm authorized scoped Drive or Gmail activity and capture counts with sanitized evidence.
+6. For automatic ingestion testing, enable only the approved discovery adapter and scheduler after confirming inference remains disabled. Verify a scheduled run without a browser, reported scan history and zero extra transfers on replay. Return switches to the approved resting state.
+
+### Explicit expenditure and scheduling approval
+
+7. Obtain separate approval for each controlled direct or native batch request. Preview the exact synthetic bytes, workspace, processing mode and pricing evidence. Enforce the one-new-request limit for each controlled verification. Observe actual ledger reporting, route and protected PDF access. For native batch, retain unpriced actual charges as unavailable when Bridge omits the charge. Verify failure handling and durable reconciliation before considering a retry.
+8. Obtain separate approval for continuous automatic scheduling and live inference. Preserve per-reviewer document limits and the shared active-job ceiling. Confirm off-browser intake and queue draining, duplicate replay, restart recovery and held uncertain attempts before opening the hosted demonstration. Record expected versus observed results with date, scope and cost. Keep native workload evaluation outside this release gate.

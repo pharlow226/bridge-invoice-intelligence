@@ -305,3 +305,7 @@ Review the authorized read-only endpoints, updated administrator and reviewer sc
 ## Stage 8D consolidated local gate
 
 Review the sanitized Desktop archive and [local verification report](STAGE_8D_VERIFICATION.md). Before hosted activation, rehearse the additive operator database initialization on a volume backup, verify the configured administrator workspace, and check authorized durable scan retrieval, retention and interruption recovery. Confirm the hosted usage ledger coverage before displaying totals externally.
+
+## Stage 9A preparation checkpoint
+
+The frozen candidate passed 164 local tests. Git ancestry, security scanning, static Docker configuration and synthetic operator database migration were checked. Visual approval, Docker build and restored-volume rehearsal remain open. [Publication and hosted acceptance checklist](STAGE_9A_RELEASE_PREPARATION.md)
