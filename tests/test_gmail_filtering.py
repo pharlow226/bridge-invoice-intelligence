@@ -16,6 +16,8 @@ from app.job_repository import InvoiceJobRepository
 from app.pdf_relevance import screen_pdf
 from app.portal_drive_intake import handoff_portal
 from app.processing_engine import ProcessingEngine
+from app.operator_requests import OperatorRequests
+from app.scan_history import ScanHistory, stamp
 
 PDF = (Path(__file__).resolve().parents[1] / "evaluation/demo/clear-invoice.pdf").read_bytes()
 
@@ -52,8 +54,16 @@ def test_gmail_inline_sender_filter_and_repeated_scan(tmp_path):
     gmail.attachments().get.return_value.execute.return_value = {"data": encode(PDF)}
     engine = ProcessingEngine(repo, lambda: 10)
     intake = GmailIntake(api, query="label:Bridge-Invoices", senders=["supplier@example.test"])
-    with triggered("manual", "op:demo"):
+    history = ScanHistory(OperatorRequests(tmp_path / "operator.sqlite"))
+    with triggered("manual", "op:demo"), history.observe("op:demo", "admin", "gmail", "manual"):
         assert intake.ingest(engine, drive, journal) == 1
+    saved = history.scans("admin", "gmail", stamp(), 25, 0)["records"][0]
+    assert saved["counts"]["discovered"] == 2
+    assert saved["counts"]["registered"] == saved["counts"]["eligible"] == saved["counts"]["transferred"] == 1
+    observations = history.attachments("admin", stamp(), 25, 0)["records"]
+    assert [(row["reason"], row["eligibility"]) for row in observations] == [("INLINE_ATTACHMENT", "skipped")]
+    assert "logo.png" not in json.dumps(observations)
+    assert "inline-part" not in json.dumps(observations)
     assert intake.stats["skipped"] == 1
     assert intake.stats["eligible"] == 1
     assert gmail.attachments().get.call_count == 1
@@ -85,7 +95,12 @@ def test_gmail_uncertain_scan_and_existing_content(tmp_path):
         {"filename": "image-only.pdf", "body": {"size": len(scanned), "data": encode(scanned)}},
     ]}}
     intake = GmailIntake(api, query="label:Bridge-Invoices")
-    assert intake.ingest(engine, drive, journal) == 0
+    history = ScanHistory(OperatorRequests(tmp_path / "operator.sqlite"))
+    with history.observe("op:duplicate", "admin", "gmail", "manual"):
+        assert intake.ingest(engine, drive, journal) == 0
+    assert {row["reason"] for row in history.attachments("admin", stamp(), 25, 0)["records"]} == {
+        "DUPLICATE_CONTENT", "RELEVANCE_REVIEW"
+    }
     drive._reserve_id.assert_not_called()
     assert intake.stats["duplicates"] == 1 and intake.stats["review"] == 1
     assert repo.first_source(existing) == "drive"

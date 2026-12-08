@@ -4,6 +4,11 @@
 
 ### 2026-12-08
 
+- Added durable administrator scan history for automatic and manual Gmail and Drive scans, plus redacted Gmail attachment observations and interrupted-scan recovery.
+- Reconciled the isolated canary expenditure datasets and documented the hosted database and migration prerequisites.
+
+### 2026-12-08
+
 - Added read-only workspace invoice totals and values by currency, original channel analytics, reviewer usage breakdowns, duplicate activity, cross-page execution discovery and paginated recorded history.
 - Added Gmail and Drive scan retrieval from existing records with explicit partial historical coverage. Processing, billing writes, retention and event delivery remain at the Stage 8B baseline.
 

@@ -286,6 +286,10 @@ def test_manual_drive_scan_works_with_automatic_scheduling_disabled(tmp_path, mo
     repo = InvoiceJobRepository(path.with_suffix(".sqlite"))
     assert any(row["metadata"].get("trigger_id") == request for row in repo.events(job=1))
     assert OperatorRequests(tmp_path / "operator.sqlite").get(request, "test-admin")["state"] == "completed"
+    rows = worker.scan_history.scans("test-admin", "drive", background_worker.stamp(), 25, 0)["records"]
+    assert rows[0]["id"] == request
+    assert rows[0]["counts"] == {"discovered": 1, "eligible": 1, "registered": 1,
+                                  "duplicates": 0, "skipped": 0, "queued_candidates": 1, "transferred": 0}
 
 
 def test_one_drive_scan_queues_three_documents_and_restart_drains_all(tmp_path, monkeypatch):

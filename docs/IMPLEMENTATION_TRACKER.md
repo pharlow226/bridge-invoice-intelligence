@@ -274,3 +274,11 @@ Reviewer presentation shares the administrator visual shell while remaining work
 - [ ] Separately approve any future additive scan recording or indexes. Hosted acceptance remains pending.
 
 See the [API contract](STAGE_8C_ANALYTICS_API.md) and [verification report](STAGE_8C_VERIFICATION.md).
+
+## Stage 8D final local gate
+
+- [x] Implement additive scan and Gmail attachment observation records for future worker runs.
+- [x] Reconcile the historical canary, job and ledger dataset coverage without changing billing.
+- [ ] Approve the consolidated local candidate before publication, migration rehearsal on the hosted volume and Coolify deployment.
+
+See the [verification report](STAGE_8D_VERIFICATION.md).

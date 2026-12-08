@@ -14,6 +14,7 @@ from app.drive_state import DriveState
 from app.execution_events import TRIGGER, source_execution, stamp
 from app.job_repository import InvoiceJobRepository
 from app.processing_engine import ProcessingEngine
+from app.scan_history import scan_counts, scan_increment
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "data/drive-stage4b.json"
@@ -74,9 +75,12 @@ class DemoRun:
                 used.add(digest)
         scan_started = stamp()
         entries = self.drive.discover_invoices(folders[INBOX])
+        scan_counts("drive", discovered=len(entries), eligible=0, registered=0, duplicates=0,
+                    skipped=0, queued_candidates=0)
         scan_duration = stamp() - scan_started
         for entry in sorted(entries, key=lambda item: item["id"]):
             if entry["mimeType"] != "application/pdf":
+                scan_increment("drive", "skipped")
                 continue
             file_id = entry["id"]
             if eligible_file_ids is not None and file_id not in eligible_file_ids:
@@ -84,7 +88,9 @@ class DemoRun:
             started = stamp()
             metadata, document, digest = self._document(file_id, (folders[INBOX],))
             if digest not in self.hashes:
+                scan_increment("drive", "skipped")
                 continue
+            scan_increment("drive", "eligible")
             trigger_id = (TRIGGER.get() or {}).get("trigger_id")
             trace = source_execution("drive", f"{file_id}:{trigger_id}" if trigger_id else file_id)
             if scheduled_at is not None:
@@ -92,7 +98,8 @@ class DemoRun:
             self.jobs.trace(trace, "drive_scan", source="drive", started=scan_started,
                             duration=scan_duration, once=True)
             self.jobs.trace(trace, "drive_read", source="drive", started=started, once=True)
-            job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+            job_id, created = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+            scan_increment("drive", "registered" if created else "duplicates")
             if enqueue_mode:
                 self.jobs.save_administrator_drive_original(job_id, document)
             if trigger_id:
@@ -108,6 +115,7 @@ class DemoRun:
             used.add(digest)
             if enqueue_mode:
                 self.jobs.bind_demo_file(job_id, file_id, metadata["name"], mode=enqueue_mode)
+                scan_increment("drive", "queued_candidates")
         if enqueue_mode:
             return candidates
         return dict(list(candidates.items())[:MAX_REQUESTS])

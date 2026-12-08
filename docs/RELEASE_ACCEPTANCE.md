@@ -301,3 +301,7 @@ The frontend-only corrections are ready for local visual review. Hosted runtime 
 ## Stage 8C local analytics gate
 
 Review the authorized read-only endpoints, updated administrator and reviewer screenshots, regressions and recording limitations in the [Stage 8C verification report](STAGE_8C_VERIFICATION.md). Publication and hosted acceptance remain separate approval gates.
+
+## Stage 8D consolidated local gate
+
+Review the sanitized Desktop archive and [local verification report](STAGE_8D_VERIFICATION.md). Before hosted activation, rehearse the additive operator database initialization on a volume backup, verify the configured administrator workspace, and check authorized durable scan retrieval, retention and interruption recovery. Confirm the hosted usage ledger coverage before displaying totals externally.

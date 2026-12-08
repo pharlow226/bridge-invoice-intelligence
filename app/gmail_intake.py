@@ -19,6 +19,7 @@ from app.drive_oauth import authorize
 from app.execution_events import TRIGGER, source_execution, stamp
 from app.pdf_relevance import screen_pdf
 from app.runtime_settings import flag, integer
+from app.scan_history import attachment_decision, scan_counts, scan_increment
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 DEFAULT_QUERY = "in:inbox has:attachment filename:pdf -in:spam -in:trash"
@@ -107,6 +108,8 @@ class GmailIntake:
         self.skip_reasons.clear()
         self.screened_digests.clear()
         self.stats = dict(messages=0, inspected=0, eligible=0, uploaded=0, skipped=0, duplicates=0, review=0, previous=0)
+        scan_counts("gmail", discovered=0, messages=0, inspected=0, eligible=0, registered=0, duplicates=0,
+                    skipped=0, transferred=0, review=0, previous=0)
         with journal.locked() as state:
             inbox = state["folders"]["01_Incoming_Invoices"] if drive is not None else None
             if drive is not None:
@@ -142,6 +145,7 @@ class GmailIntake:
                         return self.stats["uploaded"]
                     message_id = item["id"]
                     self.stats["messages"] += 1
+                    scan_increment("gmail", "messages")
                     message_trace = source_execution("gmail", message_id)
                     repo.trace(message_trace, "gmail_authenticated", source="gmail", once=True)
                     repo.trace(message_trace, "gmail_query", source="gmail", started=queried, once=True)
@@ -157,11 +161,14 @@ class GmailIntake:
                         failure = None
                         parts = sorted(self._parts(payload), key=lambda item:
                                        checkpoints.get(f"{message_id}:{item[2]}", {}).get("retry", False))
+                        scan_increment("gmail", "discovered", len(parts))
                         for part, body, part_id in parts:
                             source = f"{message_id}:{part_id}"
                             existing = checkpoints.get(source)
                             if existing and existing["complete"]:
                                 self.stats["previous"] += 1
+                                scan_increment("gmail", "previous")
+                                attachment_decision("GMAIL_ALREADY_SEEN", "previously_seen")
                                 trigger = (TRIGGER.get() or {}).get("trigger_id")
                                 if trigger:
                                     repo.trace(source_execution("gmail", f"{source}:{trigger}"), "gmail_skip",
@@ -171,6 +178,7 @@ class GmailIntake:
                             if self.stats["inspected"] >= self.max_attachments:
                                 return self.stats["uploaded"]
                             self.stats["inspected"] += 1
+                            scan_increment("gmail", "inspected")
                             try:
                                 self._inspect(engine, drive, journal, inbox, checkpoints, source, message_id,
                                               part, body, existing, queried=queried)
@@ -220,7 +228,10 @@ class GmailIntake:
             self.skip_reasons[reason] += 1
             repo.trace(trace, "gmail_skip", source="gmail", status="skipped", code=reason, once=True)
             checkpoints[source] = {"complete": True, "outcome": reason}
-            self.stats["review" if review else "skipped"] += 1
+            outcome = "review" if review else "skipped"
+            self.stats[outcome] += 1
+            scan_increment("gmail", outcome)
+            attachment_decision(reason, outcome)
             journal.save()
 
         if code:
@@ -258,6 +269,8 @@ class GmailIntake:
                 if reference:
                     repo.trace(trace, "drive_link", job=job, source="gmail", once=True)
                 self.stats["duplicates"] += 1
+                scan_increment("gmail", "duplicates")
+                attachment_decision("DUPLICATE_CONTENT", "duplicate")
                 journal.save()
                 return
         started = stamp()
@@ -272,9 +285,12 @@ class GmailIntake:
         if relevance == "uncertain" and self.uncertain == "review":
             return skip("RELEVANCE_REVIEW", review=True)
         self.stats["eligible"] += 1
+        scan_increment("gmail", "eligible")
         if drive is None:
             return
-        job, _ = engine.receive("gmail", source, "1", pdf)
+        job, created = engine.receive("gmail", source, "1", pdf)
+        if created:
+            scan_increment("gmail", "registered")
         transfers = journal.values.setdefault("content_handoffs", {})
         key = str(job)
         if existing is None or "file_id" not in existing:
@@ -299,6 +315,7 @@ class GmailIntake:
         existing["complete"] = True
         journal.save()
         self.stats["uploaded"] += 1
+        scan_increment("gmail", "transferred")
 
 
 def main():

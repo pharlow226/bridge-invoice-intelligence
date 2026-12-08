@@ -35,3 +35,7 @@ Existing event indexes cover job and execution lookups. Grouped joins prevent pe
 ## Deferred recording proposal
 
 Use one sanitized scan record per actual trigger with explicit start, finish, status and available counters. Link optional attachment decision rows to a scoped scan identifier and store only approved reason codes and timestamps. Record zero-result runs and sanitized failure codes directly. An additive schema, retention policy and runtime recording changes require separate approval. Existing history cannot fill those gaps.
+
+## Stage 8D durable ingestion extension
+
+The existing administrator-only scan and Gmail skipped routes accept `durable=true`. Omitting it preserves the earlier partial observation responses. Durable scan results are scoped by channel and administrator workspace and expose scan ID, trigger, observed start and finish, measured monotonic duration, status, sanitized reason and available counters. Filters include `status` and `trigger`. Durable Gmail observations filter by `scan` and `reason`, and return the scan reference, local ordinal, time, decision and existing reason code. Raw filenames and mailbox identifiers are omitted. The [schema and metric definitions](STAGE_8D_SCAN_DESIGN.md) describe retention and recording coverage.

@@ -33,6 +33,7 @@ from app.portal_drive_intake import handoff_portal
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
 from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag, integer
+from app.scan_history import SCAN_CHANNELS, ScanHistory, scan_counts
 from app.usage_ledger import AdmissionDenied, UsageLedger
 
 
@@ -58,11 +59,25 @@ def workspace_database(root, workspace, role):
 
 
 class Scheduler:
-    def __init__(self, root, tasks, clock=time.time, *, freshness=300, scheduled=True, manual=False):
+    def __init__(self, root, tasks, clock=time.time, *, freshness=300, scheduled=True, manual=False, scan_admin_email=None):
         self.root, self.tasks, self.clock = root, tasks, clock
         self.freshness, self.scheduled, self.manual = freshness, scheduled, manual
         self.requests = OperatorRequests(root / "operator.sqlite")
+        self.scan_history = ScanHistory(self.requests)
+        self.scan_admin_email = scan_admin_email
         self.initialized = False
+
+    def _scan_workspace(self):
+        path = self.root / "accounts.sqlite"
+        if self.scan_admin_email and path.is_file():
+            try:
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                    row = db.execute("SELECT workspace FROM accounts WHERE role='admin' AND email=?",
+                                     (self.scan_admin_email.strip().casefold(),)).fetchone()
+                    return row[0] if row else None
+            except sqlite3.Error:
+                return None
+        return None
 
     def _operation(self, item, stage, *, status="completed", code=None, count=None, duration=None):
         path = workspace_database(self.root, item["workspace"], "admin")
@@ -94,7 +109,8 @@ class Scheduler:
                     # Refresh local runtime evidence without probing private inboxes or sending Bridge requests.
                     count = sum(row.get("status") == "ok" for row in previous.values())
                 elif run is not None:
-                    count = run[1]()
+                    with self.scan_history.observe(item["id"], item["workspace"], action, "manual"):
+                        count = run[1]()
                 else:
                     raise ValueError("Operation unavailable")
         except Exception:
@@ -113,6 +129,7 @@ class Scheduler:
         with FileLock(str(self.root / "worker.lock"), timeout=0):
             previous = read_status(self.root, self.clock())["tasks"]
             if not self.initialized:
+                self.scan_history.recover(stamp())
                 for item in self.requests.interrupt_running(self.clock()):
                     self._operation(item, "operation_interrupted", status="failed", code="UNCERTAIN_API_SUBMISSION")
                 self.initialized = True
@@ -130,9 +147,12 @@ class Scheduler:
                 elif now - prior.get("attempted_at", float("-inf")) < interval:
                     continue
                 try:
-                    with triggered("scheduled", "scheduled:" + uuid4().hex, requested_at=int(now * 1000),
+                    trigger_id = "scheduled:" + uuid4().hex
+                    workspace = self._scan_workspace() if name in SCAN_CHANNELS else None
+                    with triggered("scheduled", trigger_id, requested_at=int(now * 1000),
                                    started_at=stamp()):
-                        count = run()
+                        with self.scan_history.observe(trigger_id, workspace, name, "scheduled"):
+                            count = run()
                     result = {"status": "ok", "count": count, "succeeded_at": int(self.clock())}
                     if isinstance(count, dict):
                         result.update(count=count.get("uploaded"), counts=count)
@@ -423,7 +443,8 @@ def tasks_for(root, settings, bridge):
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
             runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
             if flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
-                handoff_portal(runner.jobs, drive, DriveState(state, drive.root_id))
+                transferred = handoff_portal(runner.jobs, drive, DriveState(state, drive.root_id))
+                scan_counts("drive", transferred=transferred)
             scheduled_at = stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None
             return runner.enqueue(drive_mode, scheduled_at=scheduled_at)
 
@@ -459,7 +480,7 @@ def main():
                       or settings.batch_enabled and flag(os.environ, "WORKER_BATCH_PDF_VERIFIED")) else None)
         scheduler = Scheduler(args.root, tasks_for(args.root, settings, bridge),
                               scheduled=flag(os.environ, "SCHEDULER_ENABLED", True),
-                              manual=flag(os.environ, "MANUAL_TRIGGER_ENABLED"))
+                              manual=flag(os.environ, "MANUAL_TRIGGER_ENABLED"), scan_admin_email=settings.admin_email)
         while not stop.is_set():
             try:
                 scheduler.tick()

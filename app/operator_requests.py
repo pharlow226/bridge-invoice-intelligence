@@ -4,6 +4,8 @@ import sqlite3
 from contextlib import closing
 from uuid import uuid4
 
+from app.scan_history import SCHEMA as SCAN_SCHEMA
+
 ACTIONS = {
     "drive": "Scan and process Google Drive now",
     "gmail": "Scan and process Gmail now",
@@ -27,7 +29,7 @@ class OperatorRequests:
         self.path = path
         with closing(self.connect()) as db:
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + SCAN_SCHEMA)
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=5)

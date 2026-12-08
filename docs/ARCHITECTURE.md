@@ -106,3 +106,7 @@ Stage 8A keeps the public-hosted web service distinct from the private worker. B
 ## Read-only portal analytics
 
 Stage 8C adds scoped SQLite reporting alongside the portal, with SQL grouping by canonical job and exact decimal sums by currency. Execution discovery and paginated history use existing persisted events, while SSE and replay still use the established trace endpoints. Scheduled scan history is limited to persisted observations and the most recent runtime snapshot. See the [Stage 8C API and authorization contract](STAGE_8C_ANALYTICS_API.md).
+
+## Durable intake observations
+
+Stage 8D writes scoped scan summaries and redacted Gmail attachment observations to the existing operator SQLite database. The single-worker lock guards recovery of interrupted activity, and retention applies only to these new observations. The observer follows existing decisions and never invokes a connector or changes processing. See the [scan recording design](STAGE_8D_SCAN_DESIGN.md).

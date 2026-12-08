@@ -828,6 +828,9 @@ async function renderFeed(target,base,params,offset,caption,headers,rowsFor){
     if(generation!==viewGeneration||target.feedToken!==token)return;
     target.replaceChildren();
     if(result.coverage)target.append(element("p",result.coverage));
+    if(result.retention_days!=null)target.append(element("p",result.recording_since_ms==null
+      ?"No durable scans recorded yet. Earlier observations are available separately."
+      :"Earliest retained scan: "+eventTime(result.recording_since_ms)+" · Retained up to "+result.retention_days+" days."));
     const latest=result.latest_automatic;
     if(latest){
       const facts=[eventTime(latest.started_ms),latest.status,
@@ -852,15 +855,61 @@ function traceButton(ref){
 }
 const eventTime=milliseconds=>milliseconds==null?"Unavailable":runtimeTime(milliseconds/1000,"Africa/Lagos");
 const channelLabel=source=>channelNames[source]||"Unattributed";
+function scanDetails(scan){
+  const details=element("details","");
+  details.append(element("summary","View details"));
+  const facts=element("dl","");
+  const fields=[
+    ["Scan ID",scan.id],["Finished",scan.finished_ms==null?null:eventTime(scan.finished_ms)],
+    ["Duration",scan.duration_ms==null?null:scan.duration_ms+" ms"],["Reason",scan.reason],
+    ...Object.entries({eligible:"Eligible",duplicates:"Duplicates",skipped:"Skipped",transferred:"Transferred",
+      review:"Intake review",previous:"Already seen",inspected:"Inspected",messages:"Messages examined",
+      queued_candidates:"Queue candidates",observations_unavailable:"Unrecorded observations"})
+      .map(([key,label])=>[label,scan.counts?.[key]]),
+  ];
+  for(const [label,value] of fields){
+    if(value!=null)facts.append(element("dt",label),element("dd",value));
+  }
+  details.append(facts);return details;
+}
 function loadScanFeed(){
   const panel=find("channelTabContent");
   const skipped=channelTab==="skipped";
-  renderFeed(panel,skipped?"ingestions/gmail/skipped":"ingestions/"+selectedChannel+"/scans",{},0,
-    skipped?"Recorded Gmail attachment skips":"Recorded scan activity",
+  const base=skipped?"ingestions/gmail/skipped":"ingestions/"+selectedChannel+"/scans";
+  const form=element("form",""), list=element("div","");
+  form.className="row";
+  const filters=skipped?
+    [["scan","Scan ID",[]],["reason","Reason code",[]]]:
+    [["status","Status",["completed","failed","running","interrupted"]],
+     ["trigger","Trigger",["manual","scheduled"]]];
+  for(const [name,label,options] of filters){
+    const wrapper=element("label",label+" "), control=element(options.length?"select":"input","");
+    control.name=name;
+    if(options.length){
+      control.append(new Option("All",""));
+      for(const choice of options)control.append(new Option(choice,choice));
+    }
+    wrapper.append(control);form.append(wrapper);
+  }
+  const submit=element("button","Filter"), legacy=element("button","Earlier observations");
+  legacy.type="button";
+  form.append(submit,legacy);panel.append(form,list);
+  const render=event=>{
+    event?.preventDefault();
+    const params={...Object.fromEntries(new FormData(form)),durable:"true"};
+    const headings=skipped?["Time","Trigger","Scan ID","Attachment","Eligibility","Reason"]:
+      ["Start","Trigger","Discovered","New jobs","Status","Scan details"];
+    renderFeed(list,base,params,0,skipped?"Gmail attachment observations":"Durable scan history",headings,
+      row=>skipped?[eventTime(row.observed_ms),row.trigger,row.scan,"Attachment "+row.ordinal,row.eligibility,row.reason]
+        :[eventTime(row.started_ms),row.trigger,row.counts?.discovered,row.counts?.registered,row.status,scanDetails(row)]);
+  };
+  form.onsubmit=render;
+  legacy.onclick=()=>renderFeed(list,base,{},0,skipped?"Earlier Gmail skip events":"Earlier scan observations",
     skipped?["Time","Trigger","Recorded reason"]:["Time","Trigger","Status","Duration","Discovered","Recorded result count"],
     row=>skipped?[eventTime(row.started_ms),row.trigger,row.code.replaceAll("_"," ").toLowerCase()]
       :[eventTime(row.started_ms),row.trigger,row.status,row.duration_ms==null?null:row.duration_ms+" ms",
         row.discovered,row.recorded_result_count]);
+  render();
 }
 function loadExecutionLogs(){
   const params=Object.fromEntries(new FormData(find("historyFilter")));

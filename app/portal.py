@@ -39,6 +39,7 @@ from app.portal_analytics import WorkspaceAnalytics, usage_totals
 from app.processing_engine import ProcessingEngine
 from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag
+from app.scan_history import ScanHistory
 from app.usage_ledger import UsageLedger
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -135,6 +136,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     portal.state.accounts = accounts
     portal.state.usage = usage
     requests = OperatorRequests(root / "operator.sqlite")
+    scans = ScanHistory(requests)
 
     def worker_status():
         from app.background_worker import read_status
@@ -429,10 +431,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/ingestions/{source}/scans")
     def scan_history(request: Request, source: str, limit: int = Query(25, ge=1, le=100),
-                     offset: int = Query(0, ge=0, le=10000)):
+                     offset: int = Query(0, ge=0, le=10000), durable: bool = False,
+                     status: str = "", trigger: str = ""):
         session = identity(request, admin=True)
         if source not in {"gmail", "drive"}:
             raise HTTPException(404, "Ingestion channel not found.")
+        if durable:
+            return scans.scans(session["workspace"], source, int(clock() * 1000), limit, offset, status, trigger)
         result = analytics(session).scans(requests.path, session["workspace"], source, limit, offset)
         task = worker_status().get("tasks", {}).get(source, {})
         if task.get("attempted_at") is not None:
@@ -447,8 +452,12 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/ingestions/gmail/skipped")
     def skipped_attachments(request: Request, limit: int = Query(25, ge=1, le=100),
-                            offset: int = Query(0, ge=0, le=100000)):
-        return analytics(identity(request, admin=True)).gmail_skipped(limit, offset)
+                            offset: int = Query(0, ge=0, le=100000), durable: bool = False,
+                            scan: str = Query("", max_length=180), reason: str = Query("", max_length=80)):
+        session = identity(request, admin=True)
+        if durable:
+            return scans.attachments(session["workspace"], int(clock() * 1000), limit, offset, scan, reason)
+        return analytics(session).gmail_skipped(limit, offset)
 
     @portal.get("/portal/traces")
     def traces(request: Request):

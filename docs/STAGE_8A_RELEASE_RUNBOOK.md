@@ -64,3 +64,7 @@ If cutover fails, disable worker execution first, stop the candidate, and restor
 - Verify secure cookies, role isolation, protected PDF and CSV access, quotas and retention. Complete keyboard and assistive-technology review on the hosted portal.
 - Before enabling automatic activity, verify each approved credential and integration in isolation. Scope live tests to approved synthetic inputs. Confirm job, event and usage persistence after a controlled restart and correct handling of uncertain work.
 - Obtain separate approval before live inference, native batch submission, continuous scheduling, paid evaluation or Live Name publication.
+
+## Stage 8D database initialization
+
+The operator database initializes `intake_scans`, `intake_attachment_observations` and the scan scope index through idempotent creation. Restore the approved state volume into an isolated rehearsal volume and verify existing requests, old analytics, current scan tables, admin-only access, cleanup and interruption recovery with mocked connectors before hosted activation. The image supplies no fixture ledger. Keep the existing hosted `/data/portal/usage.sqlite` authoritative and leave isolated canary ledgers outside production. See the [expenditure audit](STAGE_8D_EXPENDITURE_RECONCILIATION.md).
