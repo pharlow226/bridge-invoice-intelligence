@@ -29,3 +29,7 @@ The full suite passed 156 tests in 88.57 seconds. Chromium checked both roles at
 ## Stage 8B cost scope
 
 The Overview reads `/portal/state` and sums the recorded job costs once per job in the administrator workspace before invoice filters or pagination. Bridge Expenditure reads `/portal/admin/usage`. Its default scope includes all roles and sources in the usage ledger, and its filters change that scope. The displayed figures represent different authorized sets of records. Reported and estimated charges remain separate. The existing invoice list returns supplier and reference but lacks extracted invoice date, due date, currency and amount. All-time processing outcomes and invoice value by currency need a separately approved aggregate.
+
+## Stage 8C
+
+Authorized workspace counts and currency totals, original source metrics, duplicate encounter records, reviewer ledger breakdowns and cross-page execution selection are available from Stage 8C read-only APIs. Gmail and Drive scan history remains partial. Historical status, counters or skips that were never recorded are unavailable. See the [metric definitions and coverage](STAGE_8C_ANALYTICS_API.md#metric-definitions-and-coverage).

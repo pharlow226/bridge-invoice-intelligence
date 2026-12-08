@@ -67,8 +67,8 @@ main:not(:has(#workspace:not([hidden]))) #workspaceTitle {text-align:center;marg
 #uploadZone {display:grid;gap:8px;padding:14px;background:var(--canvas);border:1px dashed var(--border-control);border-radius:var(--radius);font-weight:650}
 #uploadZone[data-drop] {background:var(--tint);border-color:var(--action)}
 #uploadZone input {background:transparent;border:0;padding:0;font-weight:400}
-#filter,#usageFilter {display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-#filter label,#usageFilter label {display:grid;gap:4px;margin:0;font-size:.82rem;font-weight:650}
+:is(#filter,#usageFilter,#personalUsageFilter,#historyFilter,#duplicateFilter) {display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+:is(#filter,#usageFilter,#personalUsageFilter,#historyFilter,#duplicateFilter) label {display:grid;gap:4px;margin:0;font-size:.82rem;font-weight:650}
 #filter input {width:min(270px,100%)}
 #records,#operationHistory,#channels,#expenditure {list-style:none;padding:0;margin:0 0 14px}
 #records {border-block:1px solid var(--line)}
@@ -179,6 +179,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 .dashboard-block{padding:16px;border:1px solid var(--line);border-radius:var(--radius);margin-top:12px}
 .dashboard-grid .dashboard-block{margin:0}
 .dashboard-block h3{margin-top:0}
+#ingestionMetrics meter{width:100%;accent-color:var(--action)}
 #allowanceProgress{width:100%;accent-color:var(--action)}
 .recent-invoices{list-style:none;padding:0}
 .recent-invoices li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -230,7 +231,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <a href="#invoicePanel" data-reviewer-view="scheduled" title="Scheduled Processing"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zm0 4h14M9 3v4m6-4v4"/></svg><span class="nav-label">Scheduled Processing</span></a>
 <a href="#invoicePanel" data-reviewer-view="attention" title="Needs Attention"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 10v4m0 3h.01"/></svg><span class="nav-label">Needs Attention</span></a>
 <a href="#invoicePanel" data-reviewer-view="failed" title="Failed Invoices"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zm4 8 6 6m0-6-6 6"/></svg><span class="nav-label">Failed Invoices</span></a>
-<a href="#invoicePanel" data-reviewer-view="duplicates" title="Duplicate Activity"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM4 16V4h12"/></svg><span class="nav-label">Duplicate Activity</span></a>
+<a href="#duplicatePanel" title="Duplicate Activity"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM4 16V4h12"/></svg><span class="nav-label">Duplicate Activity</span></a>
 <p class="reviewer-nav-group nav-label">Analytics</p>
 <a href="#reviewerPanel" data-reviewer-view="analytics" title="My Processing Analytics"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5m5 5V6m5 10V9"/></svg><span class="nav-label">My Processing Analytics</span></a>
 <a href="#reviewerPanel" data-reviewer-view="expenditure" title="My Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v12H3zm5 6h.01m8 0h.01"/></svg><span class="nav-label">My Expenditure</span></a>
@@ -244,28 +245,43 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <a id="logsNav" href="#executionLogs" title="Execution Logs"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg><span class="nav-label">Execution Logs</span></a>
 <a href="#settingsPanel" data-system-view="settings" title="Settings"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg><span class="nav-label">Settings</span></a>
 </div>
+<a id="reviewerLogsNav" href="#executionLogs" hidden title="My Execution History"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg><span class="nav-label">My Execution History</span></a>
 <div class="sidebar-account">
 <button id="monitor" type="button" aria-controls="inspector" aria-expanded="false" title="Under the Hood" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span class="nav-label">Under the Hood</span><span id="monitorCount" class="monitor-count" hidden></span></button>
 <span id="reviewerAccountLabel" class="nav-label reviewer-nav-group" hidden>Reviewer workspace</span><button id="logout" type="button" title="Sign out" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H5v16h5m3-12 4 4-4 4m-3-4h9"/></svg><span class="nav-label">Sign out</span></button>
 </div></nav>
 <button id="navShade" type="button" tabindex="-1" aria-label="Close navigation" hidden></button>
 <div class="workspace-content">
-<section id="reviewerPanel" hidden><h2 id="reviewerPanelTitle"></h2><div id="reviewerPanelBody"></div></section>
+<section id="reviewerPanel" hidden><h2 id="reviewerPanelTitle"></h2><form id="personalUsageFilter" hidden>
+<label>Model <input name="model"></label><label>Mode <select name="mode"><option value="">All modes</option><option value="direct">Immediate</option><option value="batch">Scheduled</option></select></label>
+<label>From <input name="start" type="date"></label><label>Through <input name="end" type="date"></label><button>Filter usage</button>
+</form><div id="reviewerPanelBody"></div></section>
 <section id="overview" tabindex="-1">
 <div class="row"><h2>Overview</h2><a id="reviewerUploadAction" class="button" href="#channelPanel">Upload invoices</a></div>
 <div id="invoiceMetrics" class="analytics-grid"></div>
 <div id="dailyAllowance" class="dashboard-block" hidden><h3>Daily document allowance</h3><p id="allowanceValues"></p><progress id="allowanceProgress" aria-label="Daily documents used"></progress><p id="allowanceReset"></p></div>
-<div class="dashboard-grid"><div class="dashboard-block"><h3>Processing outcomes</h3><p class="muted">Current invoice page</p><div id="pageOutcomeMetrics" class="analytics-grid"></div></div>
-<div class="dashboard-block"><h3>Ingestion activity</h3><p class="muted">Records on the current invoice page</p><div id="ingestionMetrics" class="analytics-grid"></div></div></div>
+<div class="dashboard-grid"><div class="dashboard-block"><h3>Processing outcomes</h3><p class="muted">Recorded outcomes for invoices available in this workspace</p><div id="pageOutcomeMetrics" class="analytics-grid"></div></div>
+<div class="dashboard-block"><h3>Ingestion activity</h3><p class="muted">Unique invoices by original intake channel</p><div id="ingestionMetrics" class="analytics-grid"></div></div></div>
 <div id="reviewerOverview" class="dashboard-block"><h3>Recent invoice activity</h3><ul id="reviewerRecent" class="recent-invoices"></ul><a id="reviewerReviewAction" href="#invoicePanel">View invoices needing attention</a></div>
 <div class="dashboard-block"><h3>Processing availability</h3><p id="allowance"></p></div>
 </section>
 <section id="channelPanel" hidden><h2 id="channelTitle"></h2><p id="channelContext"></p>
 <div id="channelTabs" role="tablist" aria-label="Ingestion views"></div>
 <div id="channelTabContent" role="tabpanel" tabindex="0" hidden></div>
-<div id="channelUsage" class="analytics-grid"></div><p>All-time channel outcomes and invoice values are unavailable.</p>
-<p id="channelHistoryScope"></p><div id="channelPageMetrics" class="analytics-grid"></div></section>
-<section id="executionLogs" hidden><h2>Execution logs</h2><p>Recent executions available to this administrator workspace.</p><p id="logsStatus" role="status"></p><ul id="logsList"></ul></section>
+<div id="channelUsage" class="analytics-grid"></div>
+<div id="channelPageMetrics" class="analytics-grid"></div><p id="channelHistoryScope"></p></section>
+<section id="executionLogs" hidden><h2>Execution history</h2><form id="historyFilter">
+<label>Invoice <input name="q" type="search" maxlength="256"></label>
+<label>Original channel <select name="source"><option value="">All channels</option><option value="portal">Manual upload</option><option value="drive">Google Drive</option><option value="gmail">Gmail</option></select></label>
+<label>Mode <select name="mode"><option value="">All modes</option><option value="direct">Immediate</option><option value="batch">Scheduled</option></select></label>
+<label>Invoice outcome <select name="outcome"><option value="">All outcomes</option><option value="03_Processed">Processed</option><option value="04_Human_Review">Needs review</option><option value="05_Failed">Failed</option></select></label>
+<label>Latest recorded status <select name="status"><option value="">All statuses</option><option>completed</option><option>failed</option><option>running</option><option>awaiting</option><option>queued</option><option>skipped</option></select></label>
+<label>From (WAT) <input name="start" type="date"></label><label>Through (WAT) <input name="end" type="date"></label><button>Filter history</button>
+</form><div id="logsList" aria-live="polite"></div></section>
+<section id="duplicatePanel" hidden><h2>Duplicate activity</h2><form id="duplicateFilter">
+<label>Invoice <input name="q" type="search" maxlength="256"></label>
+<label>Encounter channel <select name="source"><option value="">All channels</option><option value="portal">Manual upload</option><option value="drive">Google Drive</option><option value="gmail">Gmail</option></select></label><button>Filter duplicates</button>
+</form><div id="duplicateResults" aria-live="polite"></div></section>
 <section id="uploadPanel" hidden><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
 <label id="uploadZone"><strong>Drop PDF invoices here</strong><span class="button button-secondary">Choose PDF files</span><input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
 <ul id="selectedFiles" aria-label="Selected documents" hidden></ul><p id="uploadAllowance"></p>
@@ -282,7 +298,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>Decision <select name="destination"><option value="">All destinations</option><option value="03_Processed">Processed</option><option value="04_Human_Review">Human Review</option><option value="05_Failed">Failed</option></select></label>
 <button>Filter</button></form>
 <p id="reviewerListScope" hidden></p><p id="reviewerListEmpty" hidden>No matching documents on this page.</p>
-<p id="channelEmpty" hidden>No attributed invoices on this page.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Invoice results"><table aria-label="Invoice results"><thead><tr><th scope="col">Supplier</th><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
+<p id="channelEmpty" hidden>No attributed invoices on this page.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Invoice results"><table aria-label="Invoice results"><thead><tr><th scope="col">Supplier</th><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Invoice date</th><th scope="col">Due date</th><th class="money" scope="col">Amount</th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
 <div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><button id="detailInspector" class="button-secondary" type="button" aria-controls="inspector" aria-expanded="false">Under the Hood</button><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details id="invoiceTechnical"><summary>Advanced technical details</summary><pre id="json"></pre></details></div>
 </section>
 <section id="settingsPanel" hidden><h2 id="operationsTitle"></h2><p id="operationsPurpose"></p><p id="settings"></p><ul id="integrationAvailability"></ul><div id="schedulerStatus"></div>
@@ -296,6 +312,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>Model <input name="model"></label><label>Source <select name="source"><option value="">All</option><option>portal</option><option>drive</option><option>gmail</option></select></label>
 <label>Workspace ID <input name="workspace"></label>
 <label>Mode <select name="mode"><option value="">All</option><option>direct</option><option>batch</option></select></label>
+<label>From <input name="start" type="date"></label><label>Through <input name="end" type="date"></label>
 <button>Filter expenditure</button>
 </form><div id="usageCards" class="analytics-grid"></div><p id="usageSummary"></p><p id="ledgerTokens"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
 </section>
@@ -306,7 +323,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <div class="row"><h2 id="inspectorTitle">Under the Hood</h2><button id="closeInspector" type="button">Close inspector</button></div>
 <p id="traceConnection" role="status"></p>
 <label>Execution view <select id="traceView"><option value="active">Active Executions</option><option value="recent">Recent Executions</option></select></label>
-<p id="traceScope" class="muted"></p>
+<p id="traceScope" class="muted"></p><button id="previousActive" type="button" hidden>Previous active jobs</button><button id="moreActive" type="button" hidden>Next active jobs</button>
 <label>Execution <select id="traceSelection"><option value="">Select an invoice or intake event</option></select></label>
 <p id="traceStatus" role="status"></p>
 <p id="traceElapsed"></p>
@@ -323,6 +340,8 @@ const activeStates=new Set(["queued","claimed","submitting","extracted"]);
 const channelNames={portal:"Manual Upload",drive:"Google Drive",gmail:"Gmail"};
 let selectedChannel="", usageRows=[], visibleRecords=[];
 let workspaceRole="", reviewerView="", reviewerState=null, reviewerPanelKey="";
+let analyticsSnapshot=null, analyticsLoadedAt=0, reviewerLedger=[], activeExecutions=[];
+let activeOffset=null, activePage=0, channelFeedKey="";
 const reviewerLabels={queue:"Processing Queue",scheduled:"Scheduled Processing",attention:"Needs Attention",
   failed:"Failed Invoices",duplicates:"Duplicate Activity",analytics:"My Processing Analytics",expenditure:"My Expenditure"};
 const reviewerScopes={
@@ -332,7 +351,7 @@ const reviewerScopes={
   failed:"Recorded failed outcomes on the current results page.",
   duplicates:"Repeated records for the same job on the current results page. Open Processing History for recorded duplicate events.",
 };
-let channelTab="invoices", operationSnapshot=null;
+let channelTab="invoices";
 let executionLabel="Under the Hood";
 const channelViews={
   portal:[["invoices","Invoices"],["history","Upload History"]],
@@ -383,7 +402,8 @@ workspaceNav.addEventListener("click",event=>{
   showChannel(link.dataset.channelLink||"");
   if(previousView!==selectedView||selectedView==="invoicePanel"||selectedView==="channel")find("detail").hidden=true;
   syncPages();
-  if(link.id==="logsNav")loadExecutionLogs();
+  if(selectedView==="executionLogs")loadExecutionLogs();
+  if(selectedView==="duplicatePanel")loadDuplicates();
   workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
   link.setAttribute("aria-current","location");
   if(mobileNavigation.matches)setMobileNavigation(false);
@@ -534,18 +554,6 @@ function ledgerMetrics(rows){
     ["Actual charge unavailable",items===null||priced===null?null:items-priced],
   ];
 }
-function reviewerMetrics(){
-  const usage=reviewerState?.usage;
-  if(!usage)return [];
-  return [
-    ["Reported expenditure",naira(usage.reported)],
-    ["Estimated expenditure",naira(usage.estimated)],
-    ["Input tokens",usage.input_tokens],
-    ["Output tokens",usage.output_tokens],
-    ["Total tokens",usage.total_tokens],
-    ["Recorded inference responses",usage.known_requests],
-  ];
-}
 function reviewerStatus(record){
   if(record.destination)return destinations[record.destination]||states[record.state];
   if(record.mode==="batch"){
@@ -568,6 +576,7 @@ function showReviewerView(view){
   reviewerView=view;
   const panel=find("reviewerPanel");
   panel.hidden=!["analytics","expenditure"].includes(view);
+  find("personalUsageFilter").hidden=view!=="expenditure";
   find("reviewerListScope").hidden=!reviewerScopes[view];
   find("reviewerListScope").textContent=reviewerScopes[view]||"";
   find("invoicePanelTitle").textContent=reviewerScopes[view]?(view==="attention"&&workspaceRole==="admin"?"Human Review":view==="scheduled"&&workspaceRole==="admin"?"Batch invoices":reviewerLabels[view]):workspaceRole==="reviewer"?"My Invoices":"All Invoices";
@@ -576,34 +585,24 @@ function showReviewerView(view){
 }
 function renderReviewerPanel(){
   if(!reviewerState)return;
-  const key=JSON.stringify([reviewerView,reviewerState.usage,reviewerState.counts,reviewerState.duplicate_sightings,pageOutcomeMetrics(visibleRecords)]);
+  const totals=analyticsSnapshot?.totals;
+  const key=JSON.stringify([reviewerView,totals,reviewerLedger]);
   if(key===reviewerPanelKey)return;
   reviewerPanelKey=key;
-  const body=find("reviewerPanelBody");
+  const body=find("reviewerPanelBody"), cards=element("div","");
+  cards.className="analytics-grid";
   find("reviewerPanelTitle").textContent=reviewerLabels[reviewerView];
-  body.replaceChildren();
-  const cards=element("div","");cards.className="analytics-grid";
+  body.replaceChildren(cards);
   if(reviewerView==="analytics"){
-    const counts=reviewerState.counts;
-    renderMetrics(cards,[
-      ["Unique invoice jobs",Object.values(counts).reduce((sum,count)=>sum+count,0)],
-      ["Queued jobs",counts.queued],
-      ["Jobs with active processing state",counts.claimed+counts.submitting+counts.extracted],
-      ["Duplicate sightings in workspace records",reviewerState.duplicate_sightings],
-      ...pageOutcomeMetrics(visibleRecords),
-    ]);
-    body.append(element("p","Outcomes below are scoped to the current invoice results page."),cards,
-      element("p","All-time outcome totals and processed invoice value are unavailable."));
-  }else{
-    renderMetrics(cards,reviewerMetrics());
-    body.append(element("p","Bridge usage recorded for your reviewer account."),cards,
-      element("p","Open an invoice to see its recorded cost and processing history. Mode-level, model-level, and unpriced-batch totals are unavailable."),
-      Object.assign(element("a","View my invoices"),{href:"#invoicePanel",onclick:event=>{
-        event.preventDefault();
-        workspaceNav.querySelector('#invoiceNavLabel').closest("a").click();
-      }}));
+    renderMetrics(cards,businessMetrics(totals));
+    return;
   }
+  renderMetrics(cards,ledgerMetrics(reviewerLedger));
+  appendHistoryTable(body,"Recorded usage by model and mode",["Model","Mode","Items","Tokens","Reported","Estimated","Actual unavailable"],
+    reviewerLedger.map(row=>[row.model,row.mode,row.known_requests,row.total_tokens,naira(row.reported_minor),
+      naira(row.estimated_minor),row.known_requests-row.priced_documents]));
 }
+
 let selectedView="overview";
 function syncPages(){
   const admin=workspaceRole==="admin", reviewer=workspaceRole==="reviewer";
@@ -618,7 +617,8 @@ function syncPages(){
     reviewerPanel:reviewer&&selectedView==="reviewerPanel",
     settingsPanel:operations||operational,
     usagePanel:admin&&selectedView==="usageHeading",
-    executionLogs:admin&&selectedView==="executionLogs",
+    executionLogs:selectedView==="executionLogs",
+    duplicatePanel:selectedView==="duplicatePanel",
   };
   for(const [id,visible] of Object.entries(pages))find(id).hidden=!visible;
   find("workspace").dataset.view=selectedView;
@@ -666,21 +666,63 @@ function renderChannelHistory(){
   });
   find("reviewerListEmpty").hidden=!reviewerScopes[reviewerView]||rows.some(row=>!row.hidden);
   find("channelEmpty").hidden=!selectedChannel||rows.some(row=>!row.hidden);
-  if(!selectedChannel)return;
-  renderMetrics(find("channelPageMetrics"),
-    pageOutcomeMetrics(visibleRecords.filter(record=>recordSource(record)===selectedChannel)));
+  if(selectedChannel)renderChannelAnalytics();
 }
-function pageOutcomeMetrics(rows){
-  const records=new Map(rows.map(record=>[record.job_id,record]));
-  const routed=Array.from(records.values()).filter(record=>record.state==="routed");
-  return [
-    ["Processed",routed.filter(record=>record.destination==="03_Processed").length],
-    ["Needs attention",routed.filter(record=>record.destination==="04_Human_Review").length],
-    ["Failed",routed.filter(record=>record.destination==="05_Failed").length],
-  ];
+function valueLabel(group,outcome){
+  const values=Object.entries(group?.values?.[outcome]||{});
+  const missing=group?.unavailable_values?.[outcome]||0;
+  const recorded=values.map(([currency,value])=>formatMoney(value,currency)).join(" / ");
+  return [recorded,missing?missing+" unavailable":""].filter(Boolean).join(" · ")||"Unavailable";
+}
+function businessMetrics(group){
+  return [["Total invoices",group?.unique],["Processed",group?.processed],["Needs attention",group?.review],
+    ["Failed",group?.failed],["Queued",group?.queued],["In progress",group?.active],
+    ["Scheduled processing",group?.scheduled],["Duplicate sightings",group?.duplicate_sightings],
+    ["Processed invoice value",valueLabel(group,"processed")],["Review invoice value",valueLabel(group,"review")]];
+}
+function usageMetrics(usage){
+  return [["Reported expenditure",naira(usage?.reported_minor)],["Estimated expenditure",naira(usage?.estimated_minor)],
+    ["Input tokens",usage?.input_tokens],["Output tokens",usage?.output_tokens],["Total tokens",usage?.total_tokens],
+    ["Immediate items",usage?.direct_items],["Native batch items",usage?.batch_items],["Actual charge unavailable",usage?.unpriced_items]];
+}
+function renderChannelAnalytics(){
+  const data=analyticsSnapshot?.channels[selectedChannel];
+  renderMetrics(find("channelPageMetrics"),businessMetrics(data));
+  renderMetrics(find("channelUsage"),usageMetrics(data?.usage));
+}
+async function refreshAnalytics(generation,background){
+  if(background&&Date.now()-analyticsLoadedAt<30000)return;
+  const [snapshot,recent]=await Promise.all([api("analytics/overview"),api("analytics/invoices?limit=4")]);
+  if(generation!==viewGeneration)return;
+  analyticsSnapshot=snapshot;analyticsLoadedAt=Date.now();
+  const {totals,channels}=snapshot;
+  renderMetrics(find("invoiceMetrics"),[
+    ["Processed invoice value",valueLabel(totals,"processed")],["Total invoices",totals.unique],["Queued",totals.queued],
+    ["Duplicate sightings",totals.duplicate_sightings],[workspaceRole==="admin"?"Reported ledger expenditure · all roles":"Reported expenditure · your workspace",naira(totals.usage.reported_minor)],
+    ["Recorded tokens",totals.usage.total_tokens],
+  ]);
+  renderMetrics(find("pageOutcomeMetrics"),[["Processed",totals.processed],["Needs attention",totals.review],["Failed",totals.failed]]);
+  const sourcesToShow=workspaceRole==="admin"?Object.keys(channelNames):["portal"];
+  if(channels.unattributed.unique)sourcesToShow.push("unattributed");
+  find("ingestionMetrics").replaceChildren(...sourcesToShow.map(source=>{
+    const label=channelNames[source]||"Unattributed", count=channels[source].unique;
+    const node=element("div",""), meter=document.createElement("meter");
+    meter.max=Math.max(1,totals.unique);meter.value=count;
+    meter.setAttribute("aria-label",label+" share of workspace invoices");
+    node.append(element("span",label),element("strong",count),meter);return node;
+  }));
+  find("reviewerRecent").replaceChildren(...recent.records.map(record=>{
+    const row=element("li","");
+    row.append(element("strong",invoiceLabel(record)),element("span",[
+      record.amount!=null?formatMoney(record.amount,record.currency):null,reviewerStatus(record)
+    ].filter(Boolean).join(" · ")));return row;
+  }));
+  if(!recent.records.length)find("reviewerRecent").append(element("li","No recorded invoices."));
+  if(selectedChannel)renderChannelAnalytics();
+  if(!find("reviewerPanel").hidden)renderReviewerPanel();
 }
 function showChannel(channel){
-  if(channel!==selectedChannel)channelTab="invoices";
+  if(channel!==selectedChannel){channelTab="invoices";channelFeedKey="";}
   const changed=channel!==selectedChannel;
   selectedChannel=channel;
   const panel=find("channelPanel"), workspace=find("workspace");
@@ -692,7 +734,7 @@ function showChannel(channel){
       ?"Submit PDFs and review recent uploads."
       :"Scan controls are below. When enabled, they run the existing scan-and-process operation.";
     find("channelHistoryScope").textContent="Invoice history shows records attributed to this channel on the current results page.";
-    renderMetrics(find("channelUsage"),workspaceRole==="reviewer"?reviewerMetrics():ledgerMetrics(usageRows.filter(row=>row.source===channel)));
+    renderChannelAnalytics();
     if(changed)buildChannelTabs();
     renderChannelTab();
   }else{
@@ -744,6 +786,10 @@ function renderChannelTab(){
   if(!selectedChannel)return;
   find("workspace").dataset.channelTab=channelTab;
   const panel=find("channelTabContent");
+  const key=selectedChannel+":"+channelTab;
+  if(["history","skipped"].includes(channelTab)&&selectedChannel!=="portal"&&key===channelFeedKey)return;
+  channelFeedKey=key;
+  panel.feedToken=null;
   panel.hidden=false;
   panel.replaceChildren();
   for(const tab of find("channelTabs").children){
@@ -770,54 +816,89 @@ function renderChannelTab(){
       [...routed.values()].map(record=>[invoiceLabel(record),destinations[record.destination]]));
     return;
   }
-  const data=operationSnapshot, task=data?.runtime.tasks?.[selectedChannel]||{};
-  const time=seconds=>seconds==null?"Unavailable":runtimeTime(seconds,data.timezone);
-  if(channelTab==="skipped"){
-    panel.append(element("p","Latest available skip counts. Attachment names and reasons are not exposed in this view."));
-    appendHistoryTable(panel,"Recorded Gmail skip counts",["Scan type","Skipped"],
-      [["Automatic",task.counts?.skipped],["Manual",task.manual_counts?.skipped]]);
-    return;
-  }
-  const automatic=task.attempted_at==null?[]:[[
-    time(task.attempted_at),"Automatic",task.status==="ok"?"Completed":"Unavailable",
-    task.counts?.inspected,task.counts?.eligible,task.counts?.skipped,task.counts?.duplicates,
-    task.counts?.uploaded,null,null,
-  ]];
-  const manual=(data?.requests||[]).filter(item=>item.action===selectedChannel).map(item=>{
-    const button=element("button","Inspect execution");button.type="button";
-    button.onclick=()=>openInspector(item.id);
-    return [time(item.started??item.requested),"Manual",item.state,
-      null,null,null,null,selectedChannel==="gmail"?item.count:null,
-      item.started!=null&&item.finished!=null?Math.max(0,item.finished-item.started)+" s":null,button];
-  });
-  panel.append(element("p","Latest recorded automatic attempt and recent manual operations."));
-  if(selectedChannel==="drive"&&task.count!=null)
-    panel.append(element("p","Latest recorded worker result count: "+task.count));
-  const next=data?.runtime.operations?.[selectedChannel]?.next_at;
-  if(next!=null)panel.append(element("p",(data.runtime.online?"Next scheduled scan: ":"Last recorded schedule: ")+time(next)));
-  appendHistoryTable(panel,"Available scan records",
-    ["Time","Trigger","Status","Inspected","Eligible","Skipped","Duplicates","Transferred","Duration","Execution"],
-    [...automatic,...manual]);
+  loadScanFeed();
 }
-async function loadExecutionLogs(){
+async function renderFeed(target,base,params,offset,caption,headers,rowsFor){
   const generation=viewGeneration;
-  const target=find("logsList"), status=find("logsStatus");
-  status.textContent="Loading recent executions…";target.replaceChildren();
+  const token={};
+  target.feedToken=token;
+  target.textContent="Loading recorded activity…";
   try{
-    const {traces:recent}=await api("traces");
-    if(generation!==viewGeneration||find("executionLogs").hidden)return;
-    const names=new Map(traces.map(record=>[record.job_id,invoiceLabel(record)]));
-    target.replaceChildren(...recent.map(row=>{
-      const item=element("li",names.get(row.job)||(row.job?"Invoice execution":"Intake or operation execution"));
-      const button=element("button","Inspect execution");button.type="button";
-      button.onclick=()=>openInspector(row.job?"job:"+row.job:row.execution);
-      item.append(" ",button);return item;
-    }));
-    status.textContent=recent.length?"Showing up to 30 recent records.":"No execution records available.";
-  }catch(error){if(generation===viewGeneration)status.textContent=error.message;}
+    const result=await api(base+"?"+new URLSearchParams({...params,offset}));
+    if(generation!==viewGeneration||target.feedToken!==token)return;
+    target.replaceChildren();
+    if(result.coverage)target.append(element("p",result.coverage));
+    const latest=result.latest_automatic;
+    if(latest){
+      const facts=[eventTime(latest.started_ms),latest.status,
+        ...[["inspected","inspected"],["eligible","eligible"],["skipped","skipped"],["duplicates","duplicates"],
+            ["uploaded","transferred"],["recorded_result_count","recorded result count"]]
+          .filter(([key])=>latest[key]!=null).map(([key,label])=>latest[key]+" "+label)];
+      target.append(element("h3","Latest saved scheduler result"),element("p",facts.join(" · ")));
+    }
+    appendHistoryTable(target,caption,headers,result.records.map(rowsFor));
+    const controls=element("div","");controls.className="row";
+    for(const [label,position] of [["Previous",offset?Math.max(0,offset-25):null],["Next",result.next_offset]]){
+      const button=element("button",label);button.type="button";button.disabled=position==null;
+      button.onclick=()=>renderFeed(target,base,params,position,caption,headers,rowsFor);
+      controls.append(button);
+    }
+    target.append(controls);
+  }catch(error){if(generation===viewGeneration&&target.feedToken===token)target.textContent=error.message;}
 }
+function traceButton(ref){
+  const button=element("button","Inspect execution");button.type="button";
+  button.onclick=()=>openInspector(ref);return button;
+}
+const eventTime=milliseconds=>milliseconds==null?"Unavailable":runtimeTime(milliseconds/1000,"Africa/Lagos");
+const channelLabel=source=>channelNames[source]||"Unattributed";
+function loadScanFeed(){
+  const panel=find("channelTabContent");
+  const skipped=channelTab==="skipped";
+  renderFeed(panel,skipped?"ingestions/gmail/skipped":"ingestions/"+selectedChannel+"/scans",{},0,
+    skipped?"Recorded Gmail attachment skips":"Recorded scan activity",
+    skipped?["Time","Trigger","Recorded reason"]:["Time","Trigger","Status","Duration","Discovered","Recorded result count"],
+    row=>skipped?[eventTime(row.started_ms),row.trigger,row.code.replaceAll("_"," ").toLowerCase()]
+      :[eventTime(row.started_ms),row.trigger,row.status,row.duration_ms==null?null:row.duration_ms+" ms",
+        row.discovered,row.recorded_result_count]);
+}
+function loadExecutionLogs(){
+  const params=Object.fromEntries(new FormData(find("historyFilter")));
+  if(params.start)params.start_ms=Date.parse(params.start+"T00:00:00+01:00");
+  if(params.end)params.end_ms=Date.parse(params.end+"T00:00:00+01:00")+86400000;
+  delete params.start;delete params.end;
+  return renderFeed(find("logsList"),"executions/history",params,0,"Recorded execution history",
+    ["Invoice","Original channel","Mode","Current invoice outcome","Recorded start","Latest stage","Execution"],
+    row=>[invoiceLabel(row)||"Intake or manual operation",channelLabel(row.source),row.mode,reviewerStatus(row),eventTime(row.first_ms),
+      [row.stage?.replaceAll("_"," "),row.stage_status].filter(Boolean).join(" · "),traceButton(row.execution)]);
+}
+function loadDuplicates(){
+  const params=Object.fromEntries(new FormData(find("duplicateFilter")));
+  return renderFeed(find("duplicateResults"),"duplicates",params,0,"Recorded duplicate encounters",
+    ["Encounter time","Encounter channel","Original channel","Original invoice","Current outcome","Reason","Execution"],
+    row=>[eventTime(row.started_ms),channelLabel(row.encounter_source),channelLabel(row.original_source),
+      invoiceLabel(row),reviewerStatus(row),row.code?.replaceAll("_"," ").toLowerCase(),traceButton("job:"+row.job_id)]);
+}
+for(const [id,loadFeed] of [["historyFilter",loadExecutionLogs],["duplicateFilter",loadDuplicates]]){
+  find(id).onsubmit=event=>{event.preventDefault();loadFeed();};
+}
+async function loadPersonalUsage(){
+  const generation=viewGeneration;
+  const params=new URLSearchParams(new FormData(find("personalUsageFilter")));
+  for(const key of ["start","end"])if(!params.get(key))params.delete(key);
+  const ledger=await api("analytics/expenditure?"+params);
+  if(generation===viewGeneration){
+    reviewerLedger=ledger.expenditure;
+    if(!find("reviewerPanel").hidden)renderReviewerPanel();
+  }
+}
+find("personalUsageFilter").onsubmit=event=>{
+  event.preventDefault();loadPersonalUsage().catch(error=>message(error.message));
+};
 function clearPrivateView(){
-  usageRows=[];visibleRecords=[];operationSnapshot=null;recentExecutions=[];
+  usageRows=[];visibleRecords=[];recentExecutions=[];
+  analyticsSnapshot=null;analyticsLoadedAt=0;reviewerLedger=[];activeExecutions=[];activeOffset=null;channelFeedKey="";
+  find("duplicateFilter").reset();find("historyFilter").reset();find("personalUsageFilter").reset();find("usageFilter").reset();find("duplicateResults").replaceChildren();
   reviewerState=null;workspaceRole="";selectedView="overview";showReviewerView("");
   workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
   workspaceNav.querySelector('a[href="#overview"]').setAttribute("aria-current","location");
@@ -831,7 +912,6 @@ function clearPrivateView(){
   find("executionLogs").hidden=true;
   find("systemNav").hidden=true;
   find("logsList").replaceChildren();
-  find("logsStatus").textContent="";
   find("channelTabContent").replaceChildren();
   showChannel("");
   find("ingestionLinks").hidden=true;
@@ -856,12 +936,16 @@ function formatMoney(value,currency){
   if(value==null||value==="")return "Unavailable";
   const numeric=Number(value);
   if(!currency||!Number.isFinite(numeric)||!/^[A-Z]{3}$/.test(currency))return String(value);
-  return new Intl.NumberFormat("en-NG",{style:"currency",currency}).format(numeric);
+  const fraction=/^[+-]?\d+\.(\d+)$/.exec(String(value))?.[1]?.length||0;
+  const options={style:"currency",currency};
+  if(fraction)options.maximumFractionDigits=Math.max(2,Math.min(fraction,100));
+  return new Intl.NumberFormat("en-NG",options).format(value);
 }
 const naira=minor=>minor==null?"Unavailable":formatMoney(minor/100,"NGN");
 async function loadUsage(){
   const generation=viewGeneration;
   const params=new URLSearchParams(new FormData(find("usageFilter")));
+  for(const key of ["start","end"])if(!params.get(key))params.delete(key);
   const data=await api("admin/usage?"+params);
   if(generation!==viewGeneration)return;
   const t=data.totals, control=data.control;
@@ -891,7 +975,6 @@ async function loadOperations(){
   const generation=viewGeneration;
   const data=await api("admin/operations");
   if(generation!==viewGeneration)return;
-  operationSnapshot=data;
   renderChannelTab();
   const runtime=data.runtime;
   const time=seconds=>runtimeTime(seconds,data.timezone);
@@ -984,16 +1067,9 @@ async function load({background=false}={}){
   find("invoiceNavLabel").textContent=admin?"All Invoices":"My Invoices";
   for(const link of workspaceNav.querySelectorAll('[data-channel-link="drive"],[data-channel-link="gmail"]'))link.hidden=!admin;
   find("systemNav").hidden=!admin;
+  find("reviewerLogsNav").hidden=admin;
   executionLabel=admin?"Under the Hood":"Processing History";
   find("detailInspector").textContent=executionLabel;
-  renderMetrics(find("invoiceMetrics"),[
-    ["Total invoices",Object.values(state.counts).reduce((sum,count)=>sum+count,0)],
-    ["Queued",state.counts.queued],
-    ["Duplicate submissions",state.duplicate_sightings],
-    [admin?"Reported cost · workspace jobs":"Reported expenditure · your account",
-      admin?formatMoney(state.reported_total_ngn,"NGN"):naira(state.usage?.reported)],
-    ...(!admin?[["Recorded tokens · your account",state.usage?.total_tokens]]:[]),
-  ]);
   find("navToggle").hidden=false;
 
   const recordsChanged=JSON.stringify(traces)!==JSON.stringify(state.records);
@@ -1006,7 +1082,6 @@ async function load({background=false}={}){
   monitor.setAttribute("aria-label","Under the Hood, "+activeCount+" queued or in-progress jobs");
   monitor.title="Under the Hood · "+activeCount+" queued or in progress";
   if(!find("inspector").hidden)refreshExecutionChoices();
-  renderMetrics(find("pageOutcomeMetrics"),pageOutcomeMetrics(visibleRecords));
   find("limits").textContent=`Up to ${state.limits.files} PDFs per upload, ${state.limits.size/1000000} MB and ${state.limits.pages} pages each. ${state.limits.concurrent} concurrent inference job(s). ${state.role==="reviewer"?"Original PDFs retained for "+state.limits.retention_hours+" hours.":""}`;
   const service=!state.limits.worker_online
     ? "The worker is offline. Submitted invoices stay queued and processing resumes when the worker returns."
@@ -1026,16 +1101,7 @@ async function load({background=false}={}){
   find("allowance").textContent=service+quota;
   find("uploadAllowance").textContent=state.usage
     ?state.usage.remaining_documents+" of "+state.limits.daily+" documents remaining today. Reset: "+reset+".":"";
-  renderMetrics(find("ingestionMetrics"),Object.entries(channelNames)
-    .filter(([source])=>admin||source==="portal")
-    .map(([source,label])=>[label,visibleRecords.filter(record=>recordSource(record)===source).length]));
-  {
-    const recent=[...new Map(visibleRecords.map(record=>[record.job_id,record])).values()].slice(0,3);
-    find("reviewerRecent").replaceChildren(...recent.map(record=>element("li",invoiceLabel(record)+" · "+reviewerStatus(record))));
-    if(!recent.length)find("reviewerRecent").append(element("li","No invoices on this page."));
-    showReviewerView(reviewerView);
-    if(!admin&&selectedChannel==="portal")renderMetrics(find("channelUsage"),reviewerMetrics());
-  }
+  if(!find("reviewerPanel").hidden)renderReviewerPanel();
   if(!background||recordsChanged) {
     find("records").replaceChildren(...state.records.map(record=>{
     const row=element("tr","");
@@ -1045,8 +1111,9 @@ async function load({background=false}={}){
       :record.destination==="04_Human_Review"||record.state==="uncertain"?"review"
       :["claimed","submitting","extracted"].includes(record.state)?"active":"neutral";
     for(const value of [record.supplier_name,record.invoice_number||record.filename,
-      sources[recordSource(record)],{batch:"Scheduled",direct:"Immediate"}[record.mode]])
+      sources[recordSource(record)],record.invoice_date,record.due_date,formatMoney(record.total,record.currency),{batch:"Scheduled",direct:"Immediate"}[record.mode]])
       row.insertCell().textContent=value||"—";
+    row.cells[5].className="money";
     row.insertCell().append(badge);
     const button=element("button","Details");
     button.onclick=async()=>{try{
@@ -1071,15 +1138,22 @@ async function load({background=false}={}){
     renderChannelTab();
     if(!state.records.length&&!selectedChannel&&!reviewerScopes[reviewerView]){
       const cell=find("records").insertRow().insertCell();
-      cell.colSpan=6;cell.textContent="No invoices match.";
+      cell.colSpan=9;cell.textContent="No invoices match.";
     }
   }
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
   syncPages();
+  if(!background||selectedView==="overview"||selectedChannel||reviewerView==="analytics"){
+    await refreshAnalytics(generation,background);
+  }
   if(state.role==="admin"&&!background){
     await loadOperations();
     await loadUsage();
+  }else if(state.role==="reviewer"&&!background){
+    await loadPersonalUsage();
   }
+  if(!find("inspector").hidden)await loadActiveExecutions(generation,activePage);
+
 }
 function handler(id, action){
   find(id).addEventListener(["login","upload","filter","usageFilter"].includes(id)?"submit":"click",async event=>{
@@ -1360,16 +1434,17 @@ async function inspectTrace(ref){
 }
 function executionChoices(mode){
   const choices=new Map();
-  for(const row of (mode==="active"?traces.filter(row=>activeStates.has(row.state)):traces.filter(row=>!activeStates.has(row.state)))){
+  for(const row of (mode==="active"?activeExecutions:traces.filter(row=>!activeStates.has(row.state)))){
     const ref="job:"+row.job_id;
     const observation=ref===selectedTrace?observedTrace:null;
     const currentState=observation?.state||row.state, mode=observation?.mode||row.mode;
-    const state=mode==="batch"&&currentState==="queued"?"Queued for batch":states[currentState];
+    const state=row.execution_state==="awaiting_batch"?"Awaiting batch results"
+      :mode==="batch"&&currentState==="queued"?"Queued for batch":states[currentState];
     const label=[invoiceLabel(row),row.supplier_name&&row.filename,sources[row.source],mode==="batch"?"Native batch":mode==="direct"?"Direct":null,state].filter(Boolean).join(" · ");
     choices.set(ref,label);
   }
   if(mode==="recent"){
-    const active=new Set(traces.filter(row=>activeStates.has(row.state)).map(row=>"job:"+row.job_id));
+    const active=new Set(activeExecutions.map(row=>"job:"+row.job_id));
     for(const row of recentExecutions){
       const key=row.job?"job:"+row.job:row.execution;
       if(!choices.has(key)&&!active.has(key))choices.set(key,row.job?"Invoice execution":"Recorded intake or operation");
@@ -1388,10 +1463,22 @@ function refreshExecutionChoices(ref=selectedTrace){
     select.replaceChildren(...entries.map(([value,text])=>new Option(text,value)));
   }
   select.value=ref;
+  find("moreActive").hidden=mode!=="active"||activeOffset==null;
+  find("previousActive").hidden=mode!=="active"||activePage===0;
   find("traceScope").textContent=mode==="active"
-    ?(executionChoices("active").size?"Active jobs on the current invoice page.":"No active executions on the current invoice page.")
+    ?(executionChoices("active").size?"Active jobs in this workspace.":"No active executions in this workspace.")
     :"Saved jobs and the authorized recent execution index.";
 }
+async function loadActiveExecutions(generation,offset=0){
+  const result=await api("executions/active?"+new URLSearchParams({offset}));
+  if(generation!==viewGeneration||find("inspector").hidden)return;
+  activePage=offset;
+  activeExecutions=result.records;
+  activeOffset=result.next_offset;
+  refreshExecutionChoices();
+}
+find("moreActive").onclick=()=>loadActiveExecutions(viewGeneration,activeOffset).catch(error=>message(error.message));
+find("previousActive").onclick=()=>loadActiveExecutions(viewGeneration,Math.max(0,activePage-100)).catch(error=>message(error.message));
 async function openInspector(ref="",opener=document.activeElement){
   if(find("inspector").hidden){inspectorOpener=opener;find("traceTechnical").open=false;}
   find("inspector").hidden=false;
@@ -1399,12 +1486,16 @@ async function openInspector(ref="",opener=document.activeElement){
   document.body.classList.add("inspecting");
   inspectorOpener?.setAttribute("aria-expanded","true");
   find("closeInspector").focus();
+  const generation=viewGeneration;
+  if(!ref)await loadActiveExecutions(generation).catch(error=>message(error.message));
+  else loadActiveExecutions(generation).catch(error=>message(error.message));
+  if(generation!==viewGeneration||find("inspector").hidden)return;
   const active=executionChoices("active");
   if(!ref&&selectedTrace&&active.has(selectedTrace))ref=selectedTrace;
   if(!ref)ref=active.keys().next().value||"";
-  find("traceView").value=ref&&!active.has(ref)&&!ref.startsWith("op:")?"recent":"active";
+  const knownActive=active.has(ref)||traces.some(row=>ref==="job:"+row.job_id&&activeStates.has(row.state));
+  find("traceView").value=ref&&!knownActive&&!ref.startsWith("op:")?"recent":"active";
   refreshExecutionChoices(ref);
-  const generation=viewGeneration;
   api("traces").then(history=>{
     if(generation!==viewGeneration||find("inspector").hidden)return;
     recentExecutions=history.traces;

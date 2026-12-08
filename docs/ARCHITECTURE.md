@@ -102,3 +102,7 @@ Invoice interpretation is a read-time projection of the authorized persisted out
 
 
 Stage 8A keeps the public-hosted web service distinct from the private worker. Both use the same persistent /data volume in the integrated Compose app. Scheduled work defaults to disabled.
+
+## Read-only portal analytics
+
+Stage 8C adds scoped SQLite reporting alongside the portal, with SQL grouping by canonical job and exact decimal sums by currency. Execution discovery and paginated history use existing persisted events, while SSE and replay still use the established trace endpoints. Scheduled scan history is limited to persisted observations and the most recent runtime snapshot. See the [Stage 8C API and authorization contract](STAGE_8C_ANALYTICS_API.md).

@@ -4,6 +4,11 @@
 
 ### 2026-12-08
 
+- Added read-only workspace invoice totals and values by currency, original channel analytics, reviewer usage breakdowns, duplicate activity, cross-page execution discovery and paginated recorded history.
+- Added Gmail and Drive scan retrieval from existing records with explicit partial historical coverage. Processing, billing writes, retention and event delivery remain at the Stage 8B baseline.
+
+### 2026-12-08
+
 - Separated the authenticated overview, invoice, ingestion and administrator operations views. Added a reviewer allowance card, financial tables, an accessible PDF drop zone, grouped execution stages and structured discrepancy figures.
 - Clarified the workspace job cost and filtered ledger expenditure scopes. Recorded the remaining analytics gaps for Stage 8C.
 

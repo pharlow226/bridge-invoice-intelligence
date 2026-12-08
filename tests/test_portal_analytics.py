@@ -1,0 +1,188 @@
+from concurrent.futures import ThreadPoolExecutor
+import sqlite3
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.execution_events import triggered
+from app.job_repository import InvoiceJobRepository
+from app.operator_requests import OperatorRequests
+from app.portal import LOCAL_ORIGIN, create_portal
+from app.runtime_settings import RuntimeSettings
+
+
+def session(app, client, name, role="reviewer"):
+    email = f"{name}@example.test"
+    app.state.accounts.provision(email, "isolated-test-password", role)
+    result = client.post("/portal/login", headers={"origin": LOCAL_ORIGIN},
+                         json={"email": email, "password": "isolated-test-password"})
+    assert result.status_code == 204
+    with app.state.accounts.connect() as db:
+        workspace = db.execute("SELECT workspace FROM accounts WHERE email=?", (email,)).fetchone()[0]
+    return {"workspace": workspace, "email": email, "role": role}
+
+
+def route(repo, job, folder, total=None, currency=None):
+    fence = repo.claim(job, "fixture", 100, 60)
+    assert repo.start_submission(job, "fixture", fence, 101)
+    extraction = {"supplier_name": "Synthetic supplier", "invoice_number": f"INV-{job}",
+                  "invoice_date": "2026-12-08", "due_date": "2026-12-10", "total": total, "currency": currency}
+    assert repo.record_extraction(job, "fixture", fence, 102, extraction, outcome={
+        "receipt": {"extraction": extraction}, "decision": {"folder": folder},
+    })
+    assert repo.mark_routed(job)
+
+
+def test_admin_dashboard_aggregates_scope_and_provenance(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_SHARED_DRIVE_QUEUE", "true")
+    monkeypatch.setenv("DRIVE_STATE_FILE", str(tmp_path / "drive.json"))
+    repo = InvoiceJobRepository(tmp_path / "drive.sqlite")
+    first, _ = repo.register_document("gmail", "mail", "1", b"gmail")
+    assert repo.register_document("drive", "handoff", "1", b"gmail") == (first, False)
+    other, _ = repo.register_document("portal", "manual", "1", b"manual", filename="manual.pdf")
+    usd, _ = repo.register_document("drive", "usd", "1", b"usd")
+    review, _ = repo.register_document("drive", "review", "1", b"review")
+    failed, _ = repo.register_document("drive", "failed", "1", b"failed")
+    route(repo, first, "03_Processed", "0.10", "NGN")
+    route(repo, other, "03_Processed", "0.20", "NGN")
+    route(repo, usd, "03_Processed", "999999999999999999999999.999", "USD")
+    route(repo, review, "04_Human_Review", "15.20", "NGN")
+    route(repo, failed, "05_Failed")
+    app = create_portal(tmp_path / "portal")
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        assert client.get("/portal/analytics/overview").status_code == 401
+        session(app, client, "admin", "admin")
+        with patch("app.bridge_client.BridgeClient.complete", side_effect=AssertionError("No inference")):
+            overview = client.get("/portal/analytics/overview").json()
+        assert overview["totals"]["unique"] == 5
+        assert overview["totals"]["values"] == {"processed": {"NGN": "0.30", "USD": "999999999999999999999999.999"},
+                                                 "review": {"NGN": "15.20"}}
+        assert [overview["totals"][key] for key in ("processed", "review", "failed")] == [3, 1, 1]
+        assert overview["channels"]["gmail"]["unique"] == 1
+        assert overview["channels"]["drive"]["unique"] == 3
+        assert overview["channels"]["drive"]["duplicate_sightings"] == 1
+        rows = client.get("/portal/duplicates?source=drive&q=INV-1").json()["records"]
+        assert [(row["original_source"], row["encounter_source"]) for row in rows] == [("gmail", "drive")]
+        assert "external_id" not in rows[0]
+        invoices = client.get("/portal/analytics/invoices?q=INV-1").json()["records"]
+        assert invoices[0]["invoice_date"] == "2026-12-08"
+
+
+def test_reviewer_discovery_pagination_and_isolation(tmp_path):
+    app = create_portal(tmp_path)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client, TestClient(app, base_url=LOCAL_ORIGIN) as second:
+        own = session(app, client, "reviewer")
+        session(app, second, "other")
+        path = tmp_path / own["workspace"] / "jobs.sqlite"
+        path.parent.mkdir()
+        repo = InvoiceJobRepository(path)
+        for number in range(29):
+            repo.register_document("portal", f"doc-{number}", "1", str(number).encode(),
+                                   filename=f"fixture-{number}.pdf")
+        batch, _ = repo.register_document("portal", "batch", "1", b"batch", filename="batch.pdf", mode="batch")
+        fence = repo.claim(batch, "worker", 100, 90)
+        assert repo.start_submission(batch, "worker", fence, 101)
+        repo.trace(f"job:{batch}:{fence}", "batch_active", job=batch, status="awaiting")
+        assert len(client.get("/portal/state").json()["records"]) == 25
+        assert client.get("/portal/analytics/overview").json()["totals"]["unique"] == 30
+        first = client.get("/portal/executions/active?limit=25").json()
+        tail = client.get("/portal/executions/active", params={"offset": first["next_offset"]}).json()
+        assert len(first["records"]) == 25 and len(tail["records"]) == 5
+        assert any(row["execution_state"] == "awaiting_batch" for row in first["records"])
+        history = client.get("/portal/executions/history?q=batch.pdf&mode=batch&limit=1").json()
+        assert history["records"][0]["stage"] == "batch_active"
+        ref = history["records"][0]["execution"]
+        assert client.get(f"/portal/traces/{ref}").status_code == 200
+        assert second.get(f"/portal/traces/{ref}").status_code == 404
+        assert second.get("/portal/executions/active").json()["records"] == []
+        assert second.get("/portal/analytics/overview").json()["totals"]["unique"] == 0
+        assert second.get("/portal/ingestions/gmail/scans").status_code == 403
+        assert client.get("/portal/executions/active?limit=101").status_code == 422
+
+
+def test_expenditure_separates_estimates_unpriced_and_workspace(tmp_path):
+    app = create_portal(tmp_path)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client, TestClient(app, base_url=LOCAL_ORIGIN) as other:
+        own = session(app, client, "reviewer")
+        second = session(app, other, "second")
+        with app.state.usage.connect() as db:
+            for workspace, job, mode, reported, estimate in (
+                (own["workspace"], 1, "direct", 174, None),
+                (own["workspace"], 2, "batch", None, 87),
+                (second["workspace"], 1, "direct", 167, None),
+            ):
+                db.execute("""INSERT INTO usage_attempts(attempt,workspace,account,job,model,source,mode,day,
+                    created_at,state,estimate,reported,estimated_cost,role,input_tokens,output_tokens,total_tokens)
+                    VALUES (?,?,?,?,?,'portal',?,'2026-12-08',1,?,0,?,?,'reviewer',100,10,110)""",
+                           (f"{workspace}:{job}", workspace, own["email"], job, "fixture-model", mode,
+                            "reported" if reported is not None else "unpriced", reported, estimate))
+        data = client.get("/portal/analytics/expenditure", params={"workspace": second["workspace"]}).json()
+        assert data["totals"] == {"reported_minor": 174, "estimated_minor": 87, "input_tokens": 200,
+                                   "output_tokens": 20, "total_tokens": 220, "direct_items": 1,
+                                   "batch_items": 1, "unpriced_items": 1}
+        assert {row["mode"] for row in data["expenditure"]} == {"batch", "direct"}
+        assert other.get("/portal/analytics/expenditure").json()["totals"]["reported_minor"] == 167
+        assert client.get("/portal/analytics/expenditure?start=2026-12-09").json()["totals"]["reported_minor"] is None
+
+
+def test_scan_coverage_and_concurrent_read_during_claim(tmp_path):
+    app = create_portal(tmp_path)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        admin = session(app, client, "admin", "admin")
+        assert client.get("/portal/ingestions/gmail/scans").json()["records"] == []
+        assert client.get("/portal/ingestions/gmail/skipped").json()["records"] == []
+        requests = OperatorRequests(tmp_path / "operator.sqlite")
+        operation, _ = requests.enqueue("gmail", admin, 10)
+        requests.claim(11)
+        requests.finish(operation, 13, state="completed", count=2)
+        rows = client.get("/portal/ingestions/gmail/scans").json()["records"]
+        assert rows == [{"started_ms": 11000, "trigger": "manual", "status": "completed",
+                         "duration_ms": 2000, "recorded_result_count": 2}]
+        path = tmp_path / admin["workspace"] / "jobs.sqlite"
+        path.parent.mkdir()
+        repo = InvoiceJobRepository(path)
+        job, _ = repo.register_document("portal", "doc", "1", b"queued", filename="queued.pdf")
+        with triggered("scheduled", "scheduled:fixture"):
+            repo.trace("synthetic-scan", "gmail_query", source="gmail", started=15000)
+            repo.trace("synthetic-message", "gmail_skip", source="gmail", code="SENDER_FILTER", started=15001)
+            repo.trace("synthetic-attachment", "gmail_skip", source="gmail", code="SIZE_LIMIT", started=15002)
+        observed = client.get("/portal/ingestions/gmail/scans").json()["records"][0]
+        assert observed == {"started_ms": 15000, "trigger": "scheduled", "status": "observed",
+                            "duration_ms": None, "discovered": None}
+        assert client.get("/portal/ingestions/gmail/skipped").json()["records"] == [
+            {"started_ms": 15002, "trigger": "scheduled", "code": "SIZE_LIMIT"}
+        ]
+        with sqlite3.connect(path) as writer, ThreadPoolExecutor(max_workers=2) as pool:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE invoice_jobs SET state='claimed' WHERE id=?", (job,))
+            future = pool.submit(client.get, "/portal/analytics/overview")
+            assert future.result(timeout=3).json()["totals"]["queued"] == 1
+            writer.commit()
+        assert client.get("/portal/analytics/overview").json()["totals"]["active"] == 1
+
+
+def test_retention_blocks_expired_analytics_but_preserves_usage(tmp_path):
+    from datetime import datetime, timezone
+
+    current = datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()
+    app = create_portal(tmp_path, settings=RuntimeSettings(retention_hours=24),
+                        clock=lambda: current, reviewer_storage=object())
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        identity = session(app, client, "reviewer")
+        path = tmp_path / identity["workspace"] / "jobs.sqlite"
+        path.parent.mkdir()
+        repo = InvoiceJobRepository(path)
+        job, _ = repo.register_document("portal", "doc", "1", b"old", filename="sensitive.pdf")
+        route(repo, job, "03_Processed", "50.00", "NGN")
+        with sqlite3.connect(path) as writer:
+            writer.execute("UPDATE portal_documents SET created_at='2026-12-07 12:00:00'")
+        with app.state.usage.connect() as ledger:
+            ledger.execute("""INSERT INTO usage_attempts(attempt,workspace,account,job,model,source,mode,day,
+                created_at,state,estimate,reported,role)
+                VALUES ('retained-usage',?,?,?,'fixture','portal','direct','2026-12-07',1,'reported',0,5,'reviewer')""",
+                           (identity["workspace"], identity["email"], job))
+        totals = client.get("/portal/analytics/overview").json()["totals"]
+        assert totals["values"]["processed"] == {}
+        assert totals["usage"]["reported_minor"] == 5
+        for route_path in ("analytics/invoices", "executions/history", "executions/active", "duplicates"):
+            assert client.get(f"/portal/{route_path}").json()["records"] == []

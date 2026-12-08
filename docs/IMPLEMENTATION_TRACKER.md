@@ -266,3 +266,11 @@ Reviewer presentation shares the administrator visual shell while remaining work
 - [x] Implement independent frontend pages, financial tables and reports, a reviewer allowance card, and grouped execution events.
 - [ ] Approve the consolidated visual review before beginning Stage 8C. See the [Stage 8B acceptance report](STAGE_8B_UI_ACCEPTANCE.md#final-visual-review-corrections).
 - [ ] Separately authorize Stage 8C coverage for all-time successful invoice value by currency and outcome counts, invoice summary dates and amounts, workspace-wide duplicate history, and authorized active execution discovery across invoice pages.
+
+## Stage 8C analytics and observability
+
+- [x] Add read-only workspace aggregation, currency totals, ledger breakdowns, canonical ingestion comparisons, duplicate activity, active discovery, execution history and recorded scan retrieval.
+- [ ] Approve the consolidated Stage 8C acceptance evidence.
+- [ ] Separately approve any future additive scan recording or indexes. Hosted acceptance remains pending.
+
+See the [API contract](STAGE_8C_ANALYTICS_API.md) and [verification report](STAGE_8C_VERIFICATION.md).

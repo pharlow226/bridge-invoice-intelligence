@@ -223,16 +223,21 @@ class UsageLedger:
                 result["remaining_documents"] = max(0, self.settings.daily_files - result["documents_today"])
             return result
 
-    def expenditure(self, *, period="all", model="", source="", workspace="", mode="", role=""):
+    def expenditure(self, *, period="all", model="", source="", workspace="", mode="", role="",
+                    start_date=None, end_date=None):
         today = datetime.fromtimestamp(self.clock(), self.zone).date()
         starts = {"all": None, "today": today, "week": today - timedelta(days=6),
                   "month": today.replace(day=1)}
         if period not in starts:
             raise ValueError("Invalid reporting period")
+        if start_date and end_date and start_date > end_date:
+            raise ValueError("Invalid reporting date range")
         start = starts[period]
         filters = [(column, operator, value) for column, operator, value in (
             ("day", ">=", start.isoformat() if start else ""),
             ("day", "<=", today.isoformat() if start else ""),
+            ("day", ">=", start_date.isoformat() if start_date else ""),
+            ("day", "<=", end_date.isoformat() if end_date else ""),
             ("COALESCE(response_model,model)", "=", model),
             ("source", "=", source), ("workspace", "=", workspace), ("mode", "=", mode), ("role", "=", role),
         ) if value]

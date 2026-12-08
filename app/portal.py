@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -35,6 +35,7 @@ from app.job_repository import InvoiceJobRepository
 from app.main import PUBLIC, app as public_app
 from app.operator_requests import ACTIONS, OperatorRequests
 from app.portal_accounts import PortalAccounts
+from app.portal_analytics import WorkspaceAnalytics, usage_totals
 from app.processing_engine import ProcessingEngine
 from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag
@@ -290,6 +291,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             extraction = (outcome.get("receipt", {}).get("extraction") or {})
             record["invoice_number"] = extraction.get("invoice_number")
             record["supplier_name"] = extraction.get("supplier_name")
+            record.update({field: extraction.get(field) for field in ("invoice_date", "due_date", "currency", "total")})
             if record["job_id"] in seen:
                 continue
             counts[record["state"]] += 1
@@ -364,6 +366,89 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "destination": safe_identifier(decision.get("folder")),
                 "reason_codes": [code for code in decision.get("reason_codes", []) if safe_identifier(code)],
                 "arithmetic_passed": all(decision["arithmetic"].values()) if decision.get("arithmetic") else None}
+
+    def analytics(session):
+        shared = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
+        path = (Path(os.environ["DRIVE_STATE_FILE"]).with_suffix(".sqlite") if shared
+                else root / session["workspace"] / "jobs.sqlite")
+        cutoff = None
+        if storage_factory is not None and session["role"] == "reviewer":
+            cutoff = (datetime.fromtimestamp(clock(), timezone.utc)
+                      - timedelta(hours=settings.retention_hours)).strftime("%Y-%m-%d %H:%M:%S")
+        return WorkspaceAnalytics(path, shared=shared, cutoff=cutoff)
+
+    def analytics_usage(session, **filters):
+        if session["role"] == "reviewer":
+            filters.update(workspace=session["workspace"], role="reviewer")
+        try:
+            return usage.expenditure(**filters)["expenditure"]
+        except ValueError:
+            raise HTTPException(422, "Invalid reporting period or date range.") from None
+
+    @portal.get("/portal/analytics/overview")
+    def analytics_overview(request: Request):
+        session = identity(request)
+        return analytics(session).overview(analytics_usage(session))
+
+    @portal.get("/portal/analytics/expenditure")
+    def analytics_expenditure(request: Request, period: str = "all", model: str = "", source: str = "",
+                              workspace: str = "", mode: str = "", role: str = "",
+                              start: date | None = None, end: date | None = None):
+        session = identity(request)
+        rows = analytics_usage(session, period=period, model=model, source=source, workspace=workspace,
+                               mode=mode, role=role, start_date=start, end_date=end)
+        return {"currency": "NGN", "totals": usage_totals(rows), "expenditure": rows}
+
+    @portal.get("/portal/analytics/invoices")
+    def analytics_invoices(request: Request, limit: int = Query(25, ge=1, le=100),
+                           offset: int = Query(0, ge=0, le=100000), q: str = Query("", max_length=256),
+                           source: str = "", status: str = "", destination: str = ""):
+        return analytics(identity(request)).invoices(limit, offset, q, source, status, destination)
+
+    @portal.get("/portal/duplicates")
+    def duplicate_activity(request: Request, limit: int = Query(25, ge=1, le=100),
+                           offset: int = Query(0, ge=0, le=100000), q: str = Query("", max_length=256),
+                           source: str = ""):
+        return analytics(identity(request)).duplicates(limit, offset, q, source)
+
+    @portal.get("/portal/executions/active")
+    def active_executions(request: Request, limit: int = Query(100, ge=1, le=100),
+                          offset: int = Query(0, ge=0, le=100000)):
+        return analytics(identity(request)).active(limit, offset)
+
+    @portal.get("/portal/executions/history")
+    def execution_history(request: Request, limit: int = Query(25, ge=1, le=100),
+                          offset: int = Query(0, ge=0, le=100000), q: str = Query("", max_length=256),
+                          source: str = "", mode: str = "", outcome: str = "", status: str = "",
+                          start_ms: int | None = Query(None, ge=0, le=2**63 - 1),
+                          end_ms: int | None = Query(None, ge=0, le=2**63 - 1)):
+        session = identity(request)
+        return analytics(session).history(limit, offset, q, source, mode, outcome, start_ms, end_ms,
+                                          requests.path if session["role"] == "admin" else None,
+                                          session["workspace"], status=status)
+
+    @portal.get("/portal/ingestions/{source}/scans")
+    def scan_history(request: Request, source: str, limit: int = Query(25, ge=1, le=100),
+                     offset: int = Query(0, ge=0, le=10000)):
+        session = identity(request, admin=True)
+        if source not in {"gmail", "drive"}:
+            raise HTTPException(404, "Ingestion channel not found.")
+        result = analytics(session).scans(requests.path, session["workspace"], source, limit, offset)
+        task = worker_status().get("tasks", {}).get(source, {})
+        if task.get("attempted_at") is not None:
+            result["latest_automatic"] = {
+                "started_ms": task["attempted_at"] * 1000,
+                "status": "completed" if task.get("status") == "ok" else "unavailable",
+                "recorded_result_count": task.get("count"),
+                **{key: task.get("counts", {}).get(key)
+                   for key in ("inspected", "eligible", "skipped", "duplicates", "uploaded")},
+            }
+        return result
+
+    @portal.get("/portal/ingestions/gmail/skipped")
+    def skipped_attachments(request: Request, limit: int = Query(25, ge=1, le=100),
+                            offset: int = Query(0, ge=0, le=100000)):
+        return analytics(identity(request, admin=True)).gmail_skipped(limit, offset)
 
     @portal.get("/portal/traces")
     def traces(request: Request):
@@ -611,11 +696,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/admin/usage")
     def admin_usage(request: Request, period: str = "all", model: str = "", source: str = "",
-                    workspace: str = "", mode: str = "", role: str = ""):
+                    workspace: str = "", mode: str = "", role: str = "",
+                    start: date | None = None, end: date | None = None):
         identity(request, admin=True)
         try:
             expenditure = usage.expenditure(period=period, model=model, source=source,
-                                            workspace=workspace, mode=mode, role=role)
+                                            workspace=workspace, mode=mode, role=role,
+                                            start_date=start, end_date=end)
         except ValueError:
             raise HTTPException(422, "Invalid expenditure period.") from None
         return {"control": {"paused": usage.summary()["paused"]}, "currency": "NGN", **expenditure}

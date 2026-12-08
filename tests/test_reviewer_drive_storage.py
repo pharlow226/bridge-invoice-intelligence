@@ -189,6 +189,8 @@ def test_portal_proxy_rejects_cross_workspace_and_expired_documents(tmp_path):
     directory.mkdir()
     repo = InvoiceJobRepository(directory / "jobs.sqlite")
     repo.register_document("portal", "owned", "1", PDF, filename="private.pdf")
+    received = repo.portal_documents()[0]["first_received"]
+    now[0] = datetime.fromisoformat(received).replace(tzinfo=timezone.utc).timestamp()
     with TestClient(app, base_url=LOCAL_ORIGIN) as owner, TestClient(app, base_url=LOCAL_ORIGIN) as other:
         for browser, email in [(owner, account["email"]), (other, "someone@example.test")]:
             assert browser.post("/portal/login", headers={"origin": LOCAL_ORIGIN},

@@ -297,3 +297,7 @@ Reviewer presentation shares the administrator visual shell while remaining work
 ## Stage 8B final visual gate
 
 The frontend-only corrections are ready for local visual review. Hosted runtime acceptance and Stage 8C remain separate approval gates. See the [Stage 8B UI acceptance evidence](STAGE_8B_UI_ACCEPTANCE.md#final-visual-review-corrections).
+
+## Stage 8C local analytics gate
+
+Review the authorized read-only endpoints, updated administrator and reviewer screenshots, regressions and recording limitations in the [Stage 8C verification report](STAGE_8C_VERIFICATION.md). Publication and hosted acceptance remain separate approval gates.
