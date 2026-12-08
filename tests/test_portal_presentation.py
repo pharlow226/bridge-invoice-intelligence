@@ -24,6 +24,10 @@ def test_workspace_navigation_and_technical_disclosures_start_safely():
     for control in ("opsNav", "usageNav"):
         assert "hidden" in controls[control][1]
     assert "inspect" not in controls
+    assert "hidden" in controls["monitor"][1]
+    assert controls["monitor"][1]["aria-controls"] == "inspector"
+    assert controls["traceConnection"][1]["role"] == "status"
+    assert controls["traceView"][0] == "select"
     assert controls["detailInspector"][1]["aria-controls"] == "inspector"
     assert "hidden" in controls["systemNav"][1]
     assert "hidden" in controls["executionLogs"][1]

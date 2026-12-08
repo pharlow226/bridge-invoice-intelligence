@@ -16,3 +16,6 @@ No changes were made to scheduling, scan execution, persistence, financial logic
 ## Local acceptance
 
 The full suite passed 156 tests in 76.16 seconds. Chromium verified the channel tabs, scoped execution index, role-specific invoice openers, collapsed technical details and focus restoration at desktop and mobile widths. The screenshot set combines the copied persisted automatic Gmail snapshot with one clearly controlled manual-operation fixture. The actual browser checks blocked external network traffic and verified zero Bridge inference calls. Public presentation was checked at three widths.
+
+
+The [sidebar monitor correction](LIVE_EXECUTION_MONITOR_UI.md) adds a persistent live entry point alongside the contextual invoice actions described above.

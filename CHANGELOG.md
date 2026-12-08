@@ -4,6 +4,10 @@
 
 ### 2026-12-08
 
+- Placed the live execution monitor in the workspace sidebar with active and recent views, acknowledged-upload selection and explicit connection status.
+
+### 2026-12-08
+
 - Moved execution inspection into invoice context and organized available intake history under channel tabs and System logs.
 
 ### 2026-12-08

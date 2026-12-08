@@ -166,9 +166,24 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 #workspace[data-channel] #operationHistory{display:none}
 #workspace[data-channel] #operationHistoryTitle{display:none}
 
+
+#workspaceNav{display:flex;flex-direction:column}
+.sidebar-account{margin-top:auto;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:4px}
+.sidebar-account button{width:100%;display:flex;align-items:center;gap:9px;text-align:left;background:var(--surface);color:var(--ink)}
+.sidebar-account button:hover{background:var(--tint)}
+.monitor-count{margin-left:auto;padding:0 5px;border-radius:4px;background:var(--tint);color:var(--brand)}
+body[data-rail="collapsed"] .sidebar-account button{justify-content:center;padding-inline:0}
+body[data-rail="collapsed"] .monitor-count{display:none}
+@media(max-width:767px){body[data-rail="collapsed"] .sidebar-account button{justify-content:flex-start;padding-inline:10px}body[data-rail="collapsed"] .monitor-count:not([hidden]){display:inline}}
+#traceView,#traceSelection{display:block;width:100%;margin-top:5px}
+#traceConnection{color:var(--brand);font-weight:700}
+#traceScope{font-size:.83rem}
+#traceBusiness{list-style:none;margin:0;padding:0 0 0 14px}
+#traceBusiness li{padding:5px 0}
+#traceBusiness small{display:block;color:var(--secondary)}
 </style></head>
 <body><main>
-<header><div class="header-start"><button id="navToggle" class="icon-button button-secondary" type="button" aria-label="Workspace navigation" aria-controls="workspaceNav" aria-expanded="true" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><a class="brand" href="/">Bridge Invoice Intelligence</a></div><div class="row"><button id="logout" type="button" hidden>Sign out</button></div></header>
+<header><div class="header-start"><button id="navToggle" class="icon-button button-secondary" type="button" aria-label="Workspace navigation" aria-controls="workspaceNav" aria-expanded="true" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><a class="brand" href="/">Bridge Invoice Intelligence</a></div></header>
 <h1 id="workspaceTitle" tabindex="-1">Sign in to your workspace</h1>
 <p id="message" role="status"></p><button id="retry" type="button" hidden>Retry workspace</button>
 <section id="loginPanel">
@@ -197,6 +212,10 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 <a href="#settings" title="Scheduler"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8v5l3 2M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><span class="nav-label">Scheduler</span></a>
 <a id="logsNav" href="#executionLogs" title="Execution Logs"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg><span class="nav-label">Execution Logs</span></a>
 <a href="#demoToggle" title="Settings"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg><span class="nav-label">Settings</span></a>
+</div>
+<div class="sidebar-account">
+<button id="monitor" type="button" aria-controls="inspector" aria-expanded="false" title="Under the Hood" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span class="nav-label">Under the Hood</span><span id="monitorCount" class="monitor-count" hidden></span></button>
+<button id="logout" type="button" title="Sign out" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H5v16h5m3-12 4 4-4 4m-3-4h9"/></svg><span class="nav-label">Sign out</span></button>
 </div></nav>
 <button id="navShade" type="button" tabindex="-1" aria-label="Close navigation" hidden></button>
 <div class="workspace-content">
@@ -243,17 +262,22 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 </main>
 <aside id="inspector" aria-labelledby="inspectorTitle" hidden>
 <div class="row"><h2 id="inspectorTitle">Under the Hood</h2><button id="closeInspector" type="button">Close inspector</button></div>
+<p id="traceConnection" role="status"></p>
+<label>Execution view <select id="traceView"><option value="active">Active Executions</option><option value="recent">Recent Executions</option></select></label>
+<p id="traceScope" class="muted"></p>
 <label>Execution <select id="traceSelection"><option value="">Select an invoice or intake event</option></select></label>
 <p id="traceStatus" role="status"></p>
 <p id="traceElapsed"></p>
-<p id="traceBusiness"></p><details id="traceTechnical"><summary>Technical execution timeline</summary><p id="traceSummary"></p><ol id="traceList" aria-label="Execution timeline"></ol></details>
+<h3>Execution overview</h3><p id="traceOutcome"></p><ol id="traceBusiness" aria-label="Recorded activity"></ol><details id="traceTechnical"><summary>Technical execution timeline</summary><p id="traceSummary"></p><ol id="traceList" aria-label="Execution timeline"></ol></details>
 </aside>
 <script>
 const find=id=>document.getElementById(id), message=text=>find("message").textContent=text;
 let csrf="", offset=0, paused=false, viewGeneration=0;
 let traces=[], selectedTrace="", traceVersion=0, stream=null, polling=null, cursor=0, seenEvents=new Set();
-let lastGroup="", timing={}, overviewEvents=new Set();
+let lastGroup="", timing={};
 let inspectorOpener=null;
+let recentExecutions=[], observedTrace=null;
+const activeStates=new Set(["queued","claimed","submitting","extracted"]);
 const channelNames={portal:"Manual Upload",drive:"Google Drive",gmail:"Gmail"};
 let selectedChannel="", usageRows=[], visibleRecords=[];
 let channelTab="invoices", operationSnapshot=null;
@@ -272,7 +296,6 @@ function setMobileNavigation(open){
   document.body.dataset.mobileNav=open?"open":"closed";
   find("navShade").hidden=!open;
   document.querySelector(".workspace-content").inert=open;
-  find("logout").inert=open;
   document.querySelector("header .brand").inert=open;
   navToggle.setAttribute("aria-expanded",String(mobileNavigation.matches?open:document.body.dataset.rail!=="collapsed"));
 }
@@ -312,7 +335,7 @@ document.addEventListener("keydown",event=>{
   if(event.key==="Escape"&&document.body.dataset.mobileNav==="open"){
     setMobileNavigation(false);navToggle.focus();
   }else if(event.key==="Tab"&&document.body.dataset.mobileNav==="open"){
-    const links=Array.from(workspaceNav.querySelectorAll("a:not([hidden])")).filter(link=>link.getClientRects().length);
+    const links=Array.from(workspaceNav.querySelectorAll("a:not([hidden]), button:not([hidden])")).filter(link=>link.getClientRects().length);
     if(event.shiftKey&&document.activeElement===navToggle){
       event.preventDefault();links.at(-1).focus();
     }else if(!event.shiftKey&&document.activeElement===links.at(-1)){
@@ -588,7 +611,8 @@ async function loadExecutionLogs(){
   }catch(error){if(generation===viewGeneration)status.textContent=error.message;}
 }
 function clearPrivateView(){
-  usageRows=[];visibleRecords=[];operationSnapshot=null;
+  usageRows=[];visibleRecords=[];operationSnapshot=null;recentExecutions=[];
+  find("monitor").hidden=true;
   find("executionLogs").hidden=true;
   find("systemNav").hidden=true;
   find("logsList").replaceChildren();
@@ -754,6 +778,14 @@ async function load({background=false}={}){
 
   const recordsChanged=JSON.stringify(traces)!==JSON.stringify(state.records);
   traces=state.records;visibleRecords=state.records;
+  const activeCount=Object.entries(state.counts).reduce((count,[key,value])=>count+(activeStates.has(key)?value:0),0);
+  const monitor=find("monitor"), monitorCount=find("monitorCount");
+  monitor.hidden=false;
+  monitorCount.hidden=activeCount===0;
+  monitorCount.textContent=activeCount;
+  monitor.setAttribute("aria-label","Under the Hood, "+activeCount+" queued or in-progress jobs");
+  monitor.title="Under the Hood · "+activeCount+" queued or in progress";
+  if(!find("inspector").hidden)refreshExecutionChoices();
   renderMetrics(find("pageOutcomeMetrics"),pageOutcomeMetrics(visibleRecords));
   find("counts").replaceChildren(...Object.entries(state.counts).map(([name,count])=>{
     const card=element("div",states[name]||name);card.append(element("strong",count));return card;
@@ -836,9 +868,9 @@ handler("upload",async()=>{
   const data=await api("upload",{method:"POST",body:new FormData(find("upload"))});
   message(`${data.queued.filter(item=>item.new_job).length} new jobs queued. Duplicate sightings share an existing job.`);
   find("upload").reset();offset=0;await load();
-  if(!find("inspector").hidden&&data.queued.length){
+  if(data.queued.length){
     const item=data.queued[0];
-    await openInspector(item.new_job?"job:"+item.job_id:item.execution);
+    await openInspector(item.new_job?"job:"+item.job_id:item.execution,find("uploadSubmit"));
   }
 });
 function updateUploadButton(){
@@ -853,7 +885,13 @@ uploadZone.ondrop=event=>{
   const files=event.dataTransfer.files;
   if(files.length)find("upload").elements.files.files=files;
 };
-handler("sample",async()=>{const data=await api("sample",{method:"POST"});message(data.queued[0].new_job?"Synthetic invoice queued.":"Sample linked to its existing job.");offset=0;await load()});
+handler("sample",async()=>{
+  const data=await api("sample",{method:"POST"});
+  const item=data.queued[0];
+  message(item.new_job?"Synthetic invoice queued.":"Sample linked to its existing job.");
+  offset=0;await load();
+  await openInspector(item.new_job?"job:"+item.job_id:item.execution,find("sample"));
+});
 handler("usageFilter",loadUsage);
 handler("refreshOperations",loadOperations);
 handler("demoToggle",async()=>{
@@ -873,12 +911,22 @@ function closeInspector(){
   document.querySelector("main").inert=false;
   document.body.classList.remove("inspecting");
   inspectorOpener?.setAttribute("aria-expanded","false");
-  const restore=inspectorOpener?.isConnected?inspectorOpener:find("workspaceTitle");
+  const restore=inspectorOpener?.getClientRects().length?inspectorOpener:mobileNavigation.matches?navToggle:find("workspaceTitle");
   inspectorOpener=null;
   requestAnimationFrame(()=>{if(find("inspector").hidden)restore.focus();});
 }
 function renderSummary(summary){
   if(!summary)return;
+  observedTrace=summary;
+  refreshExecutionChoices();
+  const batchState=summary.mode!=="batch"?null
+    :summary.state==="queued"?"Queued for batch"
+    :summary.batch_id&&summary.state==="submitting"?"Native batch submitted":null;
+  const spend=summary.reported_minor!=null?naira(summary.reported_minor)+" reported"
+    :summary.estimated_minor!=null?naira(summary.estimated_minor)+" estimated":null;
+  find("traceOutcome").textContent=[summary.invoice_number,
+    summary.sources.map(source=>sources[source]).filter(Boolean).join(" / "),
+    destinations[summary.destination]||batchState||states[summary.state],spend].filter(Boolean).join(" · ");
   timing.inference=summary.latency_ms;
   renderTiming();
   const lines=[summary.invoice_number,summary.sources.join(" / "),summary.mode==="batch"?"Native batch":"Direct inference",
@@ -886,6 +934,8 @@ function renderSummary(summary){
     summary.batch_id&&"Batch "+summary.batch_id,
     summary.input_tokens!=null&&summary.input_tokens+" input tokens",
     summary.output_tokens!=null&&summary.output_tokens+" output tokens",
+    Number.isSafeInteger(summary.input_tokens)&&Number.isSafeInteger(summary.output_tokens)
+      &&(summary.input_tokens+summary.output_tokens)+" total tokens",
     summary.latency_ms!=null&&summary.latency_ms+" ms Bridge latency",
     summary.reported_minor!=null&&naira(summary.reported_minor)+" reported",
     summary.estimated_minor!=null&&naira(summary.estimated_minor)+" estimated",
@@ -937,8 +987,10 @@ function appendTrace(event){
     const heading=element("li",group);heading.className="trace-group";
     find("traceList").append(heading);lastGroup=groupKey;
   }
-  if(event.status!=="running")overviewEvents.add(event.summary);
-  find("traceBusiness").replaceChildren(...Array.from(overviewEvents).slice(-4).map(label=>element("div",label)));
+  const item=element("li",event.summary);
+  item.dataset.status=event.status;
+  item.append(element("small",({running:"Started",awaiting:"Waiting",queued:"Queued",completed:"Completed",failed:"Failed",skipped:"Skipped"})[event.status]||event.status));
+  find("traceBusiness").append(item);
   row.append(element("small",[event.source,event.status,when,duration,event.metadata.batch_id,event.code].filter(Boolean).join(" · ")));
   if(explanations[event.code])row.append(element("small",explanations[event.code]));
   if(event.metadata.trigger&&event.metadata.requested_at!=null&&event.metadata.execution_started_at==null){
@@ -969,10 +1021,12 @@ function operationStatus(operation){
 }
 async function inspectTrace(ref){
   stopTrace();
-  selectedTrace=ref;cursor=0;seenEvents=new Set();lastGroup="";timing={};overviewEvents=new Set();
+  selectedTrace=ref;observedTrace=null;cursor=0;seenEvents=new Set();lastGroup="";timing={};
+  find("traceOutcome").textContent="";
   find("traceBusiness").replaceChildren();
   find("traceElapsed").textContent="";
   find("traceList").replaceChildren();find("traceSummary").textContent="";
+  find("traceConnection").textContent=ref?"Loading recorded activity":"No execution selected";
   if(!ref){find("traceStatus").textContent="Select an execution to inspect.";return;}
   const version=traceVersion;
   const path="traces/"+encodeURIComponent(ref);
@@ -981,12 +1035,14 @@ async function inspectTrace(ref){
     try{
       const data=await api(path+"?after="+cursor);
       if(version!==traceVersion)return;
+      find("traceConnection").textContent="Polling for updates";
       data.events.forEach(appendTrace);renderSummary(data.summary);
       operationStatus(data.operation);
       if((traceDone(data.summary)||operationDone(data)||["operation_finished","operation_interrupted"].includes(data.events.at(-1)?.stage))
-         &&data.events.length<200){find("traceStatus").textContent="Saved execution history";return;}
+         &&data.events.length<200){find("traceConnection").textContent="Historical replay";find("traceStatus").textContent="Saved execution history";return;}
     }catch(error){
       if(version!==traceVersion)return;
+      find("traceConnection").textContent="Reconnecting";
       find("traceStatus").textContent="Execution updates unavailable. Reconnecting…";
     }
     polling=setTimeout(poll,2500);
@@ -998,6 +1054,7 @@ async function inspectTrace(ref){
     const last=data.events.at(-1);
     if((ref.startsWith("op:") ? operationDone(data)||["operation_finished","operation_interrupted"].includes(last?.stage)
       : traceDone(data.summary)||(!data.summary&&last?.status==="failed")||last?.stage==="duplicate")&&data.events.length<200){
+      find("traceConnection").textContent="Historical replay";
       find("traceStatus").textContent=data.events.length?"Saved execution history":"Saved result. No stage events were recorded for this run.";return;
     }
     find("traceStatus").textContent="Waiting for live execution events…";
@@ -1005,6 +1062,9 @@ async function inspectTrace(ref){
     if(!window.EventSource){await poll();return;}
     const connection=new EventSource("/portal/"+path+"/stream?after="+cursor);
     stream=connection;
+    connection.addEventListener("open",()=>{
+      if(version===traceVersion)find("traceConnection").textContent="Live connection established";
+    });
     connection.addEventListener("stage",event=>{
       if(version!==traceVersion)return;
       const stage=JSON.parse(event.data);
@@ -1014,6 +1074,7 @@ async function inspectTrace(ref){
     connection.addEventListener("finished",()=>{
       connection.close();
       if(version===traceVersion){
+        find("traceConnection").textContent="Historical replay";
         find("traceStatus").textContent="Saved execution history";
         if(ref.startsWith("op:")&&!find("settingsPanel").hidden)loadOperations().catch(()=>{});
       }
@@ -1021,34 +1082,76 @@ async function inspectTrace(ref){
     connection.onerror=()=>{
       connection.close();
       if(version!==traceVersion)return;
+      find("traceConnection").textContent="Reconnecting";
       find("traceStatus").textContent="Checking for updates…";poll();
     };
   }catch(error){
-    if(version===traceVersion)find("traceStatus").textContent=error.message;
+    if(version===traceVersion){
+      find("traceConnection").textContent="Connection unavailable";
+      find("traceStatus").textContent=error.message;
+    }
   }
 }
-async function openInspector(ref=selectedTrace,opener=document.activeElement){
+function executionChoices(mode){
+  const choices=new Map();
+  for(const row of (mode==="active"?traces.filter(row=>activeStates.has(row.state)):traces.filter(row=>!activeStates.has(row.state)))){
+    const ref="job:"+row.job_id;
+    const observation=ref===selectedTrace?observedTrace:null;
+    const currentState=observation?.state||row.state, mode=observation?.mode||row.mode;
+    const state=mode==="batch"&&currentState==="queued"?"Queued for batch":states[currentState];
+    const label=[invoiceLabel(row),row.supplier_name&&row.filename,sources[row.source],mode==="batch"?"Native batch":mode==="direct"?"Direct":null,state].filter(Boolean).join(" · ");
+    choices.set(ref,label);
+  }
+  if(mode==="recent"){
+    const active=new Set(traces.filter(row=>activeStates.has(row.state)).map(row=>"job:"+row.job_id));
+    for(const row of recentExecutions){
+      const key=row.job?"job:"+row.job:row.execution;
+      if(!choices.has(key)&&!active.has(key))choices.set(key,row.job?"Invoice execution":"Recorded intake or operation");
+    }
+  }
+  return choices;
+}
+function refreshExecutionChoices(ref=selectedTrace){
+  const mode=find("traceView").value, choices=executionChoices(mode), select=find("traceSelection");
+  const label=choices.get(ref)||executionChoices(mode==="active"?"recent":"active").get(ref)
+    ||Array.from(select.options).find(option=>option.value===ref)?.textContent;
+  if(ref&&!choices.has(ref))choices.set(ref,label||"Selected execution outside this list");
+  const placeholder=mode==="active"?"Select an active execution":"Select a recent execution";
+  const entries=[["",placeholder],...choices];
+  if(JSON.stringify(entries)!==JSON.stringify(Array.from(select.options,option=>[option.value,option.textContent]))){
+    select.replaceChildren(...entries.map(([value,text])=>new Option(text,value)));
+  }
+  select.value=ref;
+  find("traceScope").textContent=mode==="active"
+    ?(executionChoices("active").size?"Active jobs on the current invoice page.":"No active executions on the current invoice page.")
+    :"Saved jobs and the authorized recent execution index.";
+}
+async function openInspector(ref="",opener=document.activeElement){
   if(find("inspector").hidden){inspectorOpener=opener;find("traceTechnical").open=false;}
   find("inspector").hidden=false;
   syncInspectorAccessibility();
   document.body.classList.add("inspecting");
   inspectorOpener?.setAttribute("aria-expanded","true");
   find("closeInspector").focus();
-  const select=find("traceSelection"), options=new Map(traces.map(row=>["job:"+row.job_id,invoiceLabel(row)]));
-  try{
-    const history=await api("traces");
-    for(const row of history.traces){
-      const key=row.job?"job:"+row.job:row.execution;
-      if(!options.has(key))options.set(key,row.job?"Job "+row.job:"Intake event "+row.execution.slice(0,8));
-    }
-  }catch(error){find("traceStatus").textContent=error.message;}
-  if(find("inspector").hidden)return;
-  if(ref&&!options.has(ref))options.set(ref,"Selected execution");
-  select.replaceChildren(new Option("Select an invoice or intake event",""),
-    ...Array.from(options,([key,label])=>new Option(label,key)));
-  select.value=ref||options.keys().next().value||"";
-  await inspectTrace(select.value);
+  const active=executionChoices("active");
+  if(!ref&&selectedTrace&&active.has(selectedTrace))ref=selectedTrace;
+  if(!ref)ref=active.keys().next().value||"";
+  find("traceView").value=ref&&!active.has(ref)&&!ref.startsWith("op:")?"recent":"active";
+  refreshExecutionChoices(ref);
+  const generation=viewGeneration;
+  api("traces").then(history=>{
+    if(generation!==viewGeneration||find("inspector").hidden)return;
+    recentExecutions=history.traces;
+    refreshExecutionChoices();
+  }).catch(()=>{});
+  await inspectTrace(ref);
 }
+handler("monitor",()=>{
+  const opener=find("monitor");
+  setMobileNavigation(false);
+  return openInspector("",opener);
+});
+find("traceView").onchange=()=>refreshExecutionChoices();
 handler("closeInspector",closeInspector);
 find("traceSelection").onchange=event=>inspectTrace(event.target.value);
 document.addEventListener("keydown",event=>{

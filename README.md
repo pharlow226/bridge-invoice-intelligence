@@ -174,3 +174,6 @@ Administrator ingestion views show authorized history and Bridge ledger usage by
 
 
 [Ingestion history and execution inspector](docs/INGESTION_HISTORY_UI.md) describes the channel tabs, contextual drawer and authorized recent execution index.
+
+
+[Under the Hood live monitoring](docs/LIVE_EXECUTION_MONITOR_UI.md) describes the sidebar monitor, acknowledged-upload selection, live and historical states, and active-list scope.
