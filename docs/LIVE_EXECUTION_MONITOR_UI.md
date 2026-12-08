@@ -15,3 +15,7 @@ A loopback Chromium run used isolated SQLite workspaces and real portal GET, SSE
 Fixture events are test data, not newly measured inference or processing. The browser blocked external traffic and instrumented BridgeClient.complete with a fail-fast guard. Hosted connection reliability and exhaustive global active discovery remain outside this verification.
 
 The final regression suite passed 156 tests in 85.60 seconds. Chromium verified the updated homepage at 360, 768 and 1440 pixels. Desktop live and completed captures and a mobile monitor capture remain in the ignored review directory.
+
+## Final visual review corrections
+
+The default timeline groups adjacent business stages within an execution and uses recorded statuses and durations. The technical disclosure retains each original event. Active execution discovery still depends on the current authorized invoice page. Workspace-wide discovery needs separate Stage 8C approval.

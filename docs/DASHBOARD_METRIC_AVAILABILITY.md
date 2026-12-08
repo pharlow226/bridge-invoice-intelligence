@@ -25,3 +25,7 @@ A separate backend proposal would add a scope-authorized aggregate by canonical 
 ## Acceptance
 
 The full suite passed 156 tests in 88.57 seconds. Chromium checked both roles at 1440 and 390 pixels using cloned synthetic state, confirmed canonical Gmail attribution and protected administrator usage, compared costs and mode counts with the ledger response, and captured desktop and mobile views. The public homepage copy was checked at three widths. The frontend diff audit confirmed that the existing request, form, worker action and stream handlers were preserved. The local run made zero inference requests.
+
+## Stage 8B cost scope
+
+The Overview reads `/portal/state` and sums the recorded job costs once per job in the administrator workspace before invoice filters or pagination. Bridge Expenditure reads `/portal/admin/usage`. Its default scope includes all roles and sources in the usage ledger, and its filters change that scope. The displayed figures represent different authorized sets of records. Reported and estimated charges remain separate. The existing invoice list returns supplier and reference but lacks extracted invoice date, due date, currency and amount. All-time processing outcomes and invoice value by currency need a separately approved aggregate.

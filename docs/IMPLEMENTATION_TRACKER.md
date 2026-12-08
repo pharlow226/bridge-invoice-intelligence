@@ -260,3 +260,9 @@ The Stage 8B sidebar monitor supersedes the earlier contextual-only placement. S
 
 
 Reviewer presentation shares the administrator visual shell while remaining workspace scoped. See [reviewer workspace acceptance](REVIEWER_WORKSPACE_UI.md) for exact metric and history coverage.
+
+### Stage 8B final visual review
+
+- [x] Implement independent frontend pages, financial tables and reports, a reviewer allowance card, and grouped execution events.
+- [ ] Approve the consolidated visual review before beginning Stage 8C. See the [Stage 8B acceptance report](STAGE_8B_UI_ACCEPTANCE.md#final-visual-review-corrections).
+- [ ] Separately authorize Stage 8C coverage for all-time successful invoice value by currency and outcome counts, invoice summary dates and amounts, workspace-wide duplicate history, and authorized active execution discovery across invoice pages.

@@ -180,3 +180,5 @@ Administrator ingestion views show authorized history and Bridge ledger usage by
 
 
 The [reviewer workspace UI report](docs/REVIEWER_WORKSPACE_UI.md) covers personal processing views, protected reports and expenditure. Before and after authenticated screenshots remain in the private review bundle.
+
+The Stage 8B visual corrections give administrator and reviewer users independent portal views. The Overview shows scoped counts, processing outcomes and recent activity. Reviewers see their daily allowance and reset, and Under the Hood groups recorded events into business stages with an expandable technical timeline. Invoice details show extracted and calculated financial values side by side. The [Stage 8B acceptance report](docs/STAGE_8B_UI_ACCEPTANCE.md#final-visual-review-corrections) records local evidence and the Stage 8C data gaps. Visual approval and hosted verification remain pending.

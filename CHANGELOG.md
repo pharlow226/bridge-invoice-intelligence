@@ -4,6 +4,11 @@
 
 ### 2026-12-08
 
+- Separated the authenticated overview, invoice, ingestion and administrator operations views. Added a reviewer allowance card, financial tables, an accessible PDF drop zone, grouped execution stages and structured discrepancy figures.
+- Clarified the workspace job cost and filtered ledger expenditure scopes. Recorded the remaining analytics gaps for Stage 8C.
+
+### 2026-12-08
+
 - Added scoped reviewer upload history, processing views, invoice analytics and personal expenditure within the shared portal shell.
 
 ### 2026-12-08

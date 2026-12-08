@@ -293,3 +293,7 @@ The Stage 8B sidebar monitor supersedes the earlier contextual-only placement. S
 
 
 Reviewer presentation shares the administrator visual shell while remaining workspace scoped. See [reviewer workspace acceptance](REVIEWER_WORKSPACE_UI.md) for exact metric and history coverage.
+
+## Stage 8B final visual gate
+
+The frontend-only corrections are ready for local visual review. Hosted runtime acceptance and Stage 8C remain separate approval gates. See the [Stage 8B UI acceptance evidence](STAGE_8B_UI_ACCEPTANCE.md#final-visual-review-corrections).

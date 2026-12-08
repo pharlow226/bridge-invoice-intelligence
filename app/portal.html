@@ -72,10 +72,6 @@ main:not(:has(#workspace:not([hidden]))) #workspaceTitle {text-align:center;marg
 #filter input {width:min(270px,100%)}
 #records,#operationHistory,#channels,#expenditure {list-style:none;padding:0;margin:0 0 14px}
 #records {border-block:1px solid var(--line)}
-#records li {min-height:54px;padding:8px 10px;border-bottom:1px solid var(--line)}
-#records li:last-child {border-bottom:0}
-#records li>div:first-child {flex:1 1 230px;min-width:0}
-#records strong {display:block;font-size:.93rem}
 .record-meta {display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:.82rem}
 .state-badge,.report-status {display:inline-block;padding:2px 7px;background:#f1f3f2;color:#414842;font-size:.79rem;font-weight:700;border-radius:4px}
 [data-tone="good"] {background:#e9f7ee;color:#14532d}
@@ -97,7 +93,7 @@ dt {color:var(--muted);font-size:.8rem} dd {margin:0;font-weight:650}
 table {border-collapse:collapse;width:100%}
 td,th {text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
 th {background:var(--canvas);font-weight:650;font-size:.82rem}
-td:not(:first-child),th:not(:first-child) {text-align:right}
+#detail td:not(:first-child),#detail th:not(:first-child) {text-align:right}
 details {border-top:1px solid var(--line);margin-top:16px;padding-top:10px}
 summary {cursor:pointer;font-weight:650}
 pre {white-space:pre-wrap;overflow-wrap:anywhere}
@@ -143,14 +139,9 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 .analytics-grid span {color:var(--secondary);font-size:.81rem}
 #channelUsage {margin-bottom:14px}
 #channelContext {color:var(--secondary)}
-#workspace[data-channel] #overview,#workspace[data-channel] #records [data-record-source][hidden] {display:none}
-#workspace[data-channel="drive"] #uploadPanel,#workspace[data-channel="gmail"] #uploadPanel {display:none}
-#workspace[data-channel] #usagePanel {display:none}
-#workspace[data-channel="portal"] #settingsPanel {display:none}
-#workspace[data-channel="drive"] :is(#operations,#operationHistory) [data-operation]:not([data-operation="drive"]),
-#workspace[data-channel="gmail"] :is(#operations,#operationHistory) [data-operation]:not([data-operation="gmail"]) {display:none}
 #workspace[data-channel] #invoicePanel {order:4}
-#workspace[data-channel] .workspace-content {display:flex;flex-direction:column}
+#workspace[data-channel] .workspace-content,#workspace[data-view="batch"] .workspace-content {display:flex;flex-direction:column}
+#workspace[data-view="batch"] #invoicePanel{order:1}
 
 #systemNavTitle{font-size:.73rem;font-weight:700;color:var(--muted);margin:8px 10px 2px}
 #channelTabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:14px;padding-bottom:5px}
@@ -162,9 +153,6 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 #channelTabContent table{min-width:max-content}
 #logsList{list-style:none;margin:0;padding:0}
 #logsList li{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:8px;gap:8px}
-#workspace[data-channel]:not([data-channel-tab="invoices"]) #invoicePanel,
-#workspace[data-channel] #operationHistory{display:none}
-#workspace[data-channel] #operationHistoryTitle{display:none}
 
 
 #workspaceNav{display:flex;flex-direction:column}
@@ -183,11 +171,37 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 #traceBusiness small{display:block;color:var(--secondary)}
 
 .reviewer-nav-group{font-size:.73rem;font-weight:700;color:var(--muted);margin:12px 10px 3px}
-#workspace[data-reviewer-view] #overview,#workspace[data-reviewer-view] #uploadPanel{display:none}
-#workspace[data-reviewer-view="analytics"] #invoicePanel,#workspace[data-reviewer-view="expenditure"] #invoicePanel{display:none}
 #reviewerListScope,#reviewerListEmpty,#uploadAllowance,#selectedFiles{color:var(--secondary);font-size:.87rem}
 #selectedFiles{margin:0 0 8px}
 #reviewerPanel{scroll-margin-top:72px}
+
+.dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.dashboard-block{padding:16px;border:1px solid var(--line);border-radius:var(--radius);margin-top:12px}
+.dashboard-grid .dashboard-block{margin:0}
+.dashboard-block h3{margin-top:0}
+#allowanceProgress{width:100%;accent-color:var(--action)}
+.recent-invoices{list-style:none;padding:0}
+.recent-invoices li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+#uploadZone{position:relative;justify-items:center;padding:28px;text-align:center;cursor:pointer}
+#uploadZone:focus-within{outline:2px solid var(--action);outline-offset:3px}
+#uploadZone input{position:absolute;inline-size:1px;block-size:1px;clip-path:inset(50%);overflow:hidden}
+#records{margin:0;border:0}
+#records td{vertical-align:middle}
+#records td:last-child{min-width:8rem}
+#records button{margin:2px}
+.money{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.financial-checks{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0}
+.financial-checks li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--radius)}
+.discrepancy{background:#fffbeb;border:1px solid #f5d48d;border-radius:var(--radius);padding:14px;margin:12px 0}
+.discrepancy .report-amount{margin:4px 0}
+#traceBusiness{border:0;padding-left:0}
+#traceBusiness li{position:relative;margin-left:8px;padding:6px 8px 14px 22px;border-left:2px solid var(--line)}
+#traceBusiness li::before{content:"";position:absolute;left:-7px;top:12px;width:12px;height:12px;border-radius:50%;border:2px solid var(--border-control);background:var(--surface);box-sizing:border-box}
+#traceBusiness li[data-status="completed"]::before{background:var(--action);border-color:var(--action)}
+#traceBusiness li:is([data-status="running"],[data-status="awaiting"],[data-status="queued"])::before{border-color:var(--action)}
+#traceBusiness li[data-status="failed"]::before{background:#b42318;border-color:#b42318}
+#traceBusiness li:last-child{border-color:transparent;font-weight:650}
+@media(max-width:768px){.dashboard-grid{grid-template-columns:1fr}}
 </style></head>
 <body><main>
 <header><div class="header-start"><button id="navToggle" class="icon-button button-secondary" type="button" aria-label="Workspace navigation" aria-controls="workspaceNav" aria-expanded="true" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><a class="brand" href="/">Bridge Invoice Intelligence</a></div></header>
@@ -203,7 +217,6 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 </section>
 <div id="workspace" hidden>
 <nav id="workspaceNav" aria-label="Workspace navigation"><a  href="#overview" title="Overview" aria-current="location"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span class="nav-label">Overview</span></a>
-<a  href="#uploadPanel" title="Upload"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/></svg><span class="nav-label">Upload</span></a>
 <a  href="#invoicePanel" title="Invoices"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 11h7m-7 4h7"/></svg><span class="nav-label" id="invoiceNavLabel">Invoices</span></a>
 <a id="ingestionNav" href="#channelPanel" aria-controls="ingestionLinks" aria-expanded="false" title="Ingestions" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M6 12h12M9 19h6"/></svg><span class="nav-label">Ingestions</span></a>
 <div id="ingestionLinks" class="channel-links" hidden>
@@ -222,14 +235,14 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <a href="#reviewerPanel" data-reviewer-view="analytics" title="My Processing Analytics"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5m5 5V6m5 10V9"/></svg><span class="nav-label">My Processing Analytics</span></a>
 <a href="#reviewerPanel" data-reviewer-view="expenditure" title="My Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v12H3zm5 6h.01m8 0h.01"/></svg><span class="nav-label">My Expenditure</span></a>
 </div>
-<a id="opsNav" hidden href="#settingsPanel" title="Operations"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg><span class="nav-label">Operations</span></a>
-<a id="usageNav" hidden href="#usageHeading" title="Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-4m6 4V8m6 8V4"/></svg><span class="nav-label">Expenditure</span></a>
+<a id="opsNav" hidden href="#settingsPanel" data-system-view="batch" title="Batch Processing"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg><span class="nav-label">Batch Processing</span></a>
+<a id="usageNav" hidden href="#usageHeading" title="Bridge Expenditure"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16M6 16v-4m6 4V8m6 8V4"/></svg><span class="nav-label">Bridge Expenditure</span></a>
 <div id="systemNav" class="channel-links" role="group" aria-labelledby="systemNavTitle" hidden>
 <p id="systemNavTitle" class="nav-label">System</p>
-<a href="#settingsPanel" title="Integration Health"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span class="nav-label">Integration Health</span></a>
-<a href="#settings" title="Scheduler"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8v5l3 2M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><span class="nav-label">Scheduler</span></a>
+<a href="#settingsPanel" data-system-view="health" title="Integration Health"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span class="nav-label">Integration Health</span></a>
+<a href="#settingsPanel" data-system-view="scheduler" title="Scheduler"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8v5l3 2M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg><span class="nav-label">Scheduler</span></a>
 <a id="logsNav" href="#executionLogs" title="Execution Logs"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg><span class="nav-label">Execution Logs</span></a>
-<a href="#demoToggle" title="Settings"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg><span class="nav-label">Settings</span></a>
+<a href="#settingsPanel" data-system-view="settings" title="Settings"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg><span class="nav-label">Settings</span></a>
 </div>
 <div class="sidebar-account">
 <button id="monitor" type="button" aria-controls="inspector" aria-expanded="false" title="Under the Hood" hidden><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span class="nav-label">Under the Hood</span><span id="monitorCount" class="monitor-count" hidden></span></button>
@@ -238,15 +251,23 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <button id="navShade" type="button" tabindex="-1" aria-label="Close navigation" hidden></button>
 <div class="workspace-content">
 <section id="reviewerPanel" hidden><h2 id="reviewerPanelTitle"></h2><div id="reviewerPanelBody"></div></section>
-<section id="overview"><div class="row"><h2>Overview</h2><a id="reviewerUploadAction" class="button" href="#channelPanel" hidden>Upload invoices</a></div><div id="invoiceMetrics" class="analytics-grid"></div><p>All-time outcome totals and invoice value are unavailable.</p><div id="counts"></div><h3>Current invoice page</h3><div id="pageOutcomeMetrics" class="analytics-grid"></div><p id="cost"></p><p id="allowance"></p><div id="reviewerOverview" hidden><h3>Recent invoice activity</h3><ul id="reviewerRecent"></ul><a id="reviewerReviewAction" href="#invoicePanel">Review items needing attention</a></div><div id="overviewUsage" hidden><h3>Bridge resource consumption</h3><p>Usage reflects the expenditure filters.</p><div id="overviewUsageMetrics" class="analytics-grid"></div><div id="overviewChannels"></div></div></section>
+<section id="overview" tabindex="-1">
+<div class="row"><h2>Overview</h2><a id="reviewerUploadAction" class="button" href="#channelPanel">Upload invoices</a></div>
+<div id="invoiceMetrics" class="analytics-grid"></div>
+<div id="dailyAllowance" class="dashboard-block" hidden><h3>Daily document allowance</h3><p id="allowanceValues"></p><progress id="allowanceProgress" aria-label="Daily documents used"></progress><p id="allowanceReset"></p></div>
+<div class="dashboard-grid"><div class="dashboard-block"><h3>Processing outcomes</h3><p class="muted">Current invoice page</p><div id="pageOutcomeMetrics" class="analytics-grid"></div></div>
+<div class="dashboard-block"><h3>Ingestion activity</h3><p class="muted">Records on the current invoice page</p><div id="ingestionMetrics" class="analytics-grid"></div></div></div>
+<div id="reviewerOverview" class="dashboard-block"><h3>Recent invoice activity</h3><ul id="reviewerRecent" class="recent-invoices"></ul><a id="reviewerReviewAction" href="#invoicePanel">View invoices needing attention</a></div>
+<div class="dashboard-block"><h3>Processing availability</h3><p id="allowance"></p></div>
+</section>
 <section id="channelPanel" hidden><h2 id="channelTitle"></h2><p id="channelContext"></p>
 <div id="channelTabs" role="tablist" aria-label="Ingestion views"></div>
 <div id="channelTabContent" role="tabpanel" tabindex="0" hidden></div>
 <div id="channelUsage" class="analytics-grid"></div><p>All-time channel outcomes and invoice values are unavailable.</p>
 <p id="channelHistoryScope"></p><div id="channelPageMetrics" class="analytics-grid"></div></section>
 <section id="executionLogs" hidden><h2>Execution logs</h2><p>Recent executions available to this administrator workspace.</p><p id="logsStatus" role="status"></p><ul id="logsList"></ul></section>
-<section id="uploadPanel"><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
-<label id="uploadZone">Drop PDF files here or choose files <input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
+<section id="uploadPanel" hidden><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
+<label id="uploadZone"><strong>Drop PDF invoices here</strong><span class="button button-secondary">Choose PDF files</span><input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
 <ul id="selectedFiles" aria-label="Selected documents" hidden></ul><p id="uploadAllowance"></p>
 <label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Next scheduled batch</option></select></label>
 <p id="batchAvailability"></p>
@@ -254,21 +275,21 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <button id="uploadSubmit">Process now</button>
 <button type="button" id="sample">Queue synthetic sample</button>
 </form></section>
-<section id="invoicePanel"><div class="row"><h2 id="invoicePanelTitle">Invoices</h2><a href="/portal/report">Download CSV</a></div>
+<section id="invoicePanel" hidden><div class="row"><h2 id="invoicePanelTitle">Invoices</h2><a href="/portal/report">Download CSV</a></div>
 <form id="filter"><label>Supplier, filename or invoice number <input name="q" type="search"></label><label>Status
 <select name="status"><option value="">All states</option><option>queued</option><option>claimed</option>
 <option>submitting</option><option>uncertain</option><option>extracted</option><option>routed</option></select></label>
 <label>Decision <select name="destination"><option value="">All destinations</option><option value="03_Processed">Processed</option><option value="04_Human_Review">Human Review</option><option value="05_Failed">Failed</option></select></label>
 <button>Filter</button></form>
 <p id="reviewerListScope" hidden></p><p id="reviewerListEmpty" hidden>No matching documents on this page.</p>
-<p id="channelEmpty" hidden>No attributed invoices on this page.</p><ul id="records"></ul><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
+<p id="channelEmpty" hidden>No attributed invoices on this page.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Invoice results"><table aria-label="Invoice results"><thead><tr><th scope="col">Supplier</th><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
 <div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><button id="detailInspector" class="button-secondary" type="button" aria-controls="inspector" aria-expanded="false">Under the Hood</button><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details id="invoiceTechnical"><summary>Advanced technical details</summary><pre id="json"></pre></details></div>
 </section>
-<section id="settingsPanel" hidden><h2>Administrator operations</h2><p id="settings"></p>
+<section id="settingsPanel" hidden><h2 id="operationsTitle"></h2><p id="operationsPurpose"></p><p id="settings"></p><ul id="integrationAvailability"></ul><div id="schedulerStatus"></div>
 <div id="operations"></div><button id="refreshOperations" type="button">Refresh worker status</button>
-<h3 id="operationHistoryTitle">Recent manual operations</h3><ul id="operationHistory"></ul>
+<h3 id="operationHistoryTitle">Recent manual operations</h3><ul id="operationHistory"></ul><button id="demoToggle" type="button">Pause reviewer inference</button>
 </section><section id="usagePanel" hidden><h2 id="usageHeading">Bridge expenditure</h2>
-<p>Reported charges and estimates are shown separately. Use the filters to change the ledger scope.</p>
+<p>This ledger includes recorded usage across administrator and reviewer accounts by default. Filters change its scope. Overview cost covers recorded costs on unique jobs in the administrator workspace. Estimates are listed separately.</p>
 <form id="usageFilter">
 <label>Period <select name="period"><option value="all">All time</option><option value="today">Today</option><option value="week">Last seven days</option><option value="month">This month</option></select></label>
 <label>Role <select name="role"><option value="">All roles</option><option value="admin">Administrator</option><option value="reviewer">Demo reviewer</option></select></label>
@@ -276,8 +297,8 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>Workspace ID <input name="workspace"></label>
 <label>Mode <select name="mode"><option value="">All</option><option>direct</option><option>batch</option></select></label>
 <button>Filter expenditure</button>
-</form><div id="usageCards" class="analytics-grid"></div><p id="usageSummary"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
-<button id="demoToggle" type="button">Pause reviewer inference</button></section>
+</form><div id="usageCards" class="analytics-grid"></div><p id="usageSummary"></p><p id="ledgerTokens"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
+</section>
 </div>
 </div>
 </main>
@@ -355,13 +376,20 @@ workspaceNav.addEventListener("click",event=>{
     link.setAttribute("aria-expanded",String(!links.hidden));
     return;
   }
-  showReviewerView(workspaceRole==="reviewer"?link.dataset.reviewerView||"":"");
+  event.preventDefault();
+  const previousView=selectedView;
+  selectedView=link.dataset.channelLink?"channel":link.dataset.systemView||link.getAttribute("href").slice(1);
+  showReviewerView(selectedView==="batch"?"scheduled":link.dataset.reviewerView||"");
   showChannel(link.dataset.channelLink||"");
-  find("executionLogs").hidden=link.id!=="logsNav";
+  if(previousView!==selectedView||selectedView==="invoicePanel"||selectedView==="channel")find("detail").hidden=true;
+  syncPages();
   if(link.id==="logsNav")loadExecutionLogs();
   workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
   link.setAttribute("aria-current","location");
-  if(mobileNavigation.matches){setMobileNavigation(false);navToggle.focus();}
+  if(mobileNavigation.matches)setMobileNavigation(false);
+  const heading=document.querySelector(".workspace-content > section:not([hidden]) h2");
+  if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+  window.scrollTo(0,0);
 });
 document.addEventListener("keydown",event=>{
   if(event.key==="Escape"&&document.body.dataset.mobileNav==="open"){
@@ -407,7 +435,7 @@ function renderInvoice(data){
   const status=element("p",view.status);status.className="report-status";status.dataset.tone=view.status==="Processed"?"good":view.status==="Needs review"?"review":view.status==="Processing failed"?"failed":"neutral";
   result.replaceChildren(status);
   if(view.invoice_amount){
-    const amount=element("p",view.invoice_amount);amount.className="report-amount";
+    const amount=element("p",formatMoney(invoice.total,invoice.currency));amount.className="report-amount";
     result.append(element("div","Invoice amount"),amount);
   }
   const brief=element("div",""), narrative=element("div","");
@@ -415,8 +443,8 @@ function renderInvoice(data){
   narrative.append(element("h4","Invoice interpretation"),element("p",view.summary));
   const facts=element("dl","");facts.className="invoice-facts";
   for(const [label,value] of Object.entries({"Invoice date":invoice.invoice_date,"Due date":invoice.due_date,
-    "Category":invoice.category,"Currency":invoice.currency,"Subtotal":invoice.subtotal,"Tax":invoice.tax,
-    "Tax rate":invoice.tax_rate,"Invoice total":invoice.total,"Final destination":destinations[view.destination],
+    "Category":invoice.category,"Currency":invoice.currency,"Subtotal":formatMoney(invoice.subtotal,invoice.currency),"Tax":formatMoney(invoice.tax,invoice.currency),
+    "Tax rate":invoice.tax_rate,"Invoice total":formatMoney(invoice.total,invoice.currency),"Final destination":destinations[view.destination],
     "Reported expenditure":naira(view.reported_minor),"Estimated separately":naira(view.estimated_minor)})){
     const fact=element("div","");fact.append(element("dt",label),element("dd",availability(value)));facts.append(fact);
   }
@@ -425,29 +453,51 @@ function renderInvoice(data){
     result.append(element("h4","Purchased items"));
     const wrap=element("div",""), table=element("table",""), heading=table.createTHead().insertRow();
     wrap.className="table-wrap";wrap.tabIndex=0;wrap.setAttribute("role","region");wrap.setAttribute("aria-label","Purchased items");
-    for(const label of ["Description","Quantity","Unit price","Amount"]){const th=element("th",label);th.scope="col";heading.append(th);}
+    for(const label of ["Description","Quantity","Unit price","Amount"]){const th=element("th",label);th.scope="col";if(["Unit price","Amount"].includes(label))th.className="money";heading.append(th);}
     const body=table.createTBody();
     for(const item of invoice.line_items){const row=body.insertRow();
-      for(const key of ["description","quantity","unit_price","amount"])row.insertCell().textContent=availability(item[key]);}
+      for(const key of ["description","quantity","unit_price","amount"]){
+        const cell=row.insertCell();
+        if(["unit_price","amount"].includes(key)){cell.className="money";cell.textContent=formatMoney(item[key],invoice.currency);}
+        else cell.textContent=availability(item[key]);
+      }}
     wrap.append(table);result.append(wrap);
   }
   const financialLabels={lines_match:"Line item arithmetic",subtotal_matches:"Subtotal reconciliation",
     tax_matches:"Tax reconciliation",total_matches:"Total reconciliation",printed_arithmetic_checkable:"Available figures support arithmetic checks"};
-  const checks=Object.entries(view.financial_checks).map(([key,passed])=>(financialLabels[key]||key)+" · "+(passed?"Passed":"Requires review"));
-  const differences=view.comparisons.filter(item=>Number(item.difference)!==0).map(item=>
-    item.field+" · Extracted "+item.extracted+" · Calculated "+item.calculated+" · Difference "+item.difference+
-    (invoice.currency?" "+invoice.currency:""));
-  result.append(element("h4","Financial findings"),checks.length?pluralEntries([...checks,...differences]):element("p","No financial checks recorded."));
+  const checks=element("ul","");checks.className="financial-checks";
+  for(const [key,passed] of Object.entries(view.financial_checks)){
+    const item=element("li",financialLabels[key]||key);
+    const badge=element("span",passed?"Passed":"Requires review");
+    badge.className="state-badge";badge.dataset.tone=passed?"good":"review";
+    item.append(badge);checks.append(item);
+  }
+  const differences=view.comparisons.filter(item=>Number(item.difference)!==0);
+  result.append(element("h4","Financial validation"),checks.children.length?checks:element("p","No financial checks recorded."));
+  for(const item of differences){
+    const findings=element("div","");findings.className="discrepancy";
+    const amount=element("p",formatMoney(item.difference,invoice.currency));amount.className="report-amount";
+    findings.append(element("h4",item.field==="tax"?"Tax discrepancy":"Difference in "+item.field.replaceAll("_"," ")),amount);
+    const rows=[["Extracted",item.extracted],["Calculated",item.calculated],["Difference",item.difference]];
+    if(item.field==="tax"){
+      rows.unshift(["Invoice subtotal",invoice.subtotal]);
+      rows[1][0]="Extracted tax";rows[2][0]="Calculated tax"+(invoice.tax_rate?" at "+invoice.tax_rate:"");
+    }
+    appendHistoryTable(findings,"Extracted and calculated figures",["Financial item","Amount"],
+      rows.map(([label,value])=>[label,formatMoney(value,invoice.currency)]));
+    findings.querySelectorAll("tr > :last-child").forEach(cell=>cell.classList.add("money"));
+    result.append(findings);
+  }
   const tax=view.comparisons.find(item=>item.field==="tax");
   if(view.financial_checks.tax_matches===false&&tax&&view.financial_checks.total_matches===true){
-    const money=value=>[invoice.currency,value].filter(Boolean).join(" ");
+    const money=value=>formatMoney(value,invoice.currency);
     result.append(element("h4","Tax information requires verification"),
       element("p","Applying the extracted rate of "+invoice.tax_rate+" to the subtotal gives "+money(tax.calculated)+
         ". The extracted tax is "+money(tax.extracted)+", a difference of "+money(tax.difference.replace(/^-/,""))+
         ". The extracted subtotal plus extracted tax equals the extracted invoice total."),
       element("p","Additional tax components or incomplete extraction may explain the difference."));
   }else if(differences.length)result.append(element("p","Compare these extracted amounts with the original document."));
-  if(view.backend_findings.length)result.append(element("h4","Recorded processing findings"),pluralEntries(view.backend_findings));
+  if(view.backend_findings.length)result.append(element("h4","Recorded processing findings"),pluralEntries(view.backend_findings.map(finding=>finding.replace("Printed arithmetic","Arithmetic using the extracted amounts"))));
   const observations=[...(invoice.review_reasons||[]),
     ...(invoice.missing_fields||[]).map(field=>"Missing "+field.replaceAll("_"," ")),
     ...(invoice.ambiguous_fields||[]).map(item=>item.field.replaceAll("_"," ")+" · "+item.reason)];
@@ -516,13 +566,11 @@ function reviewerMatches(record,repeatedJobs){
 }
 function showReviewerView(view){
   reviewerView=view;
-  const workspace=find("workspace"), panel=find("reviewerPanel");
-  if(view)workspace.dataset.reviewerView=view;
-  else delete workspace.dataset.reviewerView;
+  const panel=find("reviewerPanel");
   panel.hidden=!["analytics","expenditure"].includes(view);
   find("reviewerListScope").hidden=!reviewerScopes[view];
   find("reviewerListScope").textContent=reviewerScopes[view]||"";
-  find("invoicePanelTitle").textContent=reviewerScopes[view]?reviewerLabels[view]:workspaceRole==="reviewer"?"My Invoices":"Invoices";
+  find("invoicePanelTitle").textContent=reviewerScopes[view]?(view==="attention"&&workspaceRole==="admin"?"Human Review":view==="scheduled"&&workspaceRole==="admin"?"Batch invoices":reviewerLabels[view]):workspaceRole==="reviewer"?"My Invoices":"All Invoices";
   if(!panel.hidden)renderReviewerPanel();
   else reviewerPanelKey="";
 }
@@ -556,18 +604,54 @@ function renderReviewerPanel(){
       }}));
   }
 }
-find("reviewerReviewAction").addEventListener("click",()=>{
-  const attention=workspaceNav.querySelector('[data-reviewer-view="attention"]');
-  attention.click();
-});
-find("reviewerUploadAction").addEventListener("click",()=>{
-  showReviewerView("");
-  showChannel("portal");
-  workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
+let selectedView="overview";
+function syncPages(){
+  const admin=workspaceRole==="admin", reviewer=workspaceRole==="reviewer";
+  const channel=selectedView==="channel";
+  const operational=admin&&["batch","health","scheduler","settings"].includes(selectedView);
+  const operations=channel&&admin&&["drive","gmail"].includes(selectedChannel);
+  const pages={
+    overview:selectedView==="overview",
+    channelPanel:channel,
+    uploadPanel:channel&&selectedChannel==="portal",
+    invoicePanel:selectedView==="invoicePanel"||(channel&&channelTab==="invoices")||selectedView==="batch",
+    reviewerPanel:reviewer&&selectedView==="reviewerPanel",
+    settingsPanel:operations||operational,
+    usagePanel:admin&&selectedView==="usageHeading",
+    executionLogs:admin&&selectedView==="executionLogs",
+  };
+  for(const [id,visible] of Object.entries(pages))find(id).hidden=!visible;
+  find("workspace").dataset.view=selectedView;
+  find("operationsTitle").textContent=operations?"Scan controls":({
+    batch:"Batch processing",health:"Integration health",scheduler:"Scheduler",settings:"Settings",
+  })[selectedView]||"";
+  find("operationsPurpose").textContent=({
+    batch:"Submit or reconcile native batches and review recorded batch operations.",
+    health:"Private worker availability and the latest recorded heartbeat.",
+    scheduler:"Recorded scheduled task activity and upcoming runs.",
+    settings:"Control reviewer inference admissions.",
+  })[selectedView]||"";
+  find("settings").hidden=selectedView!=="health";
+  find("integrationAvailability").hidden=selectedView!=="health";
+  find("schedulerStatus").hidden=selectedView!=="scheduler";
+  find("refreshOperations").hidden=selectedView==="settings";
+  find("demoToggle").hidden=selectedView!=="settings";
+  find("operations").hidden=!operations&&selectedView!=="batch";
+  find("operationHistory").hidden=find("operationHistoryTitle").hidden=selectedView!=="batch";
+  const batchOperation=row=>row.dataset.operation.startsWith("batch_");
+  for(const row of find("operations").children)row.hidden=operations?row.dataset.operation!==selectedChannel:!batchOperation(row);
+  for(const row of find("operationHistory").children)row.hidden=!batchOperation(row);
+}
+find("reviewerReviewAction").onclick=event=>{
+  event.preventDefault();
+  workspaceNav.querySelector('[data-reviewer-view="attention"]').click();
+};
+find("reviewerUploadAction").onclick=event=>{
+  event.preventDefault();
   find("ingestionLinks").hidden=false;
   find("ingestionNav").setAttribute("aria-expanded","true");
-  workspaceNav.querySelector('[data-channel-link="portal"]').setAttribute("aria-current","location");
-});
+  find("ingestionLinks").querySelector('[data-channel-link="portal"]').click();
+};
 function recordSource(record){
   return record.source||(String(record.document_id).startsWith("drive-job:")?"":"portal");
 }
@@ -578,7 +662,7 @@ function renderChannelHistory(){
   const repeated=new Set([...frequencies].filter(([,count])=>count>1).map(([id])=>id));
   rows.forEach((row,index)=>{
     row.hidden=Boolean(selectedChannel&&row.dataset.recordSource!==selectedChannel)
-      ||(workspaceRole==="reviewer"&&!reviewerMatches(visibleRecords[index],repeated));
+      ||!reviewerMatches(visibleRecords[index],repeated);
   });
   find("reviewerListEmpty").hidden=!reviewerScopes[reviewerView]||rows.some(row=>!row.hidden);
   find("channelEmpty").hidden=!selectedChannel||rows.some(row=>!row.hidden);
@@ -590,10 +674,9 @@ function pageOutcomeMetrics(rows){
   const records=new Map(rows.map(record=>[record.job_id,record]));
   const routed=Array.from(records.values()).filter(record=>record.state==="routed");
   return [
-    ["Unique jobs on this page",records.size],
-    ["Processed on this page",routed.filter(record=>record.destination==="03_Processed").length],
-    ["Human Review on this page",routed.filter(record=>record.destination==="04_Human_Review").length],
-    ["Failed on this page",routed.filter(record=>record.destination==="05_Failed").length],
+    ["Processed",routed.filter(record=>record.destination==="03_Processed").length],
+    ["Needs attention",routed.filter(record=>record.destination==="04_Human_Review").length],
+    ["Failed",routed.filter(record=>record.destination==="05_Failed").length],
   ];
 }
 function showChannel(channel){
@@ -606,7 +689,7 @@ function showChannel(channel){
     workspace.dataset.channel=channel;
     find("channelTitle").textContent=channelNames[channel];
     find("channelContext").textContent=channel==="portal"
-      ?"Use the upload form to submit invoices."
+      ?"Submit PDFs and review recent uploads."
       :"Scan controls are below. When enabled, they run the existing scan-and-process operation.";
     find("channelHistoryScope").textContent="Invoice history shows records attributed to this channel on the current results page.";
     renderMetrics(find("channelUsage"),workspaceRole==="reviewer"?reviewerMetrics():ledgerMetrics(usageRows.filter(row=>row.source===channel)));
@@ -624,7 +707,7 @@ function buildChannelTabs(){
     const tab=element("button",label);tab.type="button";tab.id="channel-"+value;
     tab.setAttribute("role","tab");tab.setAttribute("aria-controls","channelTabContent");
     tab.dataset.tab=value;
-    tab.addEventListener("click",()=>{channelTab=value;renderChannelTab();});
+    tab.addEventListener("click",()=>{channelTab=value;renderChannelTab();syncPages();});
     return tab;
   }));
 }
@@ -735,10 +818,11 @@ async function loadExecutionLogs(){
 }
 function clearPrivateView(){
   usageRows=[];visibleRecords=[];operationSnapshot=null;recentExecutions=[];
-  reviewerState=null;workspaceRole="";showReviewerView("");
+  reviewerState=null;workspaceRole="";selectedView="overview";showReviewerView("");
+  workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  workspaceNav.querySelector('a[href="#overview"]').setAttribute("aria-current","location");
   find("reviewerNav").hidden=find("reviewerAccountLabel").hidden=true;
   find("reviewerPanelBody").replaceChildren();
-  find("reviewerUploadAction").hidden=find("reviewerOverview").hidden=true;
   find("reviewerRecent").replaceChildren();
   find("uploadAllowance").textContent="";
   find("selectedFiles").replaceChildren();find("selectedFiles").hidden=true;
@@ -752,11 +836,9 @@ function clearPrivateView(){
   showChannel("");
   find("ingestionLinks").hidden=true;
   find("ingestionNav").setAttribute("aria-expanded","false");
-  find("overviewUsage").hidden=true;
   find("invoiceMetrics").replaceChildren();
   find("pageOutcomeMetrics").replaceChildren();
-  find("overviewUsageMetrics").replaceChildren();
-  find("overviewChannels").replaceChildren();
+  find("ingestionMetrics").replaceChildren();
   find("usageCards").replaceChildren();
   find("channelUsage").replaceChildren();
   find("channelPageMetrics").replaceChildren();
@@ -770,7 +852,13 @@ function clearPrivateView(){
 function signOutView(){
   viewGeneration++;csrf="";closeInspector();selectedTrace="";traces=[];clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
 }
-const naira=minor=>minor===null?"Unavailable":"NGN "+(minor/100).toFixed(2);
+function formatMoney(value,currency){
+  if(value==null||value==="")return "Unavailable";
+  const numeric=Number(value);
+  if(!currency||!Number.isFinite(numeric)||!/^[A-Z]{3}$/.test(currency))return String(value);
+  return new Intl.NumberFormat("en-NG",{style:"currency",currency}).format(numeric);
+}
+const naira=minor=>minor==null?"Unavailable":formatMoney(minor/100,"NGN");
 async function loadUsage(){
   const generation=viewGeneration;
   const params=new URLSearchParams(new FormData(find("usageFilter")));
@@ -784,37 +872,12 @@ async function loadUsage(){
   usageRows=data.expenditure;
   renderMetrics(find("usageCards"),ledgerMetrics(usageRows));
   const batch=usageRows.filter(row=>row.mode==="batch"), direct=usageRows.filter(row=>row.mode==="direct");
-  renderMetrics(find("overviewUsageMetrics"),[
-    ["Reported expenditure",naira(ledgerAggregate(usageRows,"reported_minor"))],
-    ["Estimated batch expenditure",naira(ledgerAggregate(batch,"estimated_minor"))],
-    ["Total tokens",ledgerAggregate(usageRows,"total_tokens")],
-    ["Direct inference items",ledgerAggregate(direct,"known_requests")??0],
-    ["Native batch items",ledgerAggregate(batch,"known_requests")??0],
-    ["Batch charge unavailable",batch.length
-      ?ledgerAggregate(batch,"known_requests")-ledgerAggregate(batch,"priced_documents"):0],
-  ]);
-  find("overviewUsage").hidden=false;
-  const table=element("table",""), head=table.createTHead().insertRow(), body=table.createTBody();
-  table.setAttribute("aria-label","Bridge usage by ledger source");
-  for(const label of ["Ledger source","Reported expenditure","Input tokens","Output tokens"]){
-    const cell=element("th",label);cell.scope="col";head.append(cell);
-  }
-  const sourceGroups=Object.entries(channelNames);
-  const unknown=usageRows.filter(row=>!Object.hasOwn(channelNames,row.source));
-  if(unknown.length)sourceGroups.push(["unknown","Unattributed"]);
-  for(const [source,label] of sourceGroups){
-    const rows=source==="unknown"?unknown:usageRows.filter(row=>row.source===source);
-    const line=body.insertRow();
-    for(const value of [label,naira(ledgerAggregate(rows,"reported_minor")),
-      ledgerAggregate(rows,"input_tokens"),ledgerAggregate(rows,"output_tokens")])
-      line.insertCell().textContent=value??"Unavailable";
-  }
-  const wrap=element("div","");wrap.className="table-wrap";wrap.tabIndex=0;wrap.append(table);
-  find("overviewChannels").replaceChildren(wrap);
+  find("ledgerTokens").textContent="Recorded tokens in selected ledger scope: "+availability(ledgerAggregate(usageRows,"total_tokens"));
   find("channels").replaceChildren(...[["Direct",direct],["Native batch",batch]].map(([label,rows])=>
     element("li",label+" · "+(ledgerAggregate(rows,"known_requests")??0)+" items · Reported "+
       naira(ledgerAggregate(rows,"reported_minor"))+" · Estimated "+naira(ledgerAggregate(rows,"estimated_minor")))));
   if(selectedChannel)showChannel(selectedChannel);
+  syncPages();
   find("expenditure").replaceChildren(...data.expenditure.map(row=>element("li",
     `${row.model} · ${channelNames[row.source]||"Unattributed"} · ${row.mode} · ${row.role} · ${row.known_requests} responses · Reported ${naira(row.reported_minor)} · Estimated ${naira(row.estimated_minor)}`)));
   if(!data.expenditure.length)find("expenditure").append(element("li","No matching inference usage."));
@@ -833,6 +896,10 @@ async function loadOperations(){
   const runtime=data.runtime;
   const time=seconds=>runtimeTime(seconds,data.timezone);
   find("settings").textContent=`${runtime.online?"Worker online":"Worker offline"} · Scheduler ${runtime.scheduler_enabled?"enabled":"disabled or unavailable"} · Last heartbeat: ${time(runtime.heartbeat)} · Active reviewer attempts: ${data.active_jobs}`;
+  find("integrationAvailability").replaceChildren(...[["drive","Google Drive"],["gmail","Gmail"]].map(([key,label])=>{
+    const enabled=runtime.operations?.[key]?.enabled;
+    return element("li",label+" · "+(!runtime.online||enabled==null?"Availability unconfirmed":enabled?"Enabled":"Disabled"));
+  }));
   find("operations").replaceChildren(...Object.entries(data.actions).map(([key,label])=>{
     const row=document.createElement("div");row.dataset.operation=key;
     const button=element("button",key==="gmail"?"Scan Inbox":key==="drive"?"Scan Drive":label);
@@ -866,6 +933,13 @@ async function loadOperations(){
     ].filter(Boolean).join(" · ")));
     return row;
   }));
+  const schedule=find("schedulerStatus");
+  schedule.replaceChildren(element("p",runtime.scheduler_enabled?"Scheduling enabled":"Scheduling disabled or unavailable"));
+  appendHistoryTable(schedule,"Scheduled tasks",["Task","Last status","Last successful run","Next recorded run"],
+    Object.entries(runtime.operations||{}).map(([key,config])=>[
+      data.actions[key]||key.replaceAll("_"," "),runtime.tasks?.[key]?.status,
+      time(runtime.tasks?.[key]?.succeeded_at),time(config.next_at),
+    ]));
   find("operationHistory").replaceChildren(...data.requests.map(item=>{
     const row=element("li",`${data.actions[item.action]} · ${item.state} · ${time(item.requested)} `);
     row.dataset.operation=item.action;
@@ -873,6 +947,7 @@ async function loadOperations(){
     button.onclick=()=>openInspector(item.id);
     row.append(button);return row;
   }));
+  syncPages();
 }
 async function load({background=false}={}){
   const params=new URLSearchParams(new FormData(find("filter")));
@@ -899,16 +974,25 @@ async function load({background=false}={}){
   workspaceRole=state.role;reviewerState=state.role==="reviewer"?state:null;
   find("opsNav").hidden=find("usageNav").hidden=state.role!=="admin";
   find("ingestionNav").hidden=false;
-  find("reviewerNav").hidden=find("reviewerUploadAction").hidden=find("reviewerOverview").hidden=find("reviewerAccountLabel").hidden=state.role!=="reviewer";
-  find("invoiceNavLabel").textContent=state.role==="reviewer"?"My Invoices":"Invoices";
-  for(const link of workspaceNav.querySelectorAll('[data-channel-link="drive"],[data-channel-link="gmail"]'))link.hidden=state.role!=="admin";
-  find("usagePanel").hidden=find("systemNav").hidden=state.role!=="admin";
-  executionLabel=state.role==="reviewer"?"Processing History":"Under the Hood";
+  find("reviewerNav").hidden=false;
+  const admin=state.role==="admin";
+  find("reviewerAccountLabel").hidden=admin;
+  for(const link of workspaceNav.querySelectorAll('[data-reviewer-view]')){
+    link.hidden=admin&&["scheduled","analytics","expenditure"].includes(link.dataset.reviewerView);
+  }
+  workspaceNav.querySelector('[data-reviewer-view="attention"] .nav-label').textContent=admin?"Human Review":"Needs Attention";
+  find("invoiceNavLabel").textContent=admin?"All Invoices":"My Invoices";
+  for(const link of workspaceNav.querySelectorAll('[data-channel-link="drive"],[data-channel-link="gmail"]'))link.hidden=!admin;
+  find("systemNav").hidden=!admin;
+  executionLabel=admin?"Under the Hood":"Processing History";
   find("detailInspector").textContent=executionLabel;
   renderMetrics(find("invoiceMetrics"),[
-    ["Unique invoice jobs",Object.values(state.counts).reduce((sum,count)=>sum+count,0)],
-    ["Routed jobs",state.counts.routed],
-    ["Duplicate sightings in records",state.duplicate_sightings],
+    ["Total invoices",Object.values(state.counts).reduce((sum,count)=>sum+count,0)],
+    ["Queued",state.counts.queued],
+    ["Duplicate submissions",state.duplicate_sightings],
+    [admin?"Reported cost · workspace jobs":"Reported expenditure · your account",
+      admin?formatMoney(state.reported_total_ngn,"NGN"):naira(state.usage?.reported)],
+    ...(!admin?[["Recorded tokens · your account",state.usage?.total_tokens]]:[]),
   ]);
   find("navToggle").hidden=false;
 
@@ -923,48 +1007,47 @@ async function load({background=false}={}){
   monitor.title="Under the Hood · "+activeCount+" queued or in progress";
   if(!find("inspector").hidden)refreshExecutionChoices();
   renderMetrics(find("pageOutcomeMetrics"),pageOutcomeMetrics(visibleRecords));
-  find("counts").replaceChildren(...Object.entries(state.counts).map(([name,count])=>{
-    const card=element("div",states[name]||name);card.append(element("strong",count));return card;
-  }));
-  find("limits").textContent=`Up to ${state.limits.files} PDFs per upload, ${state.limits.size/1000000} MB and ${state.limits.pages} pages each. ${state.limits.concurrent} concurrent inference job(s). Source PDFs retained for ${state.limits.retention_hours} hours in reviewer workspaces.`;
-  find("cost").textContent=state.reported_total_ngn===null
-    ?"No inference costs recorded."
-    :"Known reported cost: NGN "+state.reported_total_ngn;
+  find("limits").textContent=`Up to ${state.limits.files} PDFs per upload, ${state.limits.size/1000000} MB and ${state.limits.pages} pages each. ${state.limits.concurrent} concurrent inference job(s). ${state.role==="reviewer"?"Original PDFs retained for "+state.limits.retention_hours+" hours.":""}`;
   const service=!state.limits.worker_online
     ? "The worker is offline. Submitted invoices stay queued and processing resumes when the worker returns."
     : state.limits.live_inference
     ?"Eligible uploads wait in the queue until a slot is available."
     :"Live inference is temporarily unavailable. Uploads stay queued and existing results remain accessible.";
   const reset=state.usage?.resets_at?runtimeTime(Date.parse(state.usage.resets_at)/1000,state.limits.timezone):"Unavailable";
-  find("allowance").textContent=state.usage
-    ? `Daily submissions: ${state.usage.documents_today}/${state.limits.daily} · ${state.usage.remaining_documents} remaining · Daily reset: ${reset} · ${state.duplicate_sightings} duplicate sightings · Reported inference cost: ${naira(state.usage.reported)} · Estimated separately: ${naira(state.usage.estimated)}`
-    : "";
+  find("dailyAllowance").hidden=!state.usage;
+  if(state.usage){
+    find("allowanceValues").textContent=state.usage.documents_today+" used · "+state.usage.remaining_documents+" remaining";
+    find("allowanceProgress").max=state.limits.daily||1;
+    find("allowanceProgress").value=state.usage.documents_today;
+    find("allowanceReset").textContent="Resets "+reset;
+  }
   const quota = state.usage?.remaining_documents === 0
     ? " Daily allowance reached. Existing results remain available and queued items can proceed after reset." : "";
-  find("allowance").textContent += " " + service + quota;
+  find("allowance").textContent=service+quota;
   find("uploadAllowance").textContent=state.usage
     ?state.usage.remaining_documents+" of "+state.limits.daily+" documents remaining today. Reset: "+reset+".":"";
-  if(state.role==="reviewer"){
+  renderMetrics(find("ingestionMetrics"),Object.entries(channelNames)
+    .filter(([source])=>admin||source==="portal")
+    .map(([source,label])=>[label,visibleRecords.filter(record=>recordSource(record)===source).length]));
+  {
     const recent=[...new Map(visibleRecords.map(record=>[record.job_id,record])).values()].slice(0,3);
     find("reviewerRecent").replaceChildren(...recent.map(record=>element("li",invoiceLabel(record)+" · "+reviewerStatus(record))));
     if(!recent.length)find("reviewerRecent").append(element("li","No invoices on this page."));
     showReviewerView(reviewerView);
-    if(selectedChannel==="portal")renderMetrics(find("channelUsage"),reviewerMetrics());
+    if(!admin&&selectedChannel==="portal")renderMetrics(find("channelUsage"),reviewerMetrics());
   }
   if(!background||recordsChanged) {
     find("records").replaceChildren(...state.records.map(record=>{
-    const row=element("li","");row.className="row";
+    const row=element("tr","");
     row.dataset.recordSource=recordSource(record);
-    const title=element("div",""), meta=element("div","");meta.className="record-meta";
     const badge=element("span",workspaceRole==="reviewer"?reviewerStatus(record):destinations[record.destination]||states[record.state]);badge.className="state-badge";
     badge.dataset.tone=record.destination==="03_Processed"?"good":record.destination==="05_Failed"?"failed"
       :record.destination==="04_Human_Review"||record.state==="uncertain"?"review"
       :["claimed","submitting","extracted"].includes(record.state)?"active":"neutral";
-    const mode=workspaceRole==="reviewer"?(record.mode==="batch"?"Scheduled":record.mode==="direct"?"Immediate":null):null;
-    meta.append(badge,[record.supplier_name&&record.filename,sources[record.source]||record.source,mode,
-      workspaceRole==="reviewer"?record.created_at:null].filter(Boolean).join(" · "));
-    title.append(element("strong",invoiceLabel(record)),meta);
-    row.append(title);
+    for(const value of [record.supplier_name,record.invoice_number||record.filename,
+      sources[recordSource(record)],{batch:"Scheduled",direct:"Immediate"}[record.mode]])
+      row.insertCell().textContent=value||"—";
+    row.insertCell().append(badge);
     const button=element("button","Details");
     button.onclick=async()=>{try{
       const generation=viewGeneration;
@@ -982,14 +1065,17 @@ async function load({background=false}={}){
     const inspect=element("button",executionLabel);
     inspect.setAttribute("aria-controls","inspector");inspect.setAttribute("aria-expanded","false");
     inspect.onclick=event=>openInspector("job:"+record.job_id,event.currentTarget);
-    row.append(button," ",inspect);return row;
+    row.insertCell().append(button," ",inspect);return row;
   }));
     renderChannelHistory();
     renderChannelTab();
-    if(!state.records.length&&!selectedChannel&&!reviewerScopes[reviewerView])find("records").append(element("li","No invoices match."));
+    if(!state.records.length&&!selectedChannel&&!reviewerScopes[reviewerView]){
+      const cell=find("records").insertRow().insertCell();
+      cell.colSpan=6;cell.textContent="No invoices match.";
+    }
   }
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
-  find("settingsPanel").hidden=state.role!=="admin";
+  syncPages();
   if(state.role==="admin"&&!background){
     await loadOperations();
     await loadUsage();
@@ -1114,6 +1200,34 @@ function renderTiming(){
     .map(([key,label])=>label+" · "+(timing[key]/1000).toLocaleString(undefined,{maximumFractionDigits:3})+" s");
   find("traceElapsed").textContent=measured.join(" | ");
 }
+const businessStages={
+  portal_upload:"Invoice received",drive_read:"Invoice received",gmail_attachment:"Invoice received",
+  validation_started:"Document verification",file_validated:"Document verification",
+  fingerprint:"Document identity checked",duplicate_check:"Document identity checked",duplicate:"Duplicate submission",
+  stored:"Original stored",reviewer_drive_uploaded:"Original stored",drive_move_processing:"Original stored",
+  queue:"Waiting to process",claim:"Processing started",bridge_prepared:"Reading invoice with Bridge",
+  bridge_start:"Reading invoice with Bridge",bridge_reply:"Reading invoice with Bridge",
+  schema:"Checking invoice information",finance:"Checking invoice information",exceptions:"Checking invoice information",
+  decision:"Saving the processing decision",persisted:"Saving the processing decision",routing:"Filing the invoice",
+  completed:"Processing completed",failure:"Processing stopped",batch_submit:"Submitting scheduled invoices",
+  batch_active:"Waiting for scheduled results",batch_poll:"Waiting for scheduled results",
+  batch_reconcile:"Checking scheduled results",batch_partial:"Scheduled processing incomplete",batch_failed:"Scheduled processing stopped",
+};
+function appendBusinessStage(event){
+  const label=businessStages[event.stage]||(event.status==="failed"?"An operation stopped":null);
+  if(!label)return;
+  const list=find("traceBusiness");
+  let item=list.lastElementChild;
+  if(item?.dataset.stage!==label||item.dataset.execution!==event.execution){
+    item=element("li",label);
+    item.dataset.stage=label;item.dataset.execution=event.execution;
+    item.append(element("small",""));list.append(item);
+  }
+  item.dataset.status=event.status;
+  item.lastElementChild.textContent=({running:"In progress",awaiting:"Waiting",queued:"Queued",
+    completed:"Completed",failed:"Failed",skipped:"Skipped"})[event.status]||event.status;
+  if(event.duration_ms!=null)item.lastElementChild.append(" · "+event.duration_ms+" ms");
+}
 function appendTrace(event){
   if(seenEvents.has(event.id))return;
   seenEvents.add(event.id);cursor=Math.max(cursor,event.id);
@@ -1140,10 +1254,7 @@ function appendTrace(event){
     const heading=element("li",group);heading.className="trace-group";
     find("traceList").append(heading);lastGroup=groupKey;
   }
-  const item=element("li",event.summary);
-  item.dataset.status=event.status;
-  item.append(element("small",({running:"Started",awaiting:"Waiting",queued:"Queued",completed:"Completed",failed:"Failed",skipped:"Skipped"})[event.status]||event.status));
-  find("traceBusiness").append(item);
+  appendBusinessStage(event);
   row.append(element("small",[event.source,event.status,when,duration,event.metadata.batch_id,event.code].filter(Boolean).join(" · ")));
   if(explanations[event.code])row.append(element("small",explanations[event.code]));
   if(event.metadata.trigger&&event.metadata.requested_at!=null&&event.metadata.execution_started_at==null){
@@ -1221,7 +1332,9 @@ async function inspectTrace(ref){
     connection.addEventListener("stage",event=>{
       if(version!==traceVersion)return;
       const stage=JSON.parse(event.data);
-      appendTrace(stage);find("traceStatus").textContent=stage.summary+" · "+stage.status;
+      appendTrace(stage);
+      const current=find("traceBusiness").lastElementChild;
+      if(current)find("traceStatus").textContent=current.dataset.stage+" · "+current.lastElementChild.textContent;
     });
     connection.addEventListener("summary",event=>{if(version===traceVersion)renderSummary(JSON.parse(event.data));});
     connection.addEventListener("finished",()=>{
