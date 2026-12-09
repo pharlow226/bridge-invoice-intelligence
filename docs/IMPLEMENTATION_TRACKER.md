@@ -356,3 +356,9 @@ The operator reconciled NGN 27.73 across 12 requests at aggregate level. A confi
 - `python -m data.interview.provider-account-browser` passed synthetic authenticated layout and access checks at 390, 768 and 1440 px with no inference. It verified an administrator account snapshot and reviewer HTTP 403 while retaining the expenditure breakdown checks.
 - The isolated saved canary rehearsal applied the verified 87-kobo charge once with three live read-only status calls. The original receipt and the attempt and token counts were preserved.
 - Docker CLI was unavailable locally. Static Compose YAML inspection verified the worker-only flag and credential mount. Hosted runtime validation remains a release gate.
+
+## 9 December 2026 Coolify profile preparation
+
+The nonbillable and final Coolify profiles each increased from 72 to 73 assignments. The local profile increased from 66 to 67 and the example retained 73. The final production profile enables account monitoring. All original private assignments were preserved byte for byte, every Coolify assignment retained its runtime-only directive and every Compose interpolation key is covered. Production remains pending operator confirmation of the saved profile and release authorization. [Hosted acceptance and rollback](NATIVE_BATCH_ACCOUNTING_RELEASE.md#coolify-preparation-and-hosted-acceptance)
+
+`python -m pytest -q tests/test_provider_accounting.py tests/test_runtime_billing.py` reported 17 passed in 10.12 seconds. This configuration preparation used static Compose inspection. The 183-test full regression applies to the underlying implementation.
