@@ -86,6 +86,31 @@ def test_workspace_isolation_dedup_and_persisted_pdf(portal, monkeypatch):
         assert "invoice.pdf" not in second.get("/portal/report").text
 
 
+@pytest.mark.parametrize("role", ["reviewer", "admin"])
+def test_mixed_upload_preserves_pending_canonical_job(portal, role):
+    with TestClient(portal, base_url=LOCAL_ORIGIN) as client:
+        headers = login(client, role)
+        content = SAMPLE.read_bytes()
+        response = client.post("/portal/upload", headers=headers, data={"authorized": "yes"}, files=[
+            ("files", ("original.pdf", content, "application/pdf")),
+            ("files", ("duplicate.pdf", content, "application/pdf")),
+            ("files", ("invalid.pdf", b"invalid", "application/pdf")),
+        ])
+        assert response.status_code == 200
+        accepted = response.json()
+        new, duplicate = accepted["queued"]
+        assert new["new_job"] and not duplicate["new_job"]
+        assert new["job_id"] == duplicate["job_id"]
+        assert duplicate["existing"]["source"] == "portal"
+        assert duplicate["existing"]["state"] == "queued"
+        assert accepted["rejected"][0]["filename"] == "invalid.pdf"
+        doc_id = duplicate["existing"]["document_id"]
+        intake = client.get(f"/portal/documents/{doc_id}").json()["interpretation"]["intake_history"]
+        assert intake == {"original_source": "portal", "counts": [
+            {"category": "duplicate", "source": "portal", "count": 1}
+        ]}
+
+
 def test_file_validation_and_opt_in(portal):
     import pypdfium2 as pdfium
     import io

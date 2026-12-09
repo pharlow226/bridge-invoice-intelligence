@@ -33,7 +33,7 @@ def handoff_portal(jobs, drive, journal):
             if (result.get("id") != file_id
                     or not isinstance(result.get("modifiedTime"), str)):
                 raise ValueError("Drive handoff did not return the reserved PDF reference")
-            recorded = jobs.discover(file_id, result["modifiedTime"], pdf)
+            recorded = jobs.discover(file_id, result["modifiedTime"], pdf, transfer=True)
             if recorded != job:
                 raise RuntimeError("Drive provenance did not match the portal job")
             jobs.bind_demo_file(job, file_id, f"Portal invoice {job}.pdf", mode=document["mode"])

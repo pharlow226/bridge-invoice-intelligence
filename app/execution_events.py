@@ -107,6 +107,8 @@ def safe_metadata(data):
     if isinstance(batch_id, str) and re.fullmatch(r"batch[_-][A-Za-z0-9_-]{1,120}", batch_id):
         clean["batch_id"] = batch_id
     values = data or {}
+    if values.get("internal_transfer") is True:
+        clean["internal_transfer"] = True
     if values.get("trigger") in ("scheduled", "manual", "upload"):
         clean["trigger"] = values["trigger"]
     if values.get("initiator_role") in ("admin", "reviewer"):

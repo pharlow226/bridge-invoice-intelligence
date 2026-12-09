@@ -1,12 +1,13 @@
 """Read-only reporting over the portal's existing workspace databases."""
 
+import json
 import re
 import sqlite3
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from decimal import DecimalException, localcontext
 
-from app.execution_events import SCAN_RECHECK_SQL, safe_identifier
+from app.execution_events import SCAN_RECHECK_SQL, safe_identifier, source_execution
 from app.invoice_interpretation import decimal_value
 from app.invoice_policy import FAILED, PROCESSED, REVIEW
 
@@ -16,12 +17,16 @@ ACTIVE = ("queued", "claimed", "submitting", "extracted")
 OUTCOMES = {PROCESSED: "processed", REVIEW: "review", FAILED: "failed"}
 
 # The earliest sighting is the ingestion source. Drive handoff never replaces it.
-JOBS = """
+JOBS = f"""
 WITH portal_seen AS (
     SELECT job_id,MIN(rowid) AS first_row,MIN(created_at) AS first_received
     FROM portal_documents GROUP BY job_id
 ), first_sighting AS (
-    SELECT job_id,MIN(rowid) AS first_row FROM document_sightings GROUP BY job_id
+    SELECT job_id,MIN(rowid) AS first_row FROM document_sightings s
+    WHERE NOT (s.source='drive' AND EXISTS (
+        SELECT 1 FROM json_each(:handoffs) h
+        WHERE h.key=CAST(s.job_id AS TEXT) AND h.value=drive_trace(s.external_id)
+    )) GROUP BY job_id
 ), drive_seen AS (
     SELECT DISTINCT job_id FROM drive_sightings WHERE :shared
 ), visible AS (
@@ -37,7 +42,7 @@ WITH portal_seen AS (
            d.filename AS portal_filename,w.name AS drive_filename,
            CASE WHEN json_extract(p.outcome_json,'$.batch_id') IS NOT NULL THEN 'batch'
                 ELSE COALESCE(m.mode,'direct') END AS mode,
-           COALESCE(p.outcome_json,r.evidence_json,'{}') AS outcome
+           COALESCE(p.outcome_json,r.evidence_json,'{{}}') AS outcome
     FROM invoice_jobs j
     LEFT JOIN portal_seen seen ON seen.job_id=j.id
     LEFT JOIN portal_documents d ON d.rowid=seen.first_row
@@ -70,6 +75,24 @@ WITH portal_seen AS (
            json_extract(outcome,'$.receipt.extraction.invoice_date') AS invoice_date,
            json_extract(outcome,'$.receipt.extraction.due_date') AS due_date
     FROM visible
+), intake_events AS (
+    SELECT e.*, CASE
+        WHEN e.stage='drive_link' THEN 'transfer'
+        WHEN {SCAN_RECHECK_SQL} THEN 'recheck'
+        WHEN e.source='drive' AND EXISTS (
+            SELECT 1 FROM json_each(:handoffs) h
+            WHERE h.key=CAST(e.job AS TEXT) AND h.value=e.execution
+        ) THEN 'transfer'
+        WHEN e.source='drive' AND NOT EXISTS (
+            SELECT 1 FROM json_each(:handoffs) h WHERE h.key=CAST(e.job AS TEXT)
+        ) AND EXISTS (
+            SELECT 1 FROM execution_events h WHERE h.job=e.job AND h.stage='drive_intent'
+              AND h.source IN ('portal','gmail')
+        ) THEN 'unverified'
+        WHEN e.source IN ('portal','gmail','drive') THEN 'duplicate'
+        ELSE 'unverified' END AS category
+    FROM execution_events e WHERE e.stage='duplicate' OR
+        (e.stage='drive_link' AND e.source='drive' AND json_extract(e.metadata,'$.internal_transfer')=1)
 )
 """
 FIELDS = "job_id,state,filename,mode,source,destination,supplier_name,invoice_number,invoice_date,due_date,currency,amount"
@@ -86,6 +109,7 @@ def read_db(path):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
         db.row_factory = sqlite3.Row
         db.create_function("casefold", 1, str.casefold, deterministic=True)
+        db.create_function("drive_trace", 1, lambda value: source_execution("drive", value), deterministic=True)
         yield db
 
 
@@ -112,7 +136,8 @@ def usage_breakdown(rows):
 
 def empty_metrics():
     return dict.fromkeys(("unique", "processed", "review", "failed", "queued", "active", "scheduled",
-                          "uncertain", "awaiting_batch", "duplicate_sightings", "scan_rechecks"), 0)
+                          "uncertain", "awaiting_batch", "duplicate_sightings", "scan_rechecks",
+                          "internal_transfers", "unverified_intake"), 0)
 
 
 def record_amount(row):
@@ -136,9 +161,42 @@ def page(rows, limit, offset):
 
 
 class WorkspaceAnalytics:
-    def __init__(self, path, *, shared=False, cutoff=None):
+    def __init__(self, path, *, shared=False, cutoff=None, journal=None):
         self.path = path
-        self.scope = {"shared": shared, "cutoff": cutoff}
+        handoffs = {}
+        if shared and journal is not None:
+            try:
+                saved = json.loads(journal.read_bytes()).get("content_handoffs", {})
+                handoffs = {key: source_execution("drive", value) for key, value in saved.items()
+                            if key.isdecimal() and isinstance(value, str)}
+            except (OSError, ValueError, AttributeError):
+                pass
+        self.scope = {"shared": shared, "cutoff": cutoff, "handoffs": json.dumps(handoffs)}
+
+    def intake_history(self, job):
+        with read_db(self.path) as db:
+            rows = db.execute(JOBS + """
+                SELECT i.source AS original_source,e.category,e.source,COUNT(e.id) AS count
+                FROM invoices i LEFT JOIN intake_events e ON e.job=i.job_id
+                WHERE i.job_id=:job GROUP BY i.source,e.category,e.source
+            """, {**self.scope, "job": job}).fetchall() if db else []
+        return {"original_source": rows[0]["original_source"] if rows else "unattributed",
+                "counts": [dict(category=r["category"], source=r["source"], count=r["count"])
+                           for r in rows if r["count"]]}
+
+    def annotate_intake(self, events):
+        ids = [event["id"] for event in events if event["stage"] == "duplicate"
+               or event["metadata"].get("internal_transfer") is True]
+        if ids:
+            with read_db(self.path) as db:
+                categories = dict(db.execute(JOBS + """
+                    SELECT id,category FROM intake_events
+                    WHERE id IN (SELECT value FROM json_each(:event_ids))
+                """, {**self.scope, "event_ids": json.dumps(ids)})) if db else {}
+            for event in events:
+                if event["id"] in categories:
+                    event["intake_category"] = categories[event["id"]]
+        return events
 
     def inventory(self):
         """Canonical rows for the portal and CSV, including retained expiry placeholders."""
@@ -148,8 +206,12 @@ class WorkspaceAnalytics:
             return [dict(row) for row in db.execute(JOBS + f"""
                 SELECT i.*,v.document_id,v.created_at,v.first_received,v.request_id,v.cost_ngn,
                        v.original_available,
-                       (SELECT COUNT(*) FROM execution_events e WHERE e.job=i.job_id
-                        AND e.stage='duplicate' AND NOT ({SCAN_RECHECK_SQL})) AS duplicate_sightings
+                       (SELECT COUNT(*) FROM intake_events e WHERE e.job=i.job_id
+                        AND e.category='duplicate') AS duplicate_sightings,
+                       (SELECT COUNT(*) FROM intake_events e WHERE e.job=i.job_id
+                        AND e.category='transfer') AS internal_transfers,
+                       (SELECT COUNT(*) FROM intake_events e WHERE e.job=i.job_id
+                        AND e.category='recheck') AS scan_rechecks
                 FROM invoices i JOIN visible v USING (job_id) ORDER BY i.job_id DESC
             """, self.scope)]
 
@@ -199,10 +261,11 @@ class WorkspaceAnalytics:
                                 number += previous
                             values[key][currency] = number
                 for row in db.execute(JOBS + f"""
-                    SELECT e.source, CASE WHEN {SCAN_RECHECK_SQL} THEN 'scan_rechecks'
-                                     ELSE 'duplicate_sightings' END AS metric,COUNT(*) AS count FROM execution_events e
+                    SELECT e.source, CASE e.category WHEN 'recheck' THEN 'scan_rechecks'
+                        WHEN 'transfer' THEN 'internal_transfers' WHEN 'unverified' THEN 'unverified_intake'
+                        ELSE 'duplicate_sightings' END AS metric,COUNT(*) AS count FROM intake_events e
                     JOIN invoices i ON i.job_id=e.job
-                    WHERE e.stage='duplicate' GROUP BY e.source,metric
+                    GROUP BY e.source,metric
                 """, self.scope):
                     totals[row["metric"]] += row["count"]
                     channels.get(row["source"], channels["unattributed"])[row["metric"]] += row["count"]
@@ -252,10 +315,10 @@ class WorkspaceAnalytics:
         rows = self.query(f"""
             SELECT i.job_id,i.filename,i.supplier_name,i.invoice_number,i.state,i.destination,
                    i.source AS original_source,e.source AS encounter_source,e.started_ms,e.code,
-                   CASE WHEN {SCAN_RECHECK_SQL} THEN 'recheck' ELSE 'duplicate' END AS category
-            FROM execution_events e JOIN invoices i ON i.job_id=e.job
-            WHERE e.stage='duplicate' AND {SEARCH} AND (:source='' OR e.source=:source)
-              AND (:category='' OR :category=CASE WHEN {SCAN_RECHECK_SQL} THEN 'recheck' ELSE 'duplicate' END)
+                   e.category
+            FROM intake_events e JOIN invoices i ON i.job_id=e.job
+            WHERE {SEARCH} AND (:source='' OR e.source=:source)
+              AND (:category='' OR :category=e.category)
             ORDER BY e.id DESC LIMIT :size OFFSET :offset
         """, limit, offset, q=q, source=source, category=category)
         return page(rows, limit, offset)
@@ -291,9 +354,11 @@ class WorkspaceAnalytics:
                     {intake}
                 )
                 SELECT i.job_id,i.filename,i.mode,i.state,i.destination,i.supplier_name,i.invoice_number,
-                       a.source,a.execution,a.first_ms,e.started_ms,e.completed_ms,e.stage,e.status AS stage_status
+                       a.source,a.execution,a.first_ms,e.started_ms,e.completed_ms,e.stage,e.status AS stage_status,
+                       encounter.category AS intake_category
                 FROM attempts a LEFT JOIN invoices i USING(job_id)
                 JOIN execution_events e ON e.id=a.last_event
+                LEFT JOIN intake_events encounter ON encounter.job=a.job_id AND encounter.execution=a.execution
                 WHERE {SEARCH} AND (:source='' OR a.source=:source) AND (:mode='' OR i.mode=:mode)
                   AND (:outcome='' OR (i.state='routed' AND i.destination=:outcome))
                   AND (:status='' OR e.status=:status)

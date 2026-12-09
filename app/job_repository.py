@@ -196,11 +196,11 @@ class InvoiceJobRepository:
                              (job,)).fetchone()
             return row[0] if row else None
 
-    def discover(self, file_id: str, revision: str, document: bytes) -> int:
-        return self.register_document("drive", file_id, revision, document)[0]
+    def discover(self, file_id: str, revision: str, document: bytes, *, transfer=False) -> int:
+        return self.register_document("drive", file_id, revision, document, transfer=transfer)[0]
 
     def register_document(self, source: str, external_id: str, revision: str, document: bytes,
-                          *, filename: str | None = None, mode: str = "direct") -> tuple[int, bool]:
+                          *, filename: str | None = None, mode: str = "direct", transfer=False) -> tuple[int, bool]:
         if source not in {"drive", "gmail", "portal"} or not external_id.strip() or not revision.strip():
             raise ValueError("Document source, identifier and revision are required")
         started = stamp()
@@ -225,7 +225,7 @@ class InvoiceJobRepository:
                        AND json_extract(metadata,'$.trigger_id')=? LIMIT 1""",
                     (trace_id, context["trigger_id"]),
                 ).fetchone()
-                if source != "portal" and context.get("trigger_id") and not observed:
+                if not transfer and source != "portal" and context.get("trigger_id") and not observed:
                     sighting = source_execution(source, f"{external_id}:{context['trigger_id']}")
                     insert_event(connection, sighting, "fingerprint", job=job_id, document=trace_id,
                                  source=source, started=started, duration=hash_duration, once=True)
@@ -236,6 +236,8 @@ class InvoiceJobRepository:
                 "INSERT INTO invoice_jobs (sha256) VALUES (?) ON CONFLICT(sha256) DO NOTHING",
                 (digest,),
             ).rowcount == 1
+            if transfer and created:
+                raise ValueError("A Drive transfer requires an existing canonical invoice")
             job_id, = connection.execute(
                 "SELECT id FROM invoice_jobs WHERE sha256 = ?", (digest,),
             ).fetchone()
@@ -268,7 +270,10 @@ class InvoiceJobRepository:
             if created:
                 insert_event(connection, trace_id, "queue", job=job_id, document=trace_id,
                              source=source, status="queued", once=True)
-            if not created and not known_source:
+            if transfer and not known_source:
+                insert_event(connection, trace_id, "drive_link", job=job_id, document=trace_id,
+                             source=source, metadata={"internal_transfer": True}, once=True)
+            elif not created and not known_source:
                 insert_event(connection, trace_id, "duplicate", job=job_id, document=trace_id,
                              source=source, status="skipped", code="DUPLICATE_CONTENT", once=True)
                 connection.execute(

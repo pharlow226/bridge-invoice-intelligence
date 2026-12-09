@@ -309,7 +309,7 @@ class GmailIntake:
         if (result.get("id") != existing["file_id"]
                 or not isinstance(result.get("modifiedTime"), str)):
             raise ValueError("Gmail handoff did not return the reserved Drive reference")
-        repo.discover(existing["file_id"], result["modifiedTime"], pdf)
+        repo.discover(existing["file_id"], result["modifiedTime"], pdf, transfer=True)
         repo.trace(trace, "drive_link", job=job, source="gmail", once=True)
         repo.trace(trace, "gmail_handoff", job=job, source="gmail", started=started, once=True)
         existing["complete"] = True

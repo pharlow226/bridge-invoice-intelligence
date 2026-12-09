@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-10
+
+- Distinguish internal Drive transfers, genuine duplicate submissions and routine rechecks across intake reporting. Show per-file duplicate outcomes and preserve canonical job links in mixed uploads.
+- Record hosted acceptance of the expenditure release and the verified 87-kobo reconciliation.
+
 ### 2026-12-09
 
 - Prepare the complete Coolify profiles for the worker-only Wekoya account setting and document container verification, the ledger backup and rollback.

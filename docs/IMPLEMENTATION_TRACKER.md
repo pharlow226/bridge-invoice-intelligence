@@ -1,4 +1,6 @@
 # Implementation tracker
+
+On 10 December 2026, expenditure release `9398b42` passed hosted acceptance, including the historical 87-kobo writeback and idempotent replay. The intake provenance update is a separate local candidate. [Hosted results and provenance verification](INTAKE_PROVENANCE_VERIFICATION.md)
 Stage 2 accepted for Stage 3 preparation. The independent review reported matching archive integrity, 26 passing tests and inspection of all 21 previews at contact-sheet level. A raster field-by-field audit remains open.
 
 - [x] Define invoice use case and architecture direction.

@@ -391,7 +391,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         if not include_expired and storage_factory is not None and session["role"] == "reviewer":
             cutoff = (datetime.fromtimestamp(clock(), timezone.utc)
                       - timedelta(hours=settings.retention_hours)).strftime("%Y-%m-%d %H:%M:%S")
-        return WorkspaceAnalytics(path, shared=shared, cutoff=cutoff)
+        return WorkspaceAnalytics(path, shared=shared, cutoff=cutoff,
+                                  journal=Path(os.environ["DRIVE_STATE_FILE"]) if shared else None)
 
     def analytics_usage(session, **filters):
         if session["role"] == "reviewer":
@@ -499,7 +500,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             saved = requests.get(ref, session["workspace"])
             operation = {key: saved[key] for key in ("action", "state", "requested", "started", "finished")}
             operation["worker_online"] = worker_status().get("online", False)
-        return {"events": repo.events(**selector, after=min(max(0, after), 2**63 - 1)),
+        rows = repo.events(**selector, after=min(max(0, after), 2**63 - 1))
+        return {"events": analytics(session).annotate_intake(rows),
                 "summary": summary_view(summary), "operation": operation}
 
     @portal.get("/portal/traces/{ref}/stream")
@@ -524,6 +526,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 except HTTPException:
                     return
                 rows = await asyncio.to_thread(repo.events, **selector, after=position)
+                rows = await asyncio.to_thread(analytics(session).annotate_intake, rows)
                 for row in rows:
                     position = row["id"]
                     yield f"id: {position}\nevent: stage\ndata: {json.dumps(row)}\n\n"
@@ -561,10 +564,14 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             outcome["message"] = ("Processing could not finish. Check back later or contact the administrator. "
                                   "The original submission will not be retried automatically.")
         document["interpretation"] = interpret_invoice(outcome, document["state"], document.get("mode"))
-        history = repository.trace_summary(document["job_id"]) or {}
-        document["interpretation"]["sources"] = history.get("sources", [])
-        document["interpretation"]["duplicate_events"] = history.get("duplicate_events", 0)
-        document["interpretation"]["scan_rechecks"] = history.get("scan_rechecks", 0)
+        history = analytics(session).intake_history(document["job_id"])
+        view = document["interpretation"]
+        view["intake_history"] = history
+        view["sources"] = sorted({history["original_source"], *(
+            row["source"] for row in history["counts"] if row["category"] == "duplicate"
+        )} - {"unattributed"})
+        view["duplicate_events"] = sum(row["count"] for row in history["counts"] if row["category"] == "duplicate")
+        view["scan_rechecks"] = sum(row["count"] for row in history["counts"] if row["category"] == "recheck")
         if outcome:
             receipt = outcome.get("receipt") or {}
             decision = outcome.get("decision") or {}
@@ -609,7 +616,16 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 engine.jobs.trace(trace, "upload_trigger", source="portal", status="queued",
                                   metadata={"mode": mode})
                 job, created = engine.receive("portal", trace, "1", content, filename=name, mode=mode)
-            results.append({"job_id": job, "new_job": created, "execution": trace})
+            results.append({"job_id": job, "new_job": created, "execution": trace, "filename": name})
+        if any(not item["new_job"] for item in results):
+            canonical = {row["job_id"]: row for row in analytics(session).inventory()}
+            for item in results:
+                row = canonical.get(item["job_id"])
+                if item["new_job"] or row is None:
+                    continue
+                item["existing"] = {"document_id": row["document_id"], "source": row["source"],
+                                    "state": row["state"], "destination": row["destination"], "mode": row["mode"],
+                                    "supplier_name": row["supplier_name"], "invoice_number": row["invoice_number"]}
         return results
 
     @portal.post("/portal/upload")
@@ -632,21 +648,34 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             if form_data.get("authorized") != "yes" or not 1 <= len(files) <= settings.max_files:
                 raise HTTPException(400, f"Confirm authorization and choose up to {settings.max_files} PDFs.")
             documents = []
+            rejected = []
+            first_error = None
             for file in files:
                 trace = uuid4().hex
                 started = stamp()
                 repo.trace(trace, "portal_upload", source="portal")
                 repo.trace(trace, "validation_started", source="portal", status="running", started=started)
-                if not isinstance(file, UploadFile):
-                    raise HTTPException(422, "Choose PDF files.")
-                content = await file.read(settings.max_file_bytes + 1)
-                if len(content) > settings.max_file_bytes:
-                    raise HTTPException(413, "PDF exceeds the configured size limit.")
-                await asyncio.to_thread(validate_pdf, content, settings.max_pages)
-                filename = (file.filename or "invoice.pdf").replace("\\", "/").split("/")[-1]
+                filename = ((file.filename if isinstance(file, UploadFile) else None) or "invoice.pdf")
+                filename = filename.replace("\\", "/").split("/")[-1]
                 name = "".join(c for c in filename if c.isprintable())[:180] or "invoice.pdf"
+                try:
+                    if not isinstance(file, UploadFile):
+                        raise HTTPException(422, "Choose PDF files.")
+                    content = await file.read(settings.max_file_bytes + 1)
+                    if len(content) > settings.max_file_bytes:
+                        raise HTTPException(413, "PDF exceeds the configured size limit.")
+                    await asyncio.to_thread(validate_pdf, content, settings.max_pages)
+                except HTTPException as error:
+                    first_error = first_error or error
+                    code = error.detail.get("code") if isinstance(error.detail, dict) else None
+                    repo.trace(trace, "failure", source="portal", status="failed",
+                               code=code or ("SIZE_LIMIT" if error.status_code == 413 else "INVALID_PDF"))
+                    rejected.append({"filename": name, "status": error.status_code, "detail": error.detail})
+                    continue
                 repo.trace(trace, "file_validated", source="portal", started=started)
                 documents.append((trace, name, content))
+            if not documents and first_error:
+                raise first_error
         except HTTPException as error:
             code = (error.detail.get("code") if isinstance(error.detail, dict) else None) or (
                 "SIZE_LIMIT" if error.status_code == 413 else "TRY_LATER" if error.status_code == 429
@@ -657,7 +686,10 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             raise
         finally:
             await form_data.close()
-        return {"queued": await asyncio.to_thread(enqueue, session, documents, mode)}
+        result = {"queued": await asyncio.to_thread(enqueue, session, documents, mode)}
+        if rejected:
+            result["rejected"] = rejected
+        return result
 
     @portal.post("/portal/sample")
     def sample(request: Request):
@@ -680,12 +712,14 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         records = analytics(session, include_expired=True).inventory()
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received"))
+        writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received", "Original source",
+                         "Duplicate submissions", "Internal Drive transfers", "Routine scan rechecks"))
         for row in records:
             name = "Expired document" if expired(session, row) else row["filename"]
             if name.lstrip().startswith(("=", "+", "-", "@")):
                 name = "'" + name
-            writer.writerow((name, row["job_id"], row["state"], row["cost_ngn"], row["created_at"]))
+            writer.writerow((name, row["job_id"], row["state"], row["cost_ngn"], row["created_at"], row["source"],
+                             row["duplicate_sightings"], row["internal_transfers"], row["scan_rechecks"]))
         return Response(buffer.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="invoice-report.csv"'})
 

@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
+import json
 import sqlite3
 from unittest.mock import patch
 
@@ -10,6 +11,7 @@ from app.execution_events import triggered
 from app.job_repository import InvoiceJobRepository
 from app.operator_requests import OperatorRequests
 from app.portal import LOCAL_ORIGIN, create_portal
+from app.portal_analytics import WorkspaceAnalytics
 from app.runtime_settings import RuntimeSettings
 
 
@@ -33,6 +35,43 @@ def route(repo, job, folder, total=None, currency=None):
         "receipt": {"extraction": extraction}, "decision": {"folder": folder},
     })
     assert repo.mark_routed(job)
+
+
+def test_provenance_classifies_historic_and_new_transfers_with_concurrent_duplicates(tmp_path):
+    path = tmp_path / "jobs.sqlite"
+    journal = tmp_path / "drive.json"
+    repo = InvoiceJobRepository(path)
+    legacy, _ = repo.register_document("portal", "legacy", "1", b"legacy", filename="legacy.pdf")
+    repo.discover("legacy-handoff", "1", b"legacy")
+    journal.write_text(json.dumps({"content_handoffs": {str(legacy): "legacy-handoff"}}))
+    with triggered("scheduled", "scan:historical"):
+        repo.discover("legacy-handoff", "1", b"legacy")
+    repo.register_document("gmail", "legacy-mail", "1", b"legacy")
+    gmail, _ = repo.register_document("gmail", "original-mail", "1", b"gmail")
+    repo.discover("gmail-transfer", "1", b"gmail", transfer=True)
+    with triggered("scheduled", "internal:retry"):
+        repo.discover("gmail-transfer", "1", b"gmail", transfer=True)
+    drive = repo.discover("original-drive", "1", b"drive")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        duplicates = list(pool.map(lambda i: repo.register_document(
+            "portal", f"parallel-{i}", "1", b"drive", filename=f"{i}.pdf"), range(4)))
+    assert duplicates == [(drive, False)] * 4
+    analytics = WorkspaceAnalytics(path, shared=True, journal=journal)
+    assert analytics.intake_history(legacy) == {"original_source": "portal", "counts": [
+        {"category": "duplicate", "source": "gmail", "count": 1},
+        {"category": "recheck", "source": "drive", "count": 1},
+        {"category": "transfer", "source": "drive", "count": 1},
+    ]}
+    assert analytics.intake_history(gmail) == {"original_source": "gmail", "counts": [
+        {"category": "transfer", "source": "drive", "count": 1},
+    ]}
+    assert analytics.intake_history(drive) == {"original_source": "drive", "counts": [
+        {"category": "duplicate", "source": "portal", "count": 4},
+    ]}
+    metrics = analytics.overview([])["totals"]
+    assert (metrics["unique"], metrics["duplicate_sightings"], metrics["internal_transfers"],
+            metrics["scan_rechecks"]) == (3, 5, 2, 1)
+    assert len(analytics.duplicates(20, 0, "", "", "transfer")["records"]) == 2
 
 
 def test_admin_dashboard_aggregates_scope_and_provenance(tmp_path, monkeypatch):
