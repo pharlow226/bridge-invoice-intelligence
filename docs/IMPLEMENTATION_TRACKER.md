@@ -307,3 +307,7 @@ The README, architecture diagram and website describe the implemented system in 
 The hosted demonstration configuration includes all three administrator intake channels, with live inference separately gated. See [infrastructure](ARCHITECTURE.md#hosting-infrastructure) and [hosted profile verification](STAGE_9A_RELEASE_PREPARATION.md#hosted-demonstration-profile).
 
 The production demonstration profiles define five-minute Drive and Gmail scans, five-second queue polling and authenticated administrator and reviewer uploads. Hosted deployment and integration acceptance are tracked in the [runbook](STAGE_9A_RELEASE_PREPARATION.md#production-configuration-and-credential-installation).
+
+## 9 December 2026 Coolify startup diagnosis
+
+The first Compose build succeeded, and web exited during account provisioning because both configured passwords fell below the minimum length. Both failed images contained exact values for the three old account and session secrets. Replacements were prepared privately and runtime-only scope must be set in Coolify before the next build. The shared volume and OAuth mounts passed the targeted inspection. See [startup incident](STAGE_9A_RELEASE_PREPARATION.md#9-december-2026-startup-incident).

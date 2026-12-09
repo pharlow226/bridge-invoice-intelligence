@@ -137,3 +137,15 @@ sudo setpriv --reuid=10001 --regid=10001 --clear-groups test -r /var/lib/bridge-
 ```
 
 Run the hosted acceptance checklist above on the nonbillable configuration. Use isolated synthetic SQLite state for restoration and migration. Verify OAuth authorization and parentage, bounded Gmail PDF discovery, a browser-independent scheduled tick, duplicate replay, workspace isolation, protected PDF access and persistence across a worker restart before approving inference.
+
+## 9 December 2026 startup incident
+
+The first ARM64 Compose build completed. The runtime web container exited during administrator provisioning because both configured passwords were 13 characters. The application requires 16–256 characters. Docker showed exit code 1, a restart loop and an empty health probe log. The effective web probe matched Compose, and the worker waited for web health as configured.
+
+SSH inspection confirmed both services referenced the same named volume. The volume root had owner and group 10001 with mode 0700. The accounts database existed and passed a read-only SQLite integrity check. Startup stopped before operator and usage database initialization. Both services had read-only reviewer credential mounts, and the worker had the separate read-only administrator credential mount.
+
+The exact previous administrator password, reviewer password and session secret matched metadata in both failed images. Prepare replacement values before any new build. The ignored nonbillable and final profiles now share distinct 48-character passwords and a fresh 64-character session secret. The old session secret is retired when the corrected deployment starts. In Coolify, set Build time to Not available during build and Runtime to Available in the container for these three keys and any API key. Use the web runtime settings for account credentials and the worker runtime settings for provider access as defined in Compose. If Advanced offers Build arguments, choose Managed manually in Dockerfile because the project has no required build arguments. Rebuild without cache after the redeployment gate is lifted. Verify the new images exclude all three secret values and clear the superseded images and build cache through a separately scoped cleanup.
+
+The failed deployment also had batch and reviewer live inference switches enabled and Drive and Gmail discovery disabled. Reconcile Coolify with the nonbillable profile. Keep Gmail, Drive, manual triggers, reviewer access and scheduling enabled. Keep the direct, batch and reviewer live inference switches false. The production volume and mounted OAuth files remain in place.
+
+Local verification reproduced the provisioning failure with a synthetic 13-character password. The corrected profile initialized an isolated database and returned HTTP 200 from both /health and /portal with the production Host header. The focused portal and public branding suite passed 8 tests in 9.32 seconds.
