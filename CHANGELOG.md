@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-09
+
+- Initialize a fresh Drive journal from verified existing workflow folders before administrator discovery.
+
 ### 2026-12-08
 
 - Documented the production intake schedule, credential mounts, and separately gated inference profile.

@@ -106,7 +106,33 @@ class DriveClient:
             journal.save()
         return result
 
-    def _ensure_subfolders(self, journal, state: dict) -> dict[str, str]:
+    def bind_existing_subfolders(self, state_path: Path) -> dict[str, str]:
+        """Initialize the Drive journal from existing folders without changing Drive."""
+        from app.drive_state import DriveState
+
+        journal = DriveState(state_path, self.root_id)
+        with journal.locked() as state:
+            _, children = self._workflow_children()
+            bindings = {}
+            for name, ids in children.items():
+                if len(ids) != 1:
+                    raise ValueError(f"Expected one existing Drive workflow folder named {name}")
+                folder_id = ids[0]
+                for recorded in (state["folders"].get(name), state["pending"].get(name)):
+                    if recorded and recorded != folder_id:
+                        raise ValueError(f"Conflicting Drive workflow binding for {name}")
+                self.verify_workflow_folder(folder_id, name)
+                bindings[name] = folder_id
+            if any(state["folders"].get(name) != folder_id or name in state["pending"]
+                   for name, folder_id in bindings.items()):
+                state["folders"].update(bindings)
+                for name in bindings:
+                    state["pending"].pop(name, None)
+                journal.save()
+            return bindings
+
+    def _workflow_children(self):
+
         root = self.resolve_root()
         if root.get("name") != self.root_name:
             raise ValueError("Configured Drive root is not the named project folder")
@@ -114,6 +140,10 @@ class DriveClient:
         for folder in self._children(root, f"mimeType = {_literal(FOLDER_MIME_TYPE)}"):
             if folder["name"] in children:
                 children[folder["name"]].append(folder["id"])
+        return root, children
+
+    def _ensure_subfolders(self, journal, state: dict) -> dict[str, str]:
+        root, children = self._workflow_children()
         if any(len(ids) > 1 for ids in children.values()):
             raise ValueError("Duplicate workflow folders require manual reconciliation")
         folders = state["folders"]

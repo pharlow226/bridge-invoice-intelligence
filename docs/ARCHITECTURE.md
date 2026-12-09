@@ -143,3 +143,5 @@ Stage 8C adds scoped SQLite reporting alongside the portal, with SQL grouping by
 ## Durable intake observations
 
 Stage 8D writes scoped scan summaries and redacted Gmail attachment observations to the existing operator SQLite database. The single-worker lock guards recovery of interrupted activity, and retention applies only to these new observations. The observer follows existing decisions and never invokes a connector or changes processing. See the [scan recording design](STAGE_8D_SCAN_DESIGN.md).
+
+On a fresh volume, administrator Drive and Gmail discovery can initialize the Drive journal by validating and binding existing workflow folders. The worker checks the dedicated root, requires one match per folder, and saves the complete binding atomically. Missing or ambiguous folders fail discovery. The separate folder setup command handles folder creation.

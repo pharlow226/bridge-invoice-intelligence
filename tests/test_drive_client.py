@@ -189,3 +189,29 @@ def test_oauth_does_not_save_response_without_refresh_token(tmp_path):
         with pytest.raises(ValueError, match="refresh token"):
             authorize(tmp_path / "client.json", token)
     assert not token.exists()
+
+
+@pytest.mark.parametrize("problem", ("none", "missing", "duplicate"))
+def test_bind_existing_drive_folders_is_atomic_and_read_only(client, tmp_path, problem):
+    drive, files = client
+    state = tmp_path / "drive.json"
+    root = {"id": "test-root", "name": drive.root_name, "mimeType": FOLDER_MIME_TYPE}
+    folders = [{"id": f"folder-{index}", "name": name, "mimeType": FOLDER_MIME_TYPE,
+                "parents": ["test-root"]} for index, name in enumerate(FOLDER_NAMES)]
+    metadata = {item["id"]: item for item in [root, *folders]}
+    files.get.side_effect = lambda *, fileId, **kwargs: Mock(execute=lambda: metadata[fileId])
+    listing = folders[:-1] if problem == "missing" else folders
+    if problem == "duplicate":
+        listing = [*folders, {**folders[-1], "id": "duplicate"}]
+    files.list.return_value.execute.return_value = {"files": listing}
+    if problem == "none":
+        assert drive.bind_existing_subfolders(state) == {item["name"]: item["id"] for item in folders}
+        first = state.read_bytes()
+        drive.bind_existing_subfolders(state)
+        assert state.read_bytes() == first
+    else:
+        with pytest.raises(ValueError, match="Expected one existing"):
+            drive.bind_existing_subfolders(state)
+        assert not state.exists()
+    files.generateIds.assert_not_called()
+    files.create.assert_not_called()

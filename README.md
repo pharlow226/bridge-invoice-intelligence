@@ -45,3 +45,5 @@ Test counts, controlled live measurements, technical limitations and deployment 
 Licensed under the [MIT License](LICENSE). This independent project has no affiliation with or endorsement from Bridge by Wekoya.
 
 Developed by [Samuel Faloye](https://faloyesamuel.com). Contact [samuel@faloyesamuel.com](mailto:samuel@faloyesamuel.com).
+
+On a fresh state volume, the worker binds the existing administrator Drive workflow folders before Drive or Gmail discovery. It requires one verified match per folder. [Deployment notes](docs/STAGE_9A_RELEASE_PREPARATION.md#fresh-administrator-drive-journal)

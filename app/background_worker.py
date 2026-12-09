@@ -422,6 +422,8 @@ def tasks_for(root, settings, bridge):
         def discover_gmail():
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
+            if not state.is_file():
+                drive.bind_existing_subfolders(state)
             engine = ProcessingEngine(InvoiceJobRepository(state.with_suffix(".sqlite")), lambda: int(time.time()))
             journal = DriveState(state, drive.root_id)
             scheduled_at = stamp() if (TRIGGER.get() or {}).get("trigger") == "scheduled" else None
@@ -441,6 +443,8 @@ def tasks_for(root, settings, bridge):
         def discover_drive():
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
+            if not state.is_file():
+                drive.bind_existing_subfolders(state)
             runner = DemoRun(drive, state_path=state, usage=queue.usage, admin_account=settings.admin_email)
             if flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
                 transferred = handoff_portal(runner.jobs, drive, DriveState(state, drive.root_id))

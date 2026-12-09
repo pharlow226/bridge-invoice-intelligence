@@ -149,3 +149,11 @@ The exact previous administrator password, reviewer password and session secret 
 The failed deployment also had batch and reviewer live inference switches enabled and Drive and Gmail discovery disabled. Reconcile Coolify with the nonbillable profile. Keep Gmail, Drive, manual triggers, reviewer access and scheduling enabled. Keep the direct, batch and reviewer live inference switches false. The production volume and mounted OAuth files remain in place.
 
 Local verification reproduced the provisioning failure with a synthetic 13-character password. The corrected profile initialized an isolated database and returned HTTP 200 from both /health and /portal with the production Host header. The focused portal and public branding suite passed 8 tests in 9.32 seconds.
+
+### Fresh administrator Drive journal
+
+Discovery needs the shared Drive journal at `DRIVE_STATE_FILE`. The deployed build on 9 December 2026 expected this file to exist. The hosted journal was initialized under the application UID by verifying and binding the seven existing workflow folders. A second initialization preserved the journal bytes. The updated worker can perform this bootstrap when discovery encounters a fresh volume. It uses the journal lock and rejects missing or ambiguous bindings before writing. See [architecture](ARCHITECTURE.md).
+
+Hosted nonbillable acceptance verified both manual scans, all three intake sources on one canonical synthetic job, and scheduled replay after a worker-only restart. The restart preserved seven bindings, four administrator queued jobs, one reviewer queued job and zero usage rows. Cross-workspace details, PDFs and traces returned 404, and reviewer access to administrator usage returned 403. The reviewer owner PDF remained unavailable while the original was awaiting reviewer Drive staging. Controlled billable inference still requires exact-job approval and review of the current queue.
+
+The fresh-journal change passed 40 targeted tests and the full 167-test suite (106.74 seconds). Coverage includes stable replay and rejection of missing or ambiguous folders without a partial journal or Google Drive writes.

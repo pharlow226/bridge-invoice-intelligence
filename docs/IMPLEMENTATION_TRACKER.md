@@ -311,3 +311,5 @@ The production demonstration profiles define five-minute Drive and Gmail scans, 
 ## 9 December 2026 Coolify startup diagnosis
 
 The first Compose build succeeded, and web exited during account provisioning because both configured passwords fell below the minimum length. Both failed images contained exact values for the three old account and session secrets. Replacements were prepared privately and runtime-only scope must be set in Coolify before the next build. The shared volume and OAuth mounts passed the targeted inspection. See [startup incident](STAGE_9A_RELEASE_PREPARATION.md#9-december-2026-startup-incident).
+
+On 9 December 2026, the production Drive journal was bound to the seven existing administrator workflow folders. Hosted manual Drive and Gmail discovery completed with all inference disabled. The fresh-volume code path now binds existing folders before discovery when the journal is absent.
