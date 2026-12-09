@@ -313,3 +313,9 @@ The production demonstration profiles define five-minute Drive and Gmail scans, 
 The first Compose build succeeded, and web exited during account provisioning because both configured passwords fell below the minimum length. Both failed images contained exact values for the three old account and session secrets. Replacements were prepared privately and runtime-only scope must be set in Coolify before the next build. The shared volume and OAuth mounts passed the targeted inspection. See [startup incident](STAGE_9A_RELEASE_PREPARATION.md#9-december-2026-startup-incident).
 
 On 9 December 2026, the production Drive journal was bound to the seven existing administrator workflow folders. Hosted manual Drive and Gmail discovery completed with all inference disabled. The fresh-volume code path now binds existing folders before discovery when the journal is absent.
+
+## 9 December 2026 continuous processing release gate
+
+Authorized-source PDF admission, shared administrator budget reservations, and exact-byte batch fencing are implemented. Controlled hosted evidence on the previous build includes 3 routed source jobs, 3,332 tokens, NGN 2.90 reported and one unpriced batch item. Administrator jobs 2 and 4 passed a read-only admission preflight and remain queued. The continuous worker deployment retains disabled inference switches pending approval. See the [continuous processing runbook](STAGE_9A_RELEASE_PREPARATION.md#continuous-administrator-processing).
+
+The full local regression suite passed 170 tests. Added coverage includes competing administrator reservations, daily and monthly limits, uncertain holds, later actual-charge reconciliation, bounded source admission and restart-safe batch routing.

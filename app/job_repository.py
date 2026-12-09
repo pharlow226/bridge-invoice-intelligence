@@ -419,6 +419,14 @@ class InvoiceJobRepository:
             (job_id, owner, fence),
         )
 
+    def cancel_unsent_batch_item(self, job_id: int, owner: str, fence: int) -> bool:
+        """Release a batch item when the assembling worker knows no POST was made."""
+        return self._update(
+            """UPDATE invoice_jobs SET state='queued', owner=NULL, lease_until=NULL, fence=fence+1
+               WHERE id=? AND owner=? AND fence=? AND state IN ('claimed','submitting')""",
+            (job_id, owner, fence),
+        )
+
     def bind_demo_file(self, job_id: int, file_id: str, name: str, *, mode=None) -> bool:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")

@@ -8,12 +8,14 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from fastapi import HTTPException
 
 from app.drive_client import FOLDER_NAMES
 from app.drive_state import DriveState
 from app.execution_events import TRIGGER, source_execution, stamp
 from app.job_repository import InvoiceJobRepository
-from app.processing_engine import ProcessingEngine
+from app.processing_engine import ProcessingEngine, ReviewerAdmission
+from app.usage_ledger import AdmissionDenied
 from app.scan_history import scan_counts, scan_increment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +23,10 @@ STATE = ROOT / "data/drive-stage4b.json"
 DEMO_PDF = ROOT / "evaluation/demo/clear-invoice.pdf"
 INBOX, PROCESSING, PROCESSED, REVIEW, FAILED, *_ = FOLDER_NAMES
 MAX_REQUESTS = 1
+
+
+class InvoiceRejected(ValueError):
+    """The scoped source is accessible, but its document failed admission."""
 
 
 def approved_hashes():
@@ -33,7 +39,8 @@ def approved_hashes():
 
 
 class DemoRun:
-    def __init__(self, drive, state_path=STATE, clock=None, hashes=None, usage=None, admin_account=None):
+    def __init__(self, drive, state_path=STATE, clock=None, hashes=None, usage=None,
+                 admin_account=None, admin_workspace="local-drive-pilot"):
         self.drive = drive
         self.journal = DriveState(state_path, drive.root_id)
         self.jobs = InvoiceJobRepository(state_path.with_suffix(".sqlite"))
@@ -41,6 +48,8 @@ class DemoRun:
         self.engine = ProcessingEngine(self.jobs, self.clock)
         self.usage = usage
         self.admin_account = admin_account
+        self.admin_workspace = admin_workspace
+        self.authorized = usage is not None and usage.settings.admin_admission == "authorized" and hashes is None
         self.hashes = approved_hashes() if hashes is None else hashes
 
     def _folders(self, state):
@@ -53,7 +62,21 @@ class DemoRun:
         old = self.drive.metadata(file_id)
         if old["mimeType"] != "application/pdf" or old["parents"] not in [[p] for p in parents]:
             raise ValueError("Unexpected demo file location or type")
+        if self.authorized:
+            size = str(old.get("size", ""))
+            if not size.isdecimal() or not 0 < int(size) <= self.usage.settings.max_file_bytes:
+                raise InvoiceRejected("Drive PDF has a missing or out-of-range size")
         document = self.drive.download(file_id)
+        if self.authorized:
+            from app.portal import validate_pdf
+            if len(document) > self.usage.settings.max_file_bytes:
+                raise InvoiceRejected("PDF exceeds configured size limit")
+            try:
+                validate_pdf(document, self.usage.settings.max_pages)
+            except HTTPException as error:
+                if error.status_code != 422:
+                    raise
+                raise InvoiceRejected("PDF failed validation") from None
         new = self.drive.metadata(file_id)
         if any(old[key] != new[key] for key in ("parents", "modifiedTime", "mimeType")):
             raise ValueError("Drive file changed during verification")
@@ -65,7 +88,7 @@ class DemoRun:
         candidates = {}
         used = set()
         for row in snapshot["jobs"]:
-            if (row["file_id"] and row["state"] in {"queued", "claimed"} and row["sha256"] in self.hashes
+            if (row["file_id"] and row["state"] in {"queued", "claimed"} and (self.authorized or row["sha256"] in self.hashes)
                     and enqueue_mode is None and row["mode"] == "direct"
                     and (eligible_file_ids is None or row["file_id"] in eligible_file_ids)):
                 _, _, digest = self._document(row["file_id"], (folders[INBOX], folders[PROCESSING]))
@@ -86,8 +109,12 @@ class DemoRun:
             if eligible_file_ids is not None and file_id not in eligible_file_ids:
                 continue
             started = stamp()
-            metadata, document, digest = self._document(file_id, (folders[INBOX],))
-            if digest not in self.hashes:
+            try:
+                metadata, document, digest = self._document(file_id, (folders[INBOX],))
+            except InvoiceRejected:
+                scan_increment("drive", "skipped")
+                continue
+            if not self.authorized and digest not in self.hashes:
                 scan_increment("drive", "skipped")
                 continue
             scan_increment("drive", "eligible")
@@ -130,6 +157,8 @@ class DemoRun:
         with self.journal.locked() as state:
             folders = self._folders(state)
             self.jobs.recover_expired(self.clock())
+            if self.usage is not None:
+                self.usage.recover_admin(self.admin_workspace, self.jobs)
             processed = 0
             failed = False
             for row in self.jobs.demo_snapshot()["jobs"]:
@@ -162,7 +191,7 @@ class DemoRun:
                 file_id = row["file_id"]
                 try:
                     _, _, digest = self._document(file_id, (folders[INBOX], folders[PROCESSING]))
-                    if digest != row["sha256"] or (digest not in self.hashes
+                    if digest != row["sha256"] or (not self.authorized and digest not in self.hashes
                                                    and self.jobs.first_source(row["id"]) != "portal"):
                         raise ValueError("Batch document changed or lacks approval")
                     self.drive.move(file_id, folders[INBOX], folders[PROCESSING])
@@ -209,7 +238,7 @@ class DemoRun:
     def _process(self, folders, file_id, digest, owner, bridge, *, portal_upload=False):
         started = stamp()
         metadata, document, actual = self._document(file_id, (folders[INBOX], folders[PROCESSING]))
-        if actual != digest or (digest not in self.hashes and not portal_upload):
+        if actual != digest or (not self.authorized and digest not in self.hashes and not portal_upload):
             raise ValueError("Approved document changed")
         job_id, _ = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
         self.jobs.save_administrator_drive_original(job_id, document)
@@ -235,7 +264,16 @@ class DemoRun:
         except Exception:
             self.jobs.release_claim(job_id, owner, fence)
             raise
-        outcome = self.engine.submit(job_id, owner, fence, document, bridge)
+        admission = None
+        if self.usage is not None:
+            workspace = self.admin_workspace
+            admission = ReviewerAdmission(self.usage, f"admin:{workspace}:{job_id}:{owner}", workspace,
+                                          self.admin_account, self.jobs.first_source(job_id) or "drive")
+        try:
+            outcome = self.engine.submit(job_id, owner, fence, document, bridge, admission=admission)
+        except AdmissionDenied:
+            self.jobs.release_claim(job_id, owner, fence)
+            return
         if outcome.get("quarantined"):
             self.jobs.demo_event(job_id, file_id, "bridge_" + outcome["provider_error"])
             return
@@ -244,6 +282,9 @@ class DemoRun:
 
     def _record_usage(self, job_id, outcome):
         if self.usage is not None and "completed_at" in outcome:
+            if attempt := outcome.get("billing_attempt"):
+                self.usage.record_response(attempt, outcome["receipt"])
+                return
             self.usage.record_admin_response(
                 workspace="local-drive-pilot", account=self.admin_account, job=job_id,
                 source=self.jobs.first_source(job_id) or "drive", mode="direct", receipt=outcome["receipt"],

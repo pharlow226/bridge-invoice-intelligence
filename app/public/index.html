@@ -43,7 +43,7 @@
       <p class="eyebrow">Project documentation</p>
       <h2 id="workflow-title">From inbox to review</h2>
       <ol class="steps">
-        <li><h3>Collect invoices</h3><p>Finance staff upload PDFs or JPEGs directly to the incoming folder. Gmail intake screens supplier PDFs and copies eligible attachments to the administrator inbox. Authenticated portal uploads use workspace-scoped processing.</p></li>
+        <li><h3>Collect invoices</h3><p>Finance staff upload PDFs directly to the incoming folder. Gmail intake screens supplier PDFs and copies eligible attachments to the administrator inbox. Authenticated portal uploads use workspace-scoped processing.</p></li>
         <li><h3>Claim once and extract</h3><p>Python and SQLite track duplicate bytes and claim jobs. The shared workflow sends the original document to Bridge for structured extraction and classification.</p></li>
         <li><h3>Check, route and report</h3><p>The Python validator checks schema, totals, tax and business duplicates. It routes invoices to Processed, Human Review, or Failed and records results for audit and reporting.</p></li>
       </ol>
@@ -55,7 +55,7 @@
         <div><dt>Duplicate prevention</dt><dd>SHA-256 links identical bytes to one job within a workspace. SQLite claims and submission fencing protect jobs during concurrent activity and recovery.</dd></div>
         <div><dt>Extraction and validation</dt><dd>Bridge by Wekoya extracts and classifies invoice data. Python checks the response and reconciles printed line items, tax and totals with Decimal arithmetic.</dd></div>
         <div><dt>Invoice reports</dt><dd>The portal explains saved financial findings and next actions. It shows extracted and calculated amounts and offers protected PDF access when the original is available.</dd></div>
-        <div><dt>Processing operations</dt><dd>The private worker handles configured Drive and Gmail scans in the background and supports direct processing and native batches. Under the Hood shows recorded execution stages, and administrators can review durable scan history.</dd></div>
+        <div><dt>Processing operations</dt><dd>The private worker handles configured Drive and Gmail scans in the background and supports direct processing and native batches with administrator spending limits. Under the Hood shows recorded execution stages, and administrators can review durable scan history.</dd></div>
         <div><dt>Reviewer workspaces</dt><dd>Reviewers see their daily allowance, invoice history, processing outcomes and scoped Wekoya processing costs.</dd></div>
         <div><dt>Deployment infrastructure</dt><dd>GitHub manages releases. Coolify builds and runs the Docker Compose web and worker services on Oracle Cloud Infrastructure. Traefik serves HTTPS, Namecheap manages DNS, and a shared Docker volume preserves application state. See the <a href="https://github.com/pharlow226/bridge-invoice-intelligence/blob/main/docs/RELEASE_ACCEPTANCE.md">release acceptance checklist</a> for test evidence and deployment checks.</dd></div>
       </dl>

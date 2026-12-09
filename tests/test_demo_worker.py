@@ -2,15 +2,20 @@ import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.bridge_client import BridgeError, BridgeResult
+from app.bridge_client import BridgeClient, BridgeError, BridgeResult
 from app.demo_dashboard import ORIGIN, create_dashboard
 from app.demo_worker import DemoRun, FAILED, INBOX, PROCESSING, PROCESSED, REVIEW
 from app.main import app as public_app
+from app.native_batches import NativeBatches
+from app.runtime_settings import RuntimeSettings
+from app.usage_ledger import UsageLedger
 
 CASES = Path(__file__).resolve().parents[1] / "evaluation/practice/expected_answers"
 EXPECTED = json.loads((CASES / "invoice-001.json").read_bytes())
@@ -36,7 +41,8 @@ class Drive:
 
     def metadata(self, file_id):
         return {"parents": [self.documents[file_id][1]], "modifiedTime": str(len(self.moves)),
-                "mimeType": "application/pdf", "id": file_id, "name": file_id + ".pdf"}
+                "mimeType": "application/pdf", "id": file_id, "name": file_id + ".pdf",
+                "size": str(len(self.documents[file_id][0]))}
 
     def download(self, file_id):
         return self.documents[file_id][0]
@@ -75,6 +81,54 @@ def setup(tmp_path):
     state.write_text(json.dumps({"root_id": drive.root_id, "folders": FOLDERS}))
     hashes = {hashlib.sha256(x).hexdigest() for x in (b"%PDF-1.4\nclear\n%%EOF", b"%PDF-1.4\nreview\n%%EOF")}
     return drive, DemoRun(drive, state, hashes=hashes)
+
+
+def test_authorized_batch_binds_original_and_recovers_routing_without_resubmission(setup, tmp_path):
+    drive, demo = setup
+    pdf = (CASES.parent / "documents" / "invoice-015.pdf").read_bytes()
+    drive.upload("invalid", b"%PDF-1.4\ninvalid\n%%EOF")
+    drive.upload("invoice", pdf)
+    assert demo.enqueue("batch") == 0
+    usage = UsageLedger(tmp_path / "usage.sqlite", RuntimeSettings(admin_admission="authorized"), lambda: 100)
+    worker = DemoRun(drive, demo.journal.path, usage=usage, admin_account="admin@example.test")
+    assert worker.enqueue("batch") == 1
+    [job] = worker.jobs.demo_snapshot()["jobs"]
+    assert job["file_id"] == "invoice" and job["mode"] == "batch"
+    account = {"role": "admin", "workspace": "local-drive-pilot", "email": "admin@example.test"}
+    requests = []
+
+    def provider(request):
+        if request.method == "POST":
+            requests.append(request)
+            assert drive.documents["invoice"][1] == PROCESSING
+            assert worker.jobs.demo_snapshot()["jobs"][0]["state"] == "submitting"
+            assert worker.jobs.administrator_drive_original("drive-job:1") == pdf
+            return httpx.Response(200, json={"id": "one-batch"})
+        if request.url.path.endswith("/results"):
+            return httpx.Response(200, text=json.dumps({
+                "custom_id": "1", "response": {"status_code": 200, "request_id": "one-result",
+                    "body": {"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}]}}
+            }))
+        return httpx.Response(200, json={"status": "completed"})
+
+    with httpx.Client(transport=httpx.MockTransport(provider)) as client:
+        bridge = BridgeClient(client=client, api_key="mock", base_url="https://bridge.example/v1",
+                              model="gemini-3.5-flash-lite", prompt="extract")
+        path = tmp_path / "batch.sqlite"
+        with closing(worker.batch_candidates()) as candidates:
+            assert NativeBatches(path, bridge, usage, lambda: 100).submit(
+                account, worker.jobs, candidates) == "one-batch"
+        drive.fail = (FAILED, "before")
+        reopened = NativeBatches(path, bridge, usage, lambda: 100)
+        route = lambda batch, repo, job, outcome: worker.route_batch(job, outcome)
+        with pytest.raises(TimeoutError):
+            reopened.poll({account["workspace"]: worker.jobs}, route=route)
+        drive.fail = None
+        assert reopened.poll({account["workspace"]: worker.jobs}, route=route) == 1
+        assert reopened.poll({account["workspace"]: worker.jobs}, route=route) == 0
+    assert len(requests) == 1
+    assert drive.documents["invoice"][1] == FAILED
+    assert worker.jobs.trace_summary(1)["state"] == "routed"
 
 
 @pytest.mark.parametrize(("change", "folder"), [

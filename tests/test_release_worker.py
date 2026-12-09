@@ -1,9 +1,12 @@
 import base64
 import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
+import pytest
 
 from app.background_worker import PortalQueue, Scheduler, read_status
 from app.bridge_client import BridgeClient, BridgeError, BridgeResult
@@ -13,9 +16,73 @@ from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
 from app.processing_engine import ProcessingEngine
 from app.runtime_settings import RuntimeSettings
-from app.usage_ledger import UsageLedger
+from app.usage_ledger import AdmissionDenied, UsageLedger
 
 PDF = (Path(__file__).resolve().parents[1] / "evaluation/demo/clear-invoice.pdf").read_bytes()
+
+
+def test_admin_reservation_is_atomic_across_modes_and_releases_only_confirmed_holds(tmp_path):
+    now = datetime(2026, 12, 9, tzinfo=timezone.utc).timestamp()
+    usage = UsageLedger(tmp_path / "usage.sqlite", RuntimeSettings(
+        admin_daily_kobo=1000, admin_monthly_kobo=1500, admin_reserve_kobo=600), lambda: now)
+    jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
+    jobs.register_document("portal", "one", "1", PDF)
+    jobs.register_document("portal", "two", "1", PDF + b" ")
+
+    def reserve(item):
+        job, mode = item
+        try:
+            usage.reserve(attempt=f"admin:scope:{job}", workspace="scope", account="a", job=job,
+                          model="model", source="portal", mode=mode)
+            return "admitted"
+        except AdmissionDenied as error:
+            return error.code
+
+    targets = [(1, "direct"), (2, "batch")]
+    with ThreadPoolExecutor(2) as executor:
+        results = list(executor.map(reserve, targets))
+    assert sorted(results) == ["CONCURRENCY_LIMIT", "admitted"]
+    winner = targets[results.index("admitted")]
+    loser = targets[results.index("CONCURRENCY_LIMIT")]
+    usage.recover_admin("scope", jobs)
+    assert reserve(winner) == "admitted"
+    fence = jobs.claim(winner[0], "owner", now, 1)
+    assert jobs.start_submission(winner[0], "owner", fence, now)
+    jobs.recover_expired(now + 2)
+    usage.recover_admin("scope", jobs)
+    assert reserve(winner) == "DUPLICATE_ATTEMPT"
+    assert reserve(loser) == "CONCURRENCY_LIMIT"
+    attempt = f"admin:scope:{winner[0]}"
+    receipt = {"request_id": "receipt", "model": "model", "cost_ngn": None}
+    usage.record_response(attempt, receipt)
+    assert reserve(loser) == "BUDGET_LIMIT"
+    usage.record_response(attempt, dict(receipt, cost_ngn="1.45"))
+    usage.record_response(attempt, receipt)
+    assert reserve(loser) == "admitted"
+    assert usage.expenditure()["totals"]["reported_minor"] == 145
+
+
+def test_admin_monthly_budget_and_daily_item_limit(tmp_path):
+    now = [datetime(2026, 12, 9, tzinfo=timezone.utc).timestamp()]
+    usage = UsageLedger(tmp_path / "usage.sqlite", RuntimeSettings(
+        admin_daily_kobo=1000, admin_monthly_kobo=1000, admin_reserve_kobo=600,
+        admin_daily_submissions=1), lambda: now[0])
+
+    def reserve(job):
+        usage.reserve(attempt=f"admin:scope:{job}", workspace="scope", account="a", job=job,
+                      model="model", source="drive", mode="batch")
+
+    reserve(1)
+    usage.record_response("admin:scope:1", {"request_id": "one", "cost_ngn": "6.00"}, batch_id="batch")
+    with pytest.raises(AdmissionDenied) as daily:
+        reserve(2)
+    assert daily.value.code == "DAILY_LIMIT"
+    now[0] += 86400
+    with pytest.raises(AdmissionDenied) as monthly:
+        reserve(2)
+    assert monthly.value.code == "BUDGET_LIMIT"
+    now[0] = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
+    reserve(2)
 
 
 def test_gmail_provenance_resume_and_dedup(tmp_path):

@@ -4,6 +4,7 @@
 
 ### 2026-12-09
 
+- Add authorized-source administrator PDF admission and shared expenditure reservations for direct and native batch work. Verify saved batch bytes at submission and cover restart-safe Drive routing.
 - Initialize a fresh Drive journal from verified existing workflow folders before administrator discovery.
 
 ### 2026-12-08

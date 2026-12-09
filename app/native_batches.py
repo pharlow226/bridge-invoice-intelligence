@@ -1,5 +1,6 @@
 """Native Bridge batch intent, provider polling and restart-safe result settlement."""
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -51,10 +52,14 @@ class NativeBatches:
         local = uuid4().hex
         requested = []
         items = {}
+        digests = {}
         size = 0
         for job, document in islice(candidates, 2000):
             key = str(job)
             if key in items:
+                continue
+            digest = hashlib.sha256(document).hexdigest()
+            if jobs.job_for_digest(digest) != job:
                 continue
             started = stamp()
             body = self.bridge.request_body(document, "application/pdf")
@@ -75,16 +80,20 @@ class NativeBatches:
                                  max(0, stamp() - queued_at) if queued_at is not None else None})
             jobs.trace(execution, "batch_prepare", job=job, started=started, once=True)
             attempt = f"{local}:{job}" if account["role"] == "reviewer" else None
+            if account["role"] == "admin":
+                attempt = f"admin:{account['workspace']}:{job}:{local}"
             if attempt:
                 try:
                     self.usage.reserve(attempt=attempt, workspace=account["workspace"], account=account["email"],
-                                       job=job, model=self.bridge.model, source="portal", mode="batch")
+                                       job=job, model=self.bridge.model,
+                                       source=jobs.first_source(job) or "portal", mode="batch")
                 except AdmissionDenied as error:
                     jobs.trace(execution, "quota", job=job, code=error.code, status="skipped", once=True)
                     jobs.release_claim(job, local, fence)
                     break
                 jobs.trace(execution, "quota", job=job, once=True)
             items[key] = {"fence": fence, "attempt": attempt}
+            digests[key] = digest
             requested.append(request)
         if not requested:
             return None
@@ -92,8 +101,11 @@ class NativeBatches:
             db.execute("INSERT INTO native_batches VALUES (?,NULL,?,?,?,'intent',?)",
                        (local, account["workspace"], account["email"], account["role"], json.dumps(items)))
         for key, binding in items.items():
-            if not jobs.start_submission(int(key), local, binding["fence"], int(self.clock())):
-                self._mark(local, "uncertain")
+            if not jobs.start_submission(int(key), local, binding["fence"], int(self.clock()), digest=digests[key]):
+                for job, pending in items.items():
+                    if jobs.cancel_unsent_batch_item(int(job), local, pending["fence"]) and pending["attempt"]:
+                        self.usage.change_pending(pending["attempt"], uncertain=False)
+                self._mark(local, "cancelled")
                 return None
         for key, binding in items.items():
             jobs.trace(f"job:{key}:{binding['fence']}", "batch_submit", job=int(key),

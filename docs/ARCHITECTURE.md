@@ -145,3 +145,11 @@ Stage 8C adds scoped SQLite reporting alongside the portal, with SQL grouping by
 Stage 8D writes scoped scan summaries and redacted Gmail attachment observations to the existing operator SQLite database. The single-worker lock guards recovery of interrupted activity, and retention applies only to these new observations. The observer follows existing decisions and never invokes a connector or changes processing. See the [scan recording design](STAGE_8D_SCAN_DESIGN.md).
 
 On a fresh volume, administrator Drive and Gmail discovery can initialize the Drive journal by validating and binding existing workflow folders. The worker checks the dedicated root, requires one match per folder, and saves the complete binding atomically. Missing or ambiguous folders fail discovery. The separate folder setup command handles folder creation.
+
+## Continuous administrator admission and expenditure
+
+In authorized mode, the Drive worker accepts PDFs in the verified administrator workflow, including Gmail and authenticated portal originals handed off to Drive. It checks length, format, readability, encryption and page limits. Gmail keeps local relevance filtering and uncertain attachments in intake review. Demo mode retains the Drive hash allowlist. Both policies retain workspace-scoped canonical jobs and verify exact bytes before inference and routing.
+
+Direct and native batch admission reserve expected expenditure, one daily submission slot and one active slot per administrator job using a shared SQLite write transaction. The worker records a fenced submission intent before contacting Wekoya. Uncertain attempts retain their reservation and block the corresponding job from resubmission. An unpriced completion releases the active slot and holds its reservation toward the period budget. An actual matching receipt replaces that hold. The dashboard reports actual charges separately.
+
+The administrator batch path binds the canonical Drive file and saves its original before creating a durable batch intent. Polling correlates the saved remote batch and item IDs. Routing can resume from the saved result after a Drive failure or restart. A connect-only transport retry is bounded to one retry. Read timeouts, ambiguous HTTP responses and lost replies are reconciled without another submission.

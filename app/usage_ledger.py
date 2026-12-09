@@ -1,4 +1,4 @@
-"""Atomic reviewer cost reservations shared across delivery modes."""
+"""Atomic inference cost reservations shared across delivery modes."""
 
 import sqlite3
 from contextlib import closing
@@ -77,7 +77,7 @@ def estimate_minor(*, input_tokens, output_tokens, input_per_million, output_per
 
 
 class UsageLedger:
-    """Use one ledger file for every reviewer on the same host."""
+    """Use one ledger file for administrator and reviewer inference."""
 
     def __init__(self, path, settings, clock):
         self.path = path
@@ -129,6 +129,9 @@ class UsageLedger:
     def reserve(self, *, attempt, workspace, account, job, model, source, mode):
         if mode not in {"direct", "batch"} or source not in {"portal", "drive", "gmail"}:
             raise ValueError("Invalid inference provenance")
+        if attempt.startswith("admin:"):
+            return self.reserve_admin(attempt=attempt, workspace=workspace, account=account, job=job,
+                                      model=model, source=source, mode=mode)
         timestamp = int(self.clock())
         day = self.day(timestamp)
         settings = self.settings
@@ -154,6 +157,60 @@ class UsageLedger:
                    VALUES (?,?,?,?,?,?,?,?,?,'reserved',0)""",
                 (attempt, workspace, account, job, model, source, mode, day, timestamp),
             )
+
+    def reserve_admin(self, *, attempt, workspace, account, job, model, source, mode):
+        timestamp = int(self.clock())
+        day = self.day(timestamp)
+        settings = self.settings
+        reserve = settings.admin_reserve_kobo
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("""SELECT 1 FROM usage_attempts WHERE
+                             (attempt=? OR (workspace=? AND job=?)) AND state!='released'""",
+                          (attempt, workspace, job)).fetchone():
+                raise AdmissionDenied("DUPLICATE_ATTEMPT", "An administrator attempt already exists")
+            totals = db.execute("""
+                WITH amounts AS (
+                    SELECT day,state,COALESCE(reported,reconciled,
+                        MAX(estimate,COALESCE(estimated_cost,0),?)) AS held
+                    FROM usage_attempts WHERE role='admin' AND state!='released'
+                )
+                SELECT COUNT(CASE WHEN day=? THEN 1 END) AS submitted,
+                       COUNT(CASE WHEN state IN ('reserved','uncertain') THEN 1 END) AS active,
+                       COALESCE(SUM(CASE WHEN day=? THEN held END),0) AS daily,
+                       COALESCE(SUM(CASE WHEN substr(day,1,7)=? THEN held END),0) AS monthly
+                FROM amounts
+            """, (reserve, day, day, day[:7])).fetchone()
+            if totals["submitted"] >= settings.admin_daily_submissions:
+                raise AdmissionDenied("DAILY_LIMIT", "Administrator submission limit reached")
+            if totals["active"] >= settings.admin_max_concurrent:
+                raise AdmissionDenied("CONCURRENCY_LIMIT", "Administrator concurrency limit reached")
+            if (totals["daily"] + reserve > settings.admin_daily_kobo
+                    or totals["monthly"] + reserve > settings.admin_monthly_kobo):
+                raise AdmissionDenied("BUDGET_LIMIT", "Administrator expenditure limit reached")
+            db.execute("""
+                INSERT INTO usage_attempts
+                    (attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,role)
+                VALUES (?,?,?,?,?,?,?,?,?,'reserved',?,'admin')
+                ON CONFLICT(attempt) DO UPDATE SET state='reserved',model=excluded.model,
+                    source=excluded.source,mode=excluded.mode,day=excluded.day,
+                    created_at=excluded.created_at,estimate=excluded.estimate
+                WHERE usage_attempts.state='released'
+            """, (attempt, workspace, account, job, model, source, mode, day, timestamp, reserve))
+
+    def recover_admin(self, workspace, jobs):
+        """Release pre-intent crashes and hold ambiguous submissions across restarts."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            pending = db.execute("""SELECT attempt,job FROM usage_attempts
+                WHERE workspace=? AND role='admin' AND state='reserved'""", (workspace,)).fetchall()
+            for row in pending:
+                summary = jobs.trace_summary(row["job"])
+                if not summary:
+                    continue
+                target = {"queued": "released", "uncertain": "uncertain"}.get(summary["state"])
+                if target:
+                    db.execute("UPDATE usage_attempts SET state=? WHERE attempt=?", (target, row["attempt"]))
 
     def change_pending(self, attempt, *, uncertain):
         target = "uncertain" if uncertain else "released"
@@ -182,6 +239,15 @@ class UsageLedger:
                   tokens.get("completion_tokens"), tokens.get("total_tokens"), receipt.get("latency_ms"),
                   receipt.get("model"), estimated)
         if row["state"] in {"reported", "reconciled", "unpriced"}:
+            if (row["state"] in {"reported", "reconciled"} and amount is None
+                    and tuple(row)[2:8] == fields[1:7] and row["response_model"] == fields[7]):
+                return
+            if (row["state"] == "unpriced" and amount is not None and row["request_id"]
+                    and tuple(row)[2:8] == fields[1:7]
+                    and row["response_model"] == fields[7]):
+                db.execute("""UPDATE usage_attempts SET state='reported',reported=?,estimated_cost=NULL
+                              WHERE attempt=?""", (amount, attempt))
+                return
             if tuple(row)[1:8] != fields[:7] or (
                 row["response_model"] is not None and row["response_model"] != fields[7]
             ):

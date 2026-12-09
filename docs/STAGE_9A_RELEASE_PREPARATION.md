@@ -157,3 +157,20 @@ Discovery needs the shared Drive journal at `DRIVE_STATE_FILE`. The deployed bui
 Hosted nonbillable acceptance verified both manual scans, all three intake sources on one canonical synthetic job, and scheduled replay after a worker-only restart. The restart preserved seven bindings, four administrator queued jobs, one reviewer queued job and zero usage rows. Cross-workspace details, PDFs and traces returned 404, and reviewer access to administrator usage returned 403. The reviewer owner PDF remained unavailable while the original was awaiting reviewer Drive staging. Controlled billable inference still requires exact-job approval and review of the current queue.
 
 The fresh-journal change passed 40 targeted tests and the full 167-test suite (106.74 seconds). Coverage includes stable replay and rejection of missing or ambiguous folders without a partial journal or Google Drive writes.
+
+## Continuous administrator processing
+
+The nonbillable profile keeps all inference switches off and retains the Drive demo admission policy. Existing deployments inherit these defaults after release publication. Use the full nonbillable profile for a future settings import. Import the final profile only after separate continuous-inference approval and a queue and spend review. Coolify variables are runtime-only. A changed environment requires a deployment to take effect.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| ADMIN_INVOICE_ADMISSION | demo | Drive hash allowlist in demo mode. The final profile uses authorized mode with verified sources and bounded PDF validation. |
+| ADMIN_DAILY_BUDGET_NGN | 50 | Shared administrator daily admission budget in the application timezone. |
+| ADMIN_MONTHLY_BUDGET_NGN | 500 | Shared administrator calendar-month admission budget. |
+| ADMIN_DAILY_SUBMISSION_LIMIT | 10 | Maximum admitted administrator documents per day across direct and batch. |
+| ADMIN_MAX_CONCURRENT_JOBS | 1 | Shared administrator active job limit, including unresolved submissions. |
+| ADMIN_RESERVATION_NGN | 7 | Per-document admission hold, retained for unpriced or uncertain processing. |
+
+The initial limits above are for the synthetic demonstration. A reservation is an admission estimate rather than a provider-enforced charge ceiling. Review the model tariff and supported document sizes before expanding beyond the synthetic corpus. Actual charges can exceed individual holds. A recorded overage stops subsequent admission when the remaining budget is insufficient. Review unresolved reservations, queue eligibility and provider usage before widening the limits. A confirmed connect-only failure permits one retry. Ambiguous provider responses require reconciliation.
+
+The hosted controlled runs used two direct submissions and one native batch item, totaling 3,332 tokens and NGN 2.90 in reported direct charges. The batch charge was unavailable. Each same-byte replay reused its canonical job without another charge. Jobs 2 and 4 remain queued. Their existing scoped originals match synthetic fixtures invoice-018 and invoice-016, pass PDF admission and have completed Gmail checkpoints. Each is a direct-mode candidate after approval. Historical direct observations suggest NGN 1.45–1.74 each. This is a planning estimate.

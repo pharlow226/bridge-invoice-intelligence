@@ -47,6 +47,12 @@ class RuntimeSettings:
     batch_submit_minutes: int = 60
     batch_poll_minutes: int = 5
     retry_minutes: int = 30
+    admin_admission: str = "demo"
+    admin_daily_kobo: int = 5000
+    admin_monthly_kobo: int = 50000
+    admin_daily_submissions: int = 10
+    admin_max_concurrent: int = 1
+    admin_reserve_kobo: int = 700
     daily_report_cron: str = "55 23 * * *"
 
     @classmethod
@@ -61,7 +67,19 @@ class RuntimeSettings:
             raise ValueError("WEKOYA_CURRENCY must be NGN")
         zone = env.get("APP_TIMEZONE") or "Africa/Lagos"
         ZoneInfo(zone)
+        admission = env.get("ADMIN_INVOICE_ADMISSION") or "demo"
+        if admission not in {"demo", "authorized"}:
+            raise ValueError("ADMIN_INVOICE_ADMISSION must be demo or authorized")
+        daily = integer(env, "ADMIN_DAILY_BUDGET_NGN", 50, 1, 100000)
+        monthly = integer(env, "ADMIN_MONTHLY_BUDGET_NGN", 500, daily, 1000000)
+        reserve = integer(env, "ADMIN_RESERVATION_NGN", 7, 1, daily)
         return cls(
+            admin_admission=admission,
+            admin_daily_kobo=daily * 100,
+            admin_monthly_kobo=monthly * 100,
+            admin_daily_submissions=integer(env, "ADMIN_DAILY_SUBMISSION_LIMIT", 10, 1, 10000),
+            admin_max_concurrent=integer(env, "ADMIN_MAX_CONCURRENT_JOBS", 1, 1, 100),
+            admin_reserve_kobo=reserve * 100,
             admin_email=env.get("ADMIN_EMAIL") or cls.admin_email,
             admin_password=env.get("ADMIN_PASSWORD", ""),
             demo_email=env.get("DEMO_EMAIL") or cls.demo_email,

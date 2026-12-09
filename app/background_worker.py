@@ -206,19 +206,21 @@ class PortalQueue:
         count = 0
         for account, jobs in self.jobs():
             count += jobs.recover_expired(int(self.clock()))
+            if account["role"] == "admin":
+                self.usage.recover_admin(account["workspace"], jobs)
             for job in jobs.demo_snapshot()["jobs"]:
                 if job["file_id"] or job["state"] not in {"extracted", "uncertain"} or not job["outcome_json"]:
                     continue
                 outcome = json.loads(job["outcome_json"])
                 if outcome.get("retention_expired"):
                     continue
-                if account["role"] == "reviewer":
-                    attempt = outcome.get("billing_attempt")
-                    if attempt and "receipt" in outcome:
+                attempt = outcome.get("billing_attempt")
+                if attempt:
+                    if "receipt" in outcome:
                         self.usage.record_response(attempt, outcome["receipt"], batch_id=outcome.get("batch_id"))
-                    elif attempt:
+                    else:
                         self.usage.change_pending(attempt, uncertain=True)
-                elif "receipt" in outcome:
+                elif account["role"] == "admin" and "receipt" in outcome:
                     self.usage.record_admin_response(
                         workspace=account["workspace"], account=account["email"], job=job["id"],
                         source="portal", mode="batch" if outcome.get("batch_id") else "direct",
@@ -312,7 +314,9 @@ class PortalQueue:
                 return None
         admission = (ReviewerAdmission(self.usage, uuid4().hex, account["workspace"],
                                        account["email"], "portal")
-                     if account["role"] == "reviewer" else None)
+                     if account["role"] == "reviewer" else ReviewerAdmission(
+                         self.usage, f"admin:{account['workspace']}:{job}:{owner}", account["workspace"],
+                         account["email"], "portal"))
         try:
             outcome = ProcessingEngine(jobs, lambda: int(self.clock())).submit(
                 job, owner, fence, document, bridge, admission=admission,
@@ -334,8 +338,11 @@ def tasks_for(root, settings, bridge):
     zone = ZoneInfo(settings.timezone)
 
     def drive_runner():
+        workspace = next((account["workspace"] for account in queue.accounts.workspaces()
+                          if account["role"] == "admin" and account["email"] == settings.admin_email.casefold()),
+                         "local-drive-pilot")
         return DemoRun(DriveClient.from_environment(), state_path=Path(os.getenv("DRIVE_STATE_FILE") or STATE),
-                       usage=queue.usage, admin_account=settings.admin_email)
+                       usage=queue.usage, admin_account=settings.admin_email, admin_workspace=workspace)
 
     drive_mode = os.getenv("ADMIN_DRIVE_PROCESSING_MODE") or "direct"
     if drive_mode not in {"direct", "batch"}:
@@ -419,6 +426,12 @@ def tasks_for(root, settings, bridge):
 
         tasks["batch_poll"] = (settings.batch_poll_minutes * 60, poll_batches)
     if flag(os.environ, "GMAIL_ENABLED", flag(os.environ, "GMAIL_DISCOVERY_ENABLED")):
+        if settings.admin_admission == "authorized" and (
+            not flag(os.environ, "GMAIL_RELEVANCE_SCREENING_ENABLED", True)
+            or (os.getenv("GMAIL_UNCERTAIN_POLICY") or "review") != "review"
+        ):
+            raise ValueError("Authorized Gmail admission requires relevance screening and review")
+
         def discover_gmail():
             drive = DriveClient.from_environment()
             state = Path(os.getenv("DRIVE_STATE_FILE") or STATE)
@@ -478,7 +491,7 @@ def main():
     stop = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_: stop.set())
-    with httpx.Client(transport=httpx.HTTPTransport(retries=0), trust_env=False) as http:
+    with httpx.Client(transport=httpx.HTTPTransport(retries=1), trust_env=False) as http:
         bridge = (BridgeClient.from_environment(http, PROMPT + json.dumps(CATEGORIES))
                   if (flag(os.environ, "WORKER_DIRECT_ENABLED") or flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED")
                       or settings.batch_enabled and flag(os.environ, "WORKER_BATCH_PDF_VERIFIED")) else None)

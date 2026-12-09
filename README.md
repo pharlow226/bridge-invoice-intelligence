@@ -47,3 +47,7 @@ Licensed under the [MIT License](LICENSE). This independent project has no affil
 Developed by [Samuel Faloye](https://faloyesamuel.com). Contact [samuel@faloyesamuel.com](mailto:samuel@faloyesamuel.com).
 
 On a fresh state volume, the worker binds the existing administrator Drive workflow folders before Drive or Gmail discovery. It requires one verified match per folder. [Deployment notes](docs/STAGE_9A_RELEASE_PREPARATION.md#fresh-administrator-drive-journal)
+
+### Continuous administrator processing
+
+The worker supports an authorized-source policy for administrator PDFs alongside the controlled Drive hash allowlist. It validates the original PDF and uses SHA-256 for deduplication and byte verification. Direct and native batch work share a durable administrator budget, submission count and concurrency limit. Cost reporting separates provider-reported charges from unpriced items. Continuous billing requires explicit activation after the [deployment checks](docs/STAGE_9A_RELEASE_PREPARATION.md#continuous-administrator-processing).

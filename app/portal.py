@@ -63,6 +63,11 @@ with document as pdf:
         sys.exit(3)
     if raw.FPDF_GetSecurityHandlerRevision(pdf.raw) >= 0:
         sys.exit(4)
+    try:
+        for index in range(len(pdf)):
+            pdf[index].close()
+    except PdfiumError:
+        sys.exit(1)
 """
 
 
