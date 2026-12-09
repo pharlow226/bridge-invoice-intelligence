@@ -101,6 +101,15 @@ def usage_totals(rows):
     return result
 
 
+def usage_breakdown(rows):
+    """Summarize the same ledger snapshot for the platform and each role."""
+    return {
+        "platform": usage_totals(rows),
+        "admin": usage_totals([row for row in rows if row["role"] == "admin"]),
+        "reviewer": usage_totals([row for row in rows if row["role"] == "reviewer"]),
+    }
+
+
 def empty_metrics():
     return dict.fromkeys(("unique", "processed", "review", "failed", "queued", "active", "scheduled",
                           "uncertain", "awaiting_batch", "duplicate_sightings", "scan_rechecks"), 0)

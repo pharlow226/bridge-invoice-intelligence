@@ -335,3 +335,15 @@ The full local suite passed 173 tests, including replacement passwords, old sess
 The hosted baseline contained four administrator jobs and two reviewer jobs. The previous inventory API exposed eight and six rows respectively, and reviewer CSV exported six. Overview and administrator CSV were already canonical. Isolated regression fixtures reproduce the observed ingestion counts, financial totals, 11 new duplicate sightings and 31 routine scan rechecks. The narrowed change retains historical events and authorizes no new provider requests.
 
 Full local regression: 174 passed in 92.61 seconds. Chromium checked the Duplicate Activity layout and category filter at 390, 768 and 1440 px. The correction requires an application rollout after approval and no environment import.
+
+The operator accepted production commit `eb96405` on 9 December 2026 with four administrator and two reviewer invoices, 11 genuine duplicate sightings, 34 routine rechecks at verification and zero additional charges. CSV, workspace and credential isolation checks passed.
+
+## 9 December 2026 expenditure visibility and billing investigation
+
+The administrator Overview and Bridge Expenditure page now break down recorded platform, administrator and reviewer charges, estimates, tokens and settled attempts using the same ledger query. Reviewer reporting remains workspace-scoped. Local Chromium checked authenticated expenditure views and the public site at 390, 768 and 1440 px with zero inference calls. Publication and deployment are pending approval. [API contract](STAGE_8C_ANALYTICS_API.md) · [Provider investigation and proposed architecture](PROVIDER_BILLING_RECONCILIATION.md)
+
+Local verification on Windows
+
+- `python -m pytest -q tests/test_portal_analytics.py` reported 7 passed in 9.30 seconds.
+- The first `python -m pytest -q` reported 173 passed and two failures because the default Python import path lacked the existing optional Google OAuth dependency. The full rerun with `.venv/stage4a` appended to Python's import path reported 175 passed in 102.02 seconds. The suite used local and mocked evidence.
+- `python -m data.interview.expenditure-browser` passed synthetic administrator, reviewer and public site layout checks at all three viewport widths. The administrator filter results and keyboard focus on the scrolling table were verified. Screenshots are ignored.

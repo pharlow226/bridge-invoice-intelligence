@@ -4,6 +4,8 @@
 
 ### 2026-12-09
 
+- Break down application-ledger expenditure, tokens and settled inference attempts by platform, administrator and reviewer. Preserve workspace authorization for reviewer reporting and document the Wekoya account reconciliation gap.
+
 - Use one canonical invoice inventory for both dashboards and CSV exports. Report new duplicate sightings separately from routine scan rechecks.
 
 - Load hosted account passwords and session secret from the web-only credential mount and preserve workspace bindings during password rotation.

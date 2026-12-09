@@ -18,7 +18,7 @@ All three administrator intake channels share one processing pipeline. SHA-256 l
 - **Reviewer.** Upload PDFs, track daily allowances, review invoice findings, and see costs and token usage scoped to the authenticated workspace. Protected originals and results follow the configured retention policy.
 - **Invoice reports.** The portal presents saved line items, totals, tax checks, discrepancies, and next actions. The report uses persisted extraction and validation evidence without a new inference request. Payment authorization and execution are outside scope.
 - **Execution monitoring.** Under the Hood shows queued and active jobs and replays authorized events. Its technical view exposes recorded timing, model, request and usage details where available.
-- **Cost and usage.** Wekoya Processing Cost uses provider-reported charges recorded in the ledger. Estimates and items awaiting cost confirmation are separate. [Analytics API](docs/STAGE_8C_ANALYTICS_API.md) · [Scan history](docs/STAGE_8D_SCAN_DESIGN.md) · [Cost reconciliation](docs/STAGE_8D_EXPENDITURE_RECONCILIATION.md)
+- **Cost and usage.** The administrator Overview and Bridge Expenditure page use the same application ledger to show platform, administrator and reviewer reported charges, estimates, tokens and inference attempts. Reviewers see their own workspace usage. Provider account reconciliation is pending. [Analytics API](docs/STAGE_8C_ANALYTICS_API.md) · [Scan history](docs/STAGE_8D_SCAN_DESIGN.md) · [Provider billing investigation](docs/PROVIDER_BILLING_RECONCILIATION.md)
 
 ## Run locally
 

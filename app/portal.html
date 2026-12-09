@@ -90,6 +90,9 @@ main:not(:has(#workspace:not([hidden]))) #workspaceTitle {text-align:center;marg
 .invoice-facts div {padding:9px 10px}
 dt {color:var(--muted);font-size:.8rem} dd {margin:0;font-weight:650}
 .table-wrap {overflow-x:auto}
+#overviewExpenditure,#usageCards {margin-bottom:14px}
+#overviewExpenditure caption,#usageCards caption {text-align:left}
+#overviewExpenditure tr>:nth-child(n+2),#usageCards tr>:nth-child(n+2) {text-align:right;font-variant-numeric:tabular-nums}
 table {border-collapse:collapse;width:100%}
 td,th {text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
 th {background:var(--canvas);font-weight:650;font-size:.82rem}
@@ -260,6 +263,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <section id="overview" tabindex="-1">
 <div class="row"><h2>Overview</h2><a id="reviewerUploadAction" class="button" href="#channelPanel">Upload invoices</a></div>
 <div id="invoiceMetrics" class="analytics-grid"></div>
+<div id="overviewExpenditure" hidden></div>
 <div id="dailyAllowance" class="dashboard-block" hidden><h3>Daily document allowance</h3><p id="allowanceValues"></p><progress id="allowanceProgress" aria-label="Daily documents used"></progress><p id="allowanceReset"></p></div>
 <div class="dashboard-grid"><div class="dashboard-block"><h3>Processing outcomes</h3><p class="muted">Recorded outcomes for invoices available in this workspace</p><div id="pageOutcomeMetrics" class="analytics-grid"></div></div>
 <div class="dashboard-block"><h3>Ingestion activity</h3><p class="muted">Unique invoices by original intake channel</p><div id="ingestionMetrics" class="analytics-grid"></div></div></div>
@@ -306,7 +310,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <div id="operations"></div><button id="refreshOperations" type="button">Refresh worker status</button>
 <h3 id="operationHistoryTitle">Recent manual operations</h3><ul id="operationHistory"></ul><button id="demoToggle" type="button">Pause reviewer inference</button>
 </section><section id="usagePanel" hidden><h2 id="usageHeading">Bridge expenditure</h2>
-<p>Wekoya Processing Cost shows recorded AI charges across administrator and reviewer accounts by default. Filters change this scope. Estimated Processing Cost is shown separately.</p>
+<p>Reported charges come from recorded Wekoya responses. Estimates are separate. Unpriced attempts have no reported charge and may have an estimate.</p>
 <form id="usageFilter">
 <label>Period <select name="period"><option value="all">All time</option><option value="today">Today</option><option value="week">Last seven days</option><option value="month">This month</option></select></label>
 <label>Role <select name="role"><option value="">All roles</option><option value="admin">Administrator</option><option value="reviewer">Demo reviewer</option></select></label>
@@ -315,7 +319,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>Mode <select name="mode"><option value="">All</option><option>direct</option><option>batch</option></select></label>
 <label>From <input name="start" type="date"></label><label>Through <input name="end" type="date"></label>
 <button>Filter expenditure</button>
-</form><div id="usageCards" class="analytics-grid"></div><p id="usageSummary"></p><p id="ledgerTokens"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
+</form><div id="usageCards"></div><p id="usageSummary"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
 </section>
 </div>
 </div>
@@ -567,6 +571,7 @@ function ledgerMetrics(rows){
     ["Input tokens",ledgerAggregate(rows,"input_tokens")],
     ["Output tokens",ledgerAggregate(rows,"output_tokens")],
     ["Tokens Consumed",ledgerAggregate(rows,"total_tokens")],
+    ["Inference attempts",items??0],
     ["Direct items",items===null?null:ledgerAggregate(rows.filter(row=>row.mode==="direct"),"known_requests")??0],
     ["Native batch items",items===null?null:ledgerAggregate(rows.filter(row=>row.mode==="batch"),"known_requests")??0],
     ["Awaiting Cost Confirmation",items===null||priced===null?null:items-priced],
@@ -690,6 +695,20 @@ function usageMetrics(usage){
     ["Input tokens",usage?.input_tokens],["Output tokens",usage?.output_tokens],["Tokens Consumed",usage?.total_tokens],
     ["Immediate items",recorded?usage.direct_items:null],["Native batch items",recorded?usage.batch_items:null],["Awaiting Cost Confirmation",recorded?usage.unpriced_items:null]];
 }
+function renderUsageBreakdown(panel,caption,breakdown){
+  panel.replaceChildren();
+  panel.hidden=!breakdown;
+  if(!breakdown)return;
+  appendHistoryTable(panel,caption,
+    ["Scope","Reported expenditure","Estimated expenditure","Total tokens","Inference attempts","Unpriced attempts"],
+    [["Total platform","platform"],["Administrator","admin"],["Reviewer","reviewer"]].map(([label,key])=>{
+      const usage=breakdown[key];
+      return [label,naira(usage.reported_minor),naira(usage.estimated_minor),
+        usage.total_tokens?.toLocaleString("en-NG"),
+        (usage.direct_items+usage.batch_items).toLocaleString("en-NG"),
+        usage.unpriced_items.toLocaleString("en-NG")];
+    }));
+}
 function renderChannelAnalytics(){
   const data=analyticsSnapshot?.channels[selectedChannel];
   renderMetrics(find("channelPageMetrics"),businessMetrics(data));
@@ -707,10 +726,13 @@ async function refreshAnalytics(generation,background){
   renderMetrics(find("invoiceMetrics"),[
     ["Processed invoice value",valueLabel(totals,"processed")],["Total invoices",totals.unique],["Queued",totals.queued],
     ["Duplicate sightings",totals.duplicate_sightings],["Routine scan rechecks",totals.scan_rechecks],
-    ["Wekoya Processing Cost",naira(totals.usage.reported_minor),
-      workspaceRole==="admin"?"Recorded AI charges across all authorized roles.":"Recorded AI charges for your workspace."],
-    ["Tokens Consumed",totals.usage.total_tokens,workspaceRole==="admin"?"Across all authorized roles.":"For your workspace."],
+    ...(workspaceRole==="reviewer"?[
+      ["Wekoya Processing Cost",naira(totals.usage.reported_minor),"Recorded AI charges for your workspace."],
+      ["Tokens Consumed",totals.usage.total_tokens,"For your workspace."],
+      ["Inference attempts",totals.usage.direct_items+totals.usage.batch_items],
+    ]:[]),
   ]);
+  renderUsageBreakdown(find("overviewExpenditure"),"Bridge expenditure · all recorded usage",snapshot.usage_breakdown);
   renderMetrics(find("pageOutcomeMetrics"),[["Processed",totals.processed],["Needs attention",totals.review],["Failed",totals.failed]]);
   const sourcesToShow=workspaceRole==="admin"?Object.keys(channelNames):["portal"];
   if(channels.unattributed.unique)sourcesToShow.push("unattributed");
@@ -976,6 +998,7 @@ function clearPrivateView(){
   find("ingestionLinks").hidden=true;
   find("ingestionNav").setAttribute("aria-expanded","false");
   find("invoiceMetrics").replaceChildren();
+  renderUsageBreakdown(find("overviewExpenditure"));
   find("pageOutcomeMetrics").replaceChildren();
   find("ingestionMetrics").replaceChildren();
   find("usageCards").replaceChildren();
@@ -1011,11 +1034,11 @@ async function loadUsage(){
   paused=control.paused;
   find("demoToggle").textContent=paused?"Resume reviewer admissions":"Pause reviewer inference";
   const latency=t.average_latency_ms===null?"Unavailable":(t.average_latency_ms/1000).toFixed(3)+" s";
-  find("usageSummary").textContent=`Average reported cost per priced document: ${naira(t.average_reported_minor)} · Average latency: ${latency}`;
+  const platform=data.usage_breakdown.platform;
+  find("usageSummary").textContent=`Average reported cost per priced document: ${naira(t.average_reported_minor)} · Average latency: ${latency} · Input tokens: ${availability(platform.input_tokens?.toLocaleString("en-NG"))} · Output tokens: ${availability(platform.output_tokens?.toLocaleString("en-NG"))}`;
   usageRows=data.expenditure;
-  renderMetrics(find("usageCards"),ledgerMetrics(usageRows));
+  renderUsageBreakdown(find("usageCards"),"Bridge expenditure · selected filters",data.usage_breakdown);
   const batch=usageRows.filter(row=>row.mode==="batch"), direct=usageRows.filter(row=>row.mode==="direct");
-  find("ledgerTokens").textContent="Tokens in selected scope: "+availability(ledgerAggregate(usageRows,"total_tokens")?.toLocaleString("en-NG"));
   find("channels").replaceChildren(...[["Direct",direct],["Native batch",batch]].map(([label,rows])=>
     element("li",label+" · "+(ledgerAggregate(rows,"known_requests")??0)+" items · Reported "+
       naira(ledgerAggregate(rows,"reported_minor"))+" · Estimated "+naira(ledgerAggregate(rows,"estimated_minor")))));

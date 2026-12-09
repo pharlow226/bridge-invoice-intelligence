@@ -1,6 +1,8 @@
 # Bridge integration findings
 Source: historical project notes and recorded console exploration. Current public documentation and remaining verification steps are in the [Bridge contract report](BRIDGE_CONTRACT_VERIFICATION.md).
 
+The [December 2026 billing investigation](PROVIDER_BILLING_RECONCILIATION.md) covers documented read-only usage routes, historical keys, request-ID matching and the unresolved account-level difference.
+
 ## Confirmed in conversation
 - Two Design a Solution iterations were reported complete.
 - AI Task `Supplier Invoice Extraction and Classification` created; JSON output intended, after an earlier tool-call configuration issue. Recheck saved settings.

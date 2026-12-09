@@ -192,6 +192,51 @@ def test_expenditure_separates_estimates_unpriced_and_workspace(tmp_path):
         assert {row["mode"] for row in data["expenditure"]} == {"batch", "direct"}
         assert other.get("/portal/analytics/expenditure").json()["totals"]["reported_minor"] == 167
         assert client.get("/portal/analytics/expenditure?start=2026-12-09").json()["totals"]["reported_minor"] is None
+        assert "usage_breakdown" not in data
+        overview = client.get("/portal/analytics/overview").json()
+        assert "usage_breakdown" not in overview
+        assert overview["totals"]["usage"] == data["totals"]
+        assert client.get("/portal/admin/usage").status_code == 403
+
+
+def test_admin_expenditure_breakdown_uses_one_ledger_scope(tmp_path):
+    app = create_portal(tmp_path)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        assert client.get("/portal/analytics/overview").status_code == 401
+        assert client.get("/portal/admin/usage").status_code == 401
+        admin = session(app, client, "admin", "admin")
+        with app.state.usage.connect() as db:
+            db.executemany("""INSERT INTO usage_attempts(attempt,workspace,account,job,model,source,mode,
+                day,created_at,state,estimate,reported,estimated_cost,role,total_tokens,request_id)
+                VALUES (?,?,?,?, 'fixture-model', 'portal', ?, '2026-12-08',1,?,0,?,?,?,?,?)""", [
+                ("admin-direct", admin["workspace"], admin["email"], 1, "direct",
+                 "reported", 231, None, "admin", 221, "fixture-a"),
+                ("admin-batch", admin["workspace"], admin["email"], 2, "batch",
+                 "unpriced", None, 81, "admin", 115, "fixture-b"),
+                ("reviewer-direct", "other", "other@example.test", 1, "direct",
+                 "reported", 102, None, "reviewer", 123, "fixture-c"),
+                ("reviewer-zero", "other", "other@example.test", 2, "direct",
+                 "reported", 0, None, "reviewer", 10, "fixture-d"),
+                ("reviewer-pending", "other", "other@example.test", 3, "direct",
+                 "uncertain", None, None, "reviewer", None, None),
+            ])
+        overview = client.get("/portal/analytics/overview").json()
+        usage = client.get("/portal/admin/usage").json()
+        scopes = overview["usage_breakdown"]
+        assert usage["usage_breakdown"] == scopes
+        assert scopes["platform"] == overview["totals"]["usage"]
+        assert scopes["platform"] == {
+            "reported_minor": 333, "estimated_minor": 81, "input_tokens": None, "output_tokens": None,
+            "total_tokens": 469, "direct_items": 3, "batch_items": 1, "unpriced_items": 1,
+        }
+        assert (scopes["admin"]["reported_minor"], scopes["admin"]["total_tokens"],
+                scopes["admin"]["unpriced_items"]) == (231, 336, 1)
+        assert (scopes["reviewer"]["reported_minor"], scopes["reviewer"]["total_tokens"],
+                scopes["reviewer"]["unpriced_items"]) == (102, 133, 0)
+        batch = client.get("/portal/admin/usage?mode=batch").json()["usage_breakdown"]
+        assert batch["platform"] == batch["admin"]
+        assert batch["platform"]["reported_minor"] is None
+        assert batch["reviewer"]["direct_items"] == batch["reviewer"]["batch_items"] == 0
 
 
 def test_scan_coverage_and_concurrent_read_during_claim(tmp_path):

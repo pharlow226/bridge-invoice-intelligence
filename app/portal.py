@@ -35,7 +35,7 @@ from app.job_repository import InvoiceJobRepository
 from app.main import PUBLIC, app as public_app
 from app.operator_requests import ACTIONS, REVIEWER_PROCESS, OperatorRequests
 from app.portal_accounts import PortalAccounts
-from app.portal_analytics import WorkspaceAnalytics, usage_totals
+from app.portal_analytics import WorkspaceAnalytics, usage_breakdown, usage_totals
 from app.processing_engine import ProcessingEngine
 from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag
@@ -403,7 +403,11 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     @portal.get("/portal/analytics/overview")
     def analytics_overview(request: Request):
         session = identity(request)
-        return analytics(session).overview(analytics_usage(session))
+        rows = analytics_usage(session)
+        overview = analytics(session).overview(rows)
+        if session["role"] == "admin":
+            overview["usage_breakdown"] = usage_breakdown(rows)
+        return overview
 
     @portal.get("/portal/analytics/expenditure")
     def analytics_expenditure(request: Request, period: str = "all", model: str = "", source: str = "",
@@ -746,7 +750,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                                             start_date=start, end_date=end)
         except ValueError:
             raise HTTPException(422, "Invalid expenditure period.") from None
-        return {"control": {"paused": usage.summary()["paused"]}, "currency": "NGN", **expenditure}
+        return {"control": {"paused": usage.summary()["paused"]}, "currency": "NGN", **expenditure,
+                "usage_breakdown": usage_breakdown(expenditure["expenditure"])}
 
     @portal.post("/portal/admin/demo-control")
     def demo_control(request: Request, command: DemoControl):
