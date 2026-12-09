@@ -171,9 +171,10 @@ class DemoRun:
                         self._record_usage(job, outcome)
                         self._route(folders, job, row["file_id"], row["sha256"], outcome["decision"]["folder"])
                     elif row["state"] == "queued":
-                        self._process(folders, row["file_id"], row["sha256"], uuid4().hex, bridge,
-                                      portal_upload=self.jobs.first_source(job) == "portal")
-                        processed += 1
+                        processed += bool(self._process(
+                            folders, row["file_id"], row["sha256"], uuid4().hex, bridge,
+                            portal_upload=self.jobs.first_source(job) == "portal",
+                        ))
                 except Exception:
                     self.jobs.trace(f"drive-queue:{job}", "failure", job=job,
                                     source="drive", status="failed", code="DRIVE_QUEUE_ITEM_FAILED")
@@ -279,6 +280,7 @@ class DemoRun:
             return
         self._record_usage(job_id, outcome)
         self._route(folders, job_id, file_id, digest, outcome["decision"]["folder"])
+        return True
 
     def _record_usage(self, job_id, outcome):
         if self.usage is not None and "completed_at" in outcome:

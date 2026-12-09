@@ -14,13 +14,18 @@ ACTIONS = {
     "batch_poll": "Poll active batches now",
     "health": "Refresh integration health",
 }
+REVIEWER_PROCESS = "reviewer_portal"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS operator_requests(
  id TEXT PRIMARY KEY, action TEXT NOT NULL, workspace TEXT NOT NULL, account TEXT NOT NULL,
  state TEXT NOT NULL, requested INTEGER NOT NULL, started INTEGER, finished INTEGER, count INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS operator_active_action
- ON operator_requests(action) WHERE state IN ('queued','running');
+ ON operator_requests(action)
+ WHERE state IN ('queued','running') AND action!='reviewer_portal';
+CREATE UNIQUE INDEX IF NOT EXISTS reviewer_active_workspace ON operator_requests(workspace)
+ WHERE state IN ('queued','running') AND action='reviewer_portal';
 """
 
 
@@ -30,6 +35,13 @@ class OperatorRequests:
         with closing(self.connect()) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA + SCAN_SCHEMA)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                index = db.execute("SELECT sql FROM sqlite_master WHERE name='operator_active_action'").fetchone()
+                if "reviewer_portal" not in index["sql"]:
+                    db.execute("DROP INDEX operator_active_action")
+                    db.execute("""CREATE UNIQUE INDEX operator_active_action ON operator_requests(action)
+                        WHERE state IN ('queued','running') AND action!='reviewer_portal'""")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=5)
@@ -37,13 +49,14 @@ class OperatorRequests:
         return db
 
     def enqueue(self, action, session, now):
-        if action not in ACTIONS:
+        if action not in ACTIONS and action != REVIEWER_PROCESS:
             raise ValueError("Unknown operation")
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT id,workspace FROM operator_requests WHERE action=? AND state IN ('queued','running')",
-                (action,),
+                "SELECT id,workspace FROM operator_requests WHERE action=? AND state IN ('queued','running') "
+                "AND (? != 'reviewer_portal' OR workspace=?)",
+                (action, action, session["workspace"]),
             ).fetchone()
             if row:
                 return (row["id"] if row["workspace"] == session["workspace"] else None), False

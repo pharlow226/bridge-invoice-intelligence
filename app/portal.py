@@ -33,7 +33,7 @@ from app.invoice_interpretation import interpret_invoice
 from app.execution_events import safe_identifier, stamp, triggered
 from app.job_repository import InvoiceJobRepository
 from app.main import PUBLIC, app as public_app
-from app.operator_requests import ACTIONS, OperatorRequests
+from app.operator_requests import ACTIONS, REVIEWER_PROCESS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.portal_analytics import WorkspaceAnalytics, usage_totals
 from app.processing_engine import ProcessingEngine
@@ -688,23 +688,38 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     @portal.post("/portal/admin/operations/{action}", status_code=202)
     def request_operation(request: Request, action: str):
         session = identity(request, write=True, admin=True)
-        runtime = worker_status()
         if action not in ACTIONS:
             raise HTTPException(404, "Operation not found.")
+        return enqueue_operation(session, action)
+
+    @portal.post("/portal/process-now", status_code=202)
+    def process_now(request: Request):
+        session = identity(request, write=True)
+        return enqueue_operation(session, REVIEWER_PROCESS if session["role"] == "reviewer" else "portal")
+
+    def enqueue_operation(session, action):
+        runtime = worker_status()
         if not flag(os.environ, "MANUAL_TRIGGER_ENABLED") or (
             runtime.get("online") and not runtime.get("manual_enabled")
         ):
             raise HTTPException(409, {"code": "MANUAL_DISABLED", "message": "Manual operations are disabled."})
         if not runtime.get("online"):
             raise HTTPException(409, {"code": "WORKER_OFFLINE", "message": "The private worker is offline. Refresh its status."})
-        if not runtime.get("operations", {}).get(action, {}).get("enabled"):
+        if not runtime.get("operations", {}).get("portal" if action == REVIEWER_PROCESS else action, {}).get("enabled"):
             raise HTTPException(409, {"code": "INTEGRATION_UNAVAILABLE",
                                       "message": "This integration is unavailable on the private worker."})
+        if action in {"portal", REVIEWER_PROCESS}:
+            records = [row for row in dashboard_documents(session, jobs(session))
+                       if row["mode"] == "direct" and not expired(session, row)]
+            if not any(row["state"] == "queued" for row in records):
+                active = next((row for row in records if row["state"] in {"claimed", "submitting"}), None)
+                if active:
+                    return {"execution": f"job:{active['job_id']}", "created": False}
         execution, created = requests.enqueue(action, session, clock())
         if execution is None:
             raise HTTPException(409, {"code": "ALREADY_RUNNING", "message": "This operation is already queued or running."})
         if created:
-            with triggered("manual", execution, role="admin", requested_at=stamp()):
+            with triggered("manual", execution, role=session["role"], requested_at=stamp()):
                 jobs(session).trace(execution, "manual_trigger", status="queued", once=True)
         return {"execution": execution, "created": created}
 

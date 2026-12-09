@@ -153,3 +153,9 @@ In authorized mode, the Drive worker accepts PDFs in the verified administrator 
 Direct and native batch admission reserve expected expenditure, one daily submission slot and one active slot per administrator job using a shared SQLite write transaction. The worker records a fenced submission intent before contacting Wekoya. Uncertain attempts retain their reservation and block the corresponding job from resubmission. An unpriced completion releases the active slot and holds its reservation toward the period budget. An actual matching receipt replaces that hold. The dashboard reports actual charges separately.
 
 The administrator batch path binds the canonical Drive file and saves its original before creating a durable batch intent. Polling correlates the saved remote batch and item IDs. Routing can resume from the saved result after a Drive failure or restart. A connect-only transport retry is bounded to one retry. Read timeouts, ambiguous HTTP responses and lost replies are reconciled without another submission.
+
+## On-demand queue processing and secret scoping
+
+Process Now stores a workspace-scoped operation for the existing scheduler. The administrator action invokes the same shared Drive drain as the automatic poll. The reviewer action selects only that reviewer's direct jobs and uses the same reviewer storage, atomic claims, quotas and ledger reservations. Neither request performs inference in the web process. Pending requests are reused and active jobs can open their existing execution trace. Scheduled batch jobs keep their batch mode.
+
+Coolify can add the resource environment file to every service. Explicit empty Compose environment values override that file for the Wekoya key in web and for the session secret and account passwords in worker. Google OAuth token mounts remain service-scoped. Reviewer storage OAuth is intentionally available in both services for staging and protected downloads.

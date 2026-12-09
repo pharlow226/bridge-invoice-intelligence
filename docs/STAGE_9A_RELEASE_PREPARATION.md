@@ -174,3 +174,20 @@ The nonbillable profile keeps all inference switches off and retains the Drive d
 The initial limits above are for the synthetic demonstration. A reservation is an admission estimate rather than a provider-enforced charge ceiling. Review the model tariff and supported document sizes before expanding beyond the synthetic corpus. Actual charges can exceed individual holds. A recorded overage stops subsequent admission when the remaining budget is insufficient. Review unresolved reservations, queue eligibility and provider usage before widening the limits. A confirmed connect-only failure permits one retry. Ambiguous provider responses require reconciliation.
 
 The hosted controlled runs used two direct submissions and one native batch item, totaling 3,332 tokens and NGN 2.90 in reported direct charges. The batch charge was unavailable. Each same-byte replay reused its canonical job without another charge. Jobs 2 and 4 remain queued. Their existing scoped originals match synthetic fixtures invoice-018 and invoice-016, pass PDF admission and have completed Gmail checkpoints. Each is a direct-mode candidate after approval. Historical direct observations suggest NGN 1.45–1.74 each. This is a planning estimate.
+
+## 9 December 2026 hosted continuous activation
+
+Coolify ran commit 58a8a8d with both services healthy and zero restarts. A value comparison without logging credentials matched all 73 settings in both containers. This exposes an outstanding service-scoping defect: the web environment also received the Wekoya key. Verify per-service scoping and rotate the key after correcting it. The check did not establish external disclosure.
+
+The normal worker routed administrator jobs 2 and 4 to the verified Drive Human Review folder. Each returned 16 extracted fields. Job 2 lacked due-date and tax detail and its printed arithmetic could not be checked. Job 4 failed the tax comparison. Job 2 used 1,102 tokens and reported NGN 1.51. Job 4 used 1,143 tokens and reported NGN 1.67. Both NGN 7 reservations settled to their reported charges. The ledger contains five attempts and 5,577 tokens, with NGN 6.08 reported and one earlier unpriced native batch. There are no pending reservations.
+
+Durable scheduled Drive and Gmail scans completed approximately five minutes apart. The manual Drive and Gmail scans and the portal Process Now operation completed. The portal operation ran against an empty eligible queue. Code inspection confirms that the portal action skips the shared administrator Drive queue. That queue drains through a separate five-second worker task. Demonstration of a button causing new shared administrator inference remains outstanding. Administrator and reviewer duplicate uploads reused job 1 in their own workspaces. Usage remained unchanged across the administrator manual/replay checks. Reviewer access to administrator operations returned 403 and to the administrator document returned 404.
+
+## Wekoya key rotation after service isolation
+
+Confirm that the deployment sets an empty Wekoya key value for web and a nonempty value for worker. Confirm web has no administrator credential mount and inspect image environment and history for exact secret values without showing them. Keep all secret entries runtime-only.
+
+1. Create a replacement key in Wekoya and keep the current key active.
+2. Update the existing Wekoya key entry in the ignored deployment profiles through a local editor. Import the complete active profile through secured Coolify Developer View and redeploy. Keep the current billing switches as approved.
+3. Verify that the web service receives no key value, the worker has the replacement, and both services are healthy. Confirm worker authentication through a separately approved synthetic reviewer test if it has not been established through a supported nonbillable check.
+4. Revoke the previous key only after replacement verification. Do not copy either value into Git, logs or chat.

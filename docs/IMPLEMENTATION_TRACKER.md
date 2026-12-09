@@ -319,3 +319,7 @@ On 9 December 2026, the production Drive journal was bound to the seven existing
 Authorized-source PDF admission, shared administrator budget reservations, and exact-byte batch fencing are implemented. Controlled hosted evidence on the previous build includes 3 routed source jobs, 3,332 tokens, NGN 2.90 reported and one unpriced batch item. Administrator jobs 2 and 4 passed a read-only admission preflight and remain queued. The continuous worker deployment retains disabled inference switches pending approval. See the [continuous processing runbook](STAGE_9A_RELEASE_PREPARATION.md#continuous-administrator-processing).
 
 The full local regression suite passed 170 tests. Added coverage includes competing administrator reservations, daily and monthly limits, uncertain holds, later actual-charge reconciliation, bounded source admission and restart-safe batch routing.
+
+Hosted continuous activation on 9 December 2026 produced two automatically routed administrator invoices. See the [hosted evidence and remaining issues](STAGE_9A_RELEASE_PREPARATION.md#9-december-2026-hosted-continuous-activation).
+
+On-demand execution now uses the shared administrator Drive drain and a workspace-scoped reviewer queue operation. Compose explicitly clears the Wekoya key in web and web authentication values in worker. Hosted release verification and provider key rotation remain separate steps.

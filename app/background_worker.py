@@ -27,7 +27,7 @@ from app.gmail_intake import GmailIntake
 from app.invoice_contract import CATEGORIES
 from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
-from app.operator_requests import ACTIONS, OperatorRequests
+from app.operator_requests import ACTIONS, REVIEWER_PROCESS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.portal_drive_intake import handoff_portal
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
@@ -80,11 +80,12 @@ class Scheduler:
         return None
 
     def _operation(self, item, stage, *, status="completed", code=None, count=None, duration=None):
-        path = workspace_database(self.root, item["workspace"], "admin")
+        role = "reviewer" if item["action"] == REVIEWER_PROCESS else "admin"
+        path = workspace_database(self.root, item["workspace"], role)
         path.parent.mkdir(parents=True, exist_ok=True)
         repo = InvoiceJobRepository(path)
         repo.trace(item["id"], stage, status=status, code=code, duration=duration, once=True,
-                   metadata={"trigger": "manual", "initiator_role": "admin", "trigger_id": item["id"],
+                   metadata={"trigger": "manual", "initiator_role": role, "trigger_id": item["id"],
                              "requested_at": item["requested"] * 1000, "count": count,
                              "execution_started_at": item["started"] * 1000 if item["started"] else None,
                              "queue_wait_ms": ((item["started"] - item["requested"]) * 1000
@@ -97,17 +98,23 @@ class Scheduler:
         if item is None:
             return
         action = item["action"]
-        run = self.tasks.get(action)
+        run = self.tasks.get("portal" if action == REVIEWER_PROCESS else action)
+        role = "reviewer" if action == REVIEWER_PROCESS else "admin"
         self._operation(item, "manual_trigger", status="queued")
         self._operation(item, "operation_running", status="running")
         start = stamp()
         count = None
         try:
-            with triggered("manual", item["id"], role="admin", requested_at=item["requested"] * 1000,
+            with triggered("manual", item["id"], role=role, requested_at=item["requested"] * 1000,
                            started_at=item["started"] * 1000):
                 if action == "health":
                     # Refresh local runtime evidence without probing private inboxes or sending Bridge requests.
                     count = sum(row.get("status") == "ok" for row in previous.values())
+                elif run is not None and action in {"portal", REVIEWER_PROCESS}:
+                    if role == "admin" and "drive_queue" in self.tasks and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
+                        count = self.tasks["drive_queue"][1]()
+                    else:
+                        count = run[1](workspace=item["workspace"], role=role)
                 elif run is not None:
                     with self.scan_history.observe(item["id"], item["workspace"], action, "manual"):
                         count = run[1]()
@@ -263,9 +270,11 @@ class PortalQueue:
                     count += storage.expire(jobs, item, settled=settled)
         return count
 
-    def process(self, bridge):
+    def process(self, bridge, *, workspace=None, role=None):
         self.recover()
         for account, jobs in self.jobs():
+            if workspace is not None and (account["workspace"] != workspace or account["role"] != role):
+                continue
             if account["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
                 continue  # Centralized uploads go through the Drive handoff and shared queue.
             for item in reversed(jobs.portal_documents()):
@@ -367,12 +376,12 @@ def tasks_for(root, settings, bridge):
 
     tasks["daily_report"] = (None, daily_report)
     if bridge is not None and flag(os.environ, "WORKER_DIRECT_ENABLED"):
-        def process_queue():
+        def process_queue(*, workspace=None, role=None):
             # Keep a manual queue pass bounded on the single private worker.
             limit = 3 if (TRIGGER.get() or {}).get("trigger") == "manual" else 1
             processed = 0
             for _ in range(limit):
-                count = queue.process(bridge)
+                count = queue.process(bridge, workspace=workspace, role=role)
                 if not count:
                     break
                 processed += count

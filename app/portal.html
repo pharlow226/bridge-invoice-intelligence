@@ -292,7 +292,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <button id="uploadSubmit">Process now</button>
 <button type="button" id="sample">Queue synthetic sample</button>
 </form></section>
-<section id="invoicePanel" hidden><div class="row"><h2 id="invoicePanelTitle">Invoices</h2><a href="/portal/report">Download CSV</a></div>
+<section id="invoicePanel" hidden><div class="row"><h2 id="invoicePanelTitle">Invoices</h2><button type="button" id="processQueued">Process Now</button><a href="/portal/report">Download CSV</a></div>
 <form id="filter"><label>Supplier, filename or invoice number <input name="q" type="search"></label><label>Status
 <select name="status"><option value="">All states</option><option>queued</option><option>claimed</option>
 <option>submitting</option><option>uncertain</option><option>extracted</option><option>routed</option></select></label>
@@ -1103,6 +1103,16 @@ async function loadOperations(){
   }));
   syncPages();
 }
+find("processQueued").onclick=async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
+  try{
+    const result=await api("process-now",{method:"POST"});
+    message(result.created?"Processing requested.":"Showing the operation already in progress.");
+    await openInspector(result.execution,button);
+  }catch(error){message(error.message)}
+  finally{button.disabled=false}
+};
 async function load({background=false}={}){
   const params=new URLSearchParams(new FormData(find("filter")));
   params.set("offset",offset);

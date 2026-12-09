@@ -5,11 +5,12 @@ import json
 from pathlib import Path
 from unittest.mock import Mock
 
+import httpx
 from fastapi.testclient import TestClient
 
 from app import background_worker
 from app.background_worker import PortalQueue, Scheduler, tasks_for
-from app.bridge_client import BridgeError, BridgeResult
+from app.bridge_client import BridgeClient, BridgeError, BridgeResult
 from app.drive_client import FOLDER_NAMES
 from app.drive_state import DriveState
 from app.job_repository import InvoiceJobRepository
@@ -82,6 +83,70 @@ def drive_setup(tmp_path, monkeypatch):
     monkeypatch.setenv("ADMIN_SHARED_DRIVE_QUEUE", "true")
     monkeypatch.setattr(background_worker.DriveClient, "from_environment", lambda: drive)
     return drive, state
+
+
+def test_manual_process_now_routes_shared_admin_and_scoped_reviewer_jobs(tmp_path, monkeypatch):
+    from app.operator_requests import OperatorRequests
+    from app.portal_accounts import PortalAccounts
+
+    drive, state = drive_setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORKER_DIRECT_ENABLED", "true")
+    monkeypatch.setenv("MANUAL_TRIGGER_ENABLED", "true")
+    settings = RuntimeSettings(admin_password=PASSWORD, demo_password=PASSWORD, live_inference=True)
+    app = create_portal(tmp_path, settings=settings)
+    accounts = PortalAccounts(tmp_path / "accounts.sqlite")
+    accounts.provision("other@example.test", PASSWORD, "reviewer")
+    by_email = {a["email"]: dict(a) for a in accounts.workspaces()}
+    admin, reviewer, other = (by_email[e] for e in (settings.admin_email, settings.demo_email, "other@example.test"))
+    for account in (reviewer, other):
+        path = tmp_path / account["workspace"] / "jobs.sqlite"
+        path.parent.mkdir(exist_ok=True)
+        InvoiceJobRepository(path).register_document(
+            "portal", "upload", "1", PDF, filename="synthetic.pdf")
+    drive.files["incoming"] = INBOX
+    calls = []
+
+    def provider(request):
+        calls.append(request)
+        return httpx.Response(200, json={"id": f"mock-{len(calls)}", "choices": [
+            {"finish_reason": "stop", "message": {"content": "{}"}}
+        ]})
+
+    http = httpx.Client(transport=httpx.MockTransport(provider))
+    bridge = BridgeClient(client=http, api_key="mock", base_url="https://bridge.example/v1",
+                          model="mock", prompt="extract")
+    tasks = tasks_for(tmp_path, settings, bridge)
+    assert tasks["drive"][1]() == 1
+    worker = Scheduler(tmp_path, tasks, scheduled=False, manual=True)
+    ops = OperatorRequests(tmp_path / "operator.sqlite")
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        headers = login(client, settings.demo_email)
+        # Seed an online heartbeat without running the normal queue poll first.
+        (tmp_path / "worker-status.json").write_text(json.dumps({
+            "heartbeat": int(worker.clock()), "fresh_seconds": 300, "manual_enabled": True,
+            "operations": {"portal": {"enabled": True}},
+            "tasks": {name: {"attempted_at": worker.clock()} for name in ("portal", "drive_queue")},
+        }))
+        assert client.post("/portal/admin/operations/drive", headers=headers).status_code == 403
+        response = client.post("/portal/process-now", headers=headers)
+        assert response.status_code == 202
+        reference = response.json()["execution"]
+        assert client.post("/portal/process-now", headers=headers).json() == {
+            "execution": reference, "created": False}
+        # A manual reviewer request can proceed while both automatic drains are not due.
+        worker.tick()
+        assert len(calls) == 1
+        assert client.get("/portal/traces/" + reference).json()["operation"]["state"] == "completed"
+        assert InvoiceJobRepository(tmp_path / other["workspace"] / "jobs.sqlite").trace_summary(1)["state"] == "queued"
+        assert drive.files["incoming"] == INBOX
+        request, _ = ops.enqueue("portal", admin, worker.clock())
+        worker.tick()
+        assert ops.get(request, admin["workspace"])["state"] == "completed"
+        assert drive.files["incoming"] == FAILED
+        assert len(calls) == 2
+        assert client.get("/portal/traces/" + request).status_code == 404
+    http.close()
+    assert InvoiceJobRepository(state.with_suffix(".sqlite")).trace_summary(1)["state"] == "routed"
 
 
 def test_scheduled_drive_without_browser_and_later_admin_result(tmp_path, monkeypatch):
