@@ -69,7 +69,6 @@ GOOGLE_DRIVE_OAUTH_TOKEN_FILE=/run/credentials/drive-oauth-token.json
 | `WEKOYA_BASE_URL` | Optional. The adapter defaults to the HTTPS Bridge API base shown above. |
 | `GOOGLE_DRIVE_ROOT_ID`, `GOOGLE_DRIVE_AUTH_MODE`, `GOOGLE_DRIVE_OAUTH_TOKEN_FILE` | Required for the OAuth Drive adapter. |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Leave unset in OAuth mode. The current adapter uses it only in service-account mode. |
-| `SQLITE_PATH=/data/invoices.db` | Reserved. The repository takes a path explicitly and no production worker reads this variable yet. |
 | `APP_TIMEZONE=Africa/Lagos` and the interval/cron placeholders | Reserved. No deployed code reads them yet. |
 | Scheduler, Gmail and application environment | No supported enable/disable or environment-mode variables exist. The public startup command never starts these components. |
 

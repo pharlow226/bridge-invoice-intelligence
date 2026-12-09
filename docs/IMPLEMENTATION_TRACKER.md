@@ -325,3 +325,7 @@ Hosted continuous activation on 9 December 2026 produced two automatically route
 On-demand execution now uses the shared administrator Drive drain and a workspace-scoped reviewer queue operation. The hosted Compose overrides did not defeat Coolify’s shared environment injection. The worker now reads a mounted Wekoya key, and the updated Coolify profiles leave the shared value blank. Hosted scope verification and provider key rotation remain separate steps.
 
 The final local suite passed 172 tests. The hosted manual check exposed a missing processing mode in canonical Drive rows. Regression coverage now exercises Process Now through the authenticated administrator endpoint with a Drive-backed job, plus mounted-key precedence and missing-file failure.
+
+On 9 December 2026 the replacement Wekoya key passed authenticated, non-inference model discovery and was staged for worker startup. The coordinated release also moves portal authentication to a web-only mounted file. Global expenditure controls are absent. Account-level provider usage and hosted ledger figures have not been reconciled by provider request ID.
+
+The full local suite passed 173 tests, including replacement passwords, old session invalidation and preserved workspace identifiers. The final Coolify profiles contain 72 runtime-only settings each. SQLITE_PATH was removed because no application entry point reads it.

@@ -31,16 +31,19 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.portal
-    command: ["python", "-m", "app.portal", "--origin", "https://bridge.faloyesamuel.com", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["python", "-m", "app.portal", "--origin", "https://bridge.faloyesamuel.com", "--host", "0.0.0.0", "--port", "8000", "--auth-file", "/run/portal-auth/auth.json"]
     environment:
       <<: *reviewer
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
-      SESSION_SECRET: ${SESSION_SECRET:?Configure a private runtime session secret}
       SESSION_EXPIRY_HOURS: ${SESSION_EXPIRY_HOURS:-8}
     expose: ["8000"]
     volumes:
       - state:/data
+      - type: bind
+        source: /var/lib/bridge-invoice/portal-auth
+        target: /run/portal-auth
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${REVIEWER_OAUTH_HOST_DIR:-/var/lib/bridge-invoice/reviewer-credentials}
         target: /run/reviewer-credentials

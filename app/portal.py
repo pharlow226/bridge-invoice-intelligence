@@ -752,6 +752,7 @@ def main():
     parser.add_argument("--origin", default=LOCAL_ORIGIN)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--auth-file", type=Path)
     parser.add_argument("--provision", choices=("admin", "reviewer"))
     parser.add_argument("--email")
     args = parser.parse_args()
@@ -759,7 +760,10 @@ def main():
     receipt = ROOT / "data/bridge-smoke-invoice-001.json"
     if args.host != "127.0.0.1" and not args.origin.startswith("https://"):
         parser.error("Public binding requires an HTTPS portal origin.")
-    portal = create_portal(args.root, origin=args.origin, settings=RuntimeSettings.from_env(),
+    settings = RuntimeSettings.from_env()
+    if args.auth_file is not None:
+        settings = settings.with_portal_auth(args.auth_file)
+    portal = create_portal(args.root, origin=args.origin, settings=settings,
                            pilot_receipt=receipt if receipt.is_file() else None)
     if args.provision:
         if not args.email:

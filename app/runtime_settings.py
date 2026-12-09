@@ -1,7 +1,8 @@
 """Runtime settings for the isolated reviewer portal and billing admissions."""
 
 import os
-from dataclasses import dataclass, field
+import json
+from dataclasses import dataclass, field, replace
 from zoneinfo import ZoneInfo
 
 
@@ -54,6 +55,22 @@ class RuntimeSettings:
     admin_max_concurrent: int = 1
     admin_reserve_kobo: int = 700
     daily_report_cron: str = "55 23 * * *"
+
+    def with_portal_auth(self, path):
+        """Load web-only credentials without falling back to shared environment values."""
+        try:
+            credentials = json.loads(path.read_text(encoding="utf-8"))
+            admin = credentials["ADMIN_PASSWORD"]
+            reviewer = credentials["DEMO_PASSWORD"]
+            secret = credentials["SESSION_SECRET"]
+            if not all(isinstance(value, str) for value in (admin, reviewer, secret)):
+                raise ValueError
+            if not (16 <= len(admin) <= 256 and 16 <= len(reviewer) <= 256
+                    and admin != reviewer and len(secret) >= 32):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ValueError("Invalid or unavailable web authentication file") from None
+        return replace(self, admin_password=admin, demo_password=reviewer, session_secret=secret)
 
     @classmethod
     def from_env(cls, env=None):

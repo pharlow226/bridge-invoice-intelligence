@@ -195,3 +195,11 @@ After service isolation is verified:
 4. Revoke the previous key only after replacement verification. Keep both values out of Git, logs and chat.
 
 The earlier runtime audit also found the portal passwords and session secret in the worker environment. They remain a separate service-scoping issue. The administrator Google OAuth files are already on a worker-only bind mount. The reviewer token is shared intentionally for worker staging and web PDF retrieval.
+
+## Coordinated portal credential cutover
+
+Store the web authentication JSON in /var/lib/bridge-invoice/portal-auth/auth.json with root:10001 ownership and mode 0440. The parent directory is 0750. The web container mounts it read-only and selects it explicitly at startup. The worker does not mount that directory. Leave ADMIN_PASSWORD, DEMO_PASSWORD, SESSION_SECRET and WEKOYA_API_KEY empty in the complete Coolify profiles and retain their runtime-only directives. Local development still loads the populated private .env.
+
+Import and save the final profile through secured Coolify Developer View. Saving updates stored configuration. Keep the current containers running and wait for publication authorization. Do not click Restart or Redeploy on the old code, whose Compose definition still requires a shared session secret. The subsequent GitHub deployment must use the new Compose definition. Startup rotates passwords against the existing SQLite account records and invalidates old sessions. Verify both logins and the credential mount boundaries after the rollout.
+
+Application usage comes from one SQLite ledger. The current hosted snapshot contains 5 attempts, 5,577 tokens and NGN 6.08 in provider-reported charges, with one unpriced batch item. The Wekoya screenshots show NGN 25.98 across 11 account requests in 30 days and NGN 12.68 on the previous key. The periods and request IDs are not matched. Historic local canaries recorded NGN 4.86 and are separate evidence. Administrator budget enforcement and reviewer quota enforcement remain separate. Proposed platform-wide and reviewer monetary controls require implementation and approval.

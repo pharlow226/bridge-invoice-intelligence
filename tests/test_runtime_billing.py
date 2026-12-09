@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
@@ -118,6 +119,39 @@ def test_configuration_rotation_admin_role_and_kill_switch(tmp_path):
     assert app2.state.usage.summary()["paused"]
     stored = (root / "accounts.sqlite").read_bytes()
     assert not any(secret.encode() in stored for secret in (settings.admin_password, settings.demo_password))
+
+
+def test_web_auth_file_rotates_both_existing_accounts_without_recreating_workspaces(tmp_path):
+    root = tmp_path / "portal"
+    original = RuntimeSettings(admin_password="original-admin-fixture", demo_password="original-demo-fixture",
+                               session_secret="a" * 40)
+    old_app = create_portal(root, settings=original)
+    accounts = [dict(row) for row in old_app.state.accounts.workspaces()]
+    headers = {"origin": LOCAL_ORIGIN}
+    with TestClient(old_app, base_url=LOCAL_ORIGIN) as client:
+        assert client.post("/portal/login", headers=headers, json={
+            "email": original.demo_email, "password": original.demo_password,
+        }).status_code == 204
+        old_cookie = client.cookies.get("invoice_session")
+    path = tmp_path / "auth.json"
+    path.write_text(json.dumps({"ADMIN_PASSWORD": "replacement-admin-fixture",
+                                "DEMO_PASSWORD": "replacement-demo-fixture", "SESSION_SECRET": "b" * 40}))
+    new = RuntimeSettings().with_portal_auth(path)
+    app = create_portal(root, settings=new)
+    assert [dict(row) for row in app.state.accounts.workspaces()] == accounts
+    assert app.state.accounts.session(old_cookie) is None
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        for email, before, after in ((new.admin_email, original.admin_password, new.admin_password),
+                                      (new.demo_email, original.demo_password, new.demo_password)):
+            assert client.post("/portal/login", headers=headers, json={
+                "email": email, "password": before,
+            }).status_code == 401
+            assert client.post("/portal/login", headers=headers, json={
+                "email": email, "password": after,
+            }).status_code == 204
+    path.unlink()
+    with pytest.raises(ValueError, match="web authentication file"):
+        new.with_portal_auth(path)
 
 
 def test_guarded_engine_records_usage_and_never_submits_twice(ledger, tmp_path):
