@@ -34,8 +34,6 @@ services:
     command: ["python", "-m", "app.portal", "--origin", "https://bridge.faloyesamuel.com", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: *reviewer
-      # Explicit values override Coolify's shared runtime env_file.
-      WEKOYA_API_KEY: ""
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:?Configure a private runtime session secret}
@@ -68,10 +66,7 @@ services:
       WORKER_DIRECT_ENABLED: ${WORKER_DIRECT_ENABLED:-false}
       WORKER_DRIVE_INFERENCE_ENABLED: ${WORKER_DRIVE_INFERENCE_ENABLED:-false}
       WORKER_BATCH_PDF_VERIFIED: ${WORKER_BATCH_PDF_VERIFIED:-false}
-      ADMIN_PASSWORD: ""
-      DEMO_PASSWORD: ""
-      SESSION_SECRET: ""
-      WEKOYA_API_KEY: ${WEKOYA_API_KEY:-}
+      WEKOYA_API_KEY_FILE: /run/credentials/wekoya-api-key
       WEKOYA_BASE_URL: ${WEKOYA_BASE_URL:-https://wekoya-api.wekoya.tech/v1}
       WEKOYA_MODEL: ${WEKOYA_MODEL:-}
       GOOGLE_DRIVE_AUTH_MODE: ${GOOGLE_DRIVE_AUTH_MODE:-oauth}

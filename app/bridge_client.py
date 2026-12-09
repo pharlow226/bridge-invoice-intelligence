@@ -66,9 +66,19 @@ class BridgeClient:
 
     @classmethod
     def from_environment(cls, client: httpx.Client, prompt: str) -> "BridgeClient":
+        # Hosted Compose supplies the key through a worker-only read-only mount.
+        key_file = os.getenv("WEKOYA_API_KEY_FILE")
+        if key_file:
+            from pathlib import Path
+            try:
+                api_key = Path(key_file).read_text(encoding="utf-8").strip()
+            except OSError:
+                raise ValueError("Worker Wekoya credential file is unavailable") from None
+        else:
+            api_key = os.getenv("WEKOYA_API_KEY", "")
         return cls(
             client=client,
-            api_key=os.getenv("WEKOYA_API_KEY", ""),
+            api_key=api_key,
             base_url=os.getenv("WEKOYA_BASE_URL") or DEFAULT_BASE_URL,
             model=os.getenv("WEKOYA_MODEL", ""),
             prompt=prompt,

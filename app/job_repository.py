@@ -294,7 +294,7 @@ class InvoiceJobRepository:
             rows = db.execute(
                 """SELECT 'drive-job:' || j.id AS document_id,
                           COALESCE(w.name,'Drive invoice #' || j.id) AS filename,j.id AS job_id,
-                          j.state,j.request_id,j.cost_ngn,
+                          j.state,j.request_id,j.cost_ngn,COALESCE(m.mode,'direct') AS mode,
                           (SELECT datetime(MIN(started_ms) / 1000, 'unixepoch')
                            FROM execution_events WHERE job=j.id) AS created_at,
                           EXISTS (SELECT 1 FROM administrator_drive_originals a WHERE a.job_id=j.id)
@@ -304,6 +304,7 @@ class InvoiceJobRepository:
                               AS source
                    FROM invoice_jobs j
                    LEFT JOIN demo_work w ON w.job_id=j.id
+                   LEFT JOIN portal_processing_modes m ON m.job_id=j.id
                    LEFT JOIN processing_outcomes p ON p.job_id=j.id
                    LEFT JOIN imported_receipts r ON r.job_id=j.id
                    WHERE EXISTS (SELECT 1 FROM drive_sightings s WHERE s.job_id=j.id)

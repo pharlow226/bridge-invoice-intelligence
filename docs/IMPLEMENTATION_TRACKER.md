@@ -322,4 +322,6 @@ The full local regression suite passed 170 tests. Added coverage includes compet
 
 Hosted continuous activation on 9 December 2026 produced two automatically routed administrator invoices. See the [hosted evidence and remaining issues](STAGE_9A_RELEASE_PREPARATION.md#9-december-2026-hosted-continuous-activation).
 
-On-demand execution now uses the shared administrator Drive drain and a workspace-scoped reviewer queue operation. Compose explicitly clears the Wekoya key in web and web authentication values in worker. Hosted release verification and provider key rotation remain separate steps.
+On-demand execution now uses the shared administrator Drive drain and a workspace-scoped reviewer queue operation. The hosted Compose overrides did not defeat Coolify’s shared environment injection. The worker now reads a mounted Wekoya key, and the updated Coolify profiles leave the shared value blank. Hosted scope verification and provider key rotation remain separate steps.
+
+The final local suite passed 172 tests. The hosted manual check exposed a missing processing mode in canonical Drive rows. Regression coverage now exercises Process Now through the authenticated administrator endpoint with a Drive-backed job, plus mounted-key precedence and missing-file failure.

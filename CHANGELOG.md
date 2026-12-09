@@ -4,7 +4,7 @@
 
 ### 2026-12-09
 
-- Scope Process Now to the administrator shared queue or the signed-in reviewer workspace. Isolate runtime Wekoya and portal authentication credentials by service.
+- Scope Process Now to the administrator shared queue or the signed-in reviewer workspace. Move the hosted Wekoya key to the worker-only credential mount.
 
 - Add authorized-source administrator PDF admission and shared expenditure reservations for direct and native batch work. Verify saved batch bytes at submission and cover restart-safe Drive routing.
 - Initialize a fresh Drive journal from verified existing workflow folders before administrator discovery.

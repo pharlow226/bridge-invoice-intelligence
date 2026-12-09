@@ -185,9 +185,13 @@ Durable scheduled Drive and Gmail scans completed approximately five minutes apa
 
 ## Wekoya key rotation after service isolation
 
-Confirm that the deployment sets an empty Wekoya key value for web and a nonempty value for worker. Confirm web has no administrator credential mount and inspect image environment and history for exact secret values without showing them. Keep all secret entries runtime-only.
+Coolify applied the shared resource value to both services despite the attempted Compose overrides. Use the existing worker-only read-only mount instead. Install the current key at `/var/lib/bridge-invoice/credentials/wekoya-api-key` on the OCI host with owner `root:10001` and mode `0440`. Hosted Compose points `WEKOYA_API_KEY_FILE` at `/run/credentials/wekoya-api-key`. The complete updated Coolify profiles leave `WEKOYA_API_KEY` empty. Import the active final profile through secured Developer View, save, verify that the shared key field is empty, and redeploy. Verify both container environments, web mount scope, health and image metadata without logging values.
 
-1. Create a replacement key in Wekoya and keep the current key active.
-2. Update the existing Wekoya key entry in the ignored deployment profiles through a local editor. Import the complete active profile through secured Coolify Developer View and redeploy. Keep the current billing switches as approved.
-3. Verify that the web service receives no key value, the worker has the replacement, and both services are healthy. Confirm worker authentication through a separately approved synthetic reviewer test if it has not been established through a supported nonbillable check.
-4. Revoke the previous key only after replacement verification. Do not copy either value into Git, logs or chat.
+After service isolation is verified:
+
+1. Create a replacement key in Wekoya and leave the current key active.
+2. Atomically replace the worker-only key file over the established SSH connection. Preserve root:10001 ownership and mode 0440. Keep the shared Coolify key entry empty. The worker reads the key at startup, so redeploy after replacing the file.
+3. Verify the worker has the replacement and the web service has no key value or mount access. Verify authentication with a separately approved synthetic reviewer run if it has not been established through a supported nonbillable check.
+4. Revoke the previous key only after replacement verification. Keep both values out of Git, logs and chat.
+
+The earlier runtime audit also found the portal passwords and session secret in the worker environment. They remain a separate service-scoping issue. The administrator Google OAuth files are already on a worker-only bind mount. The reviewer token is shared intentionally for worker staging and web PDF retrieval.

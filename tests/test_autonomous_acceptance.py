@@ -69,6 +69,26 @@ def login(client, email):
     return {"origin": LOCAL_ORIGIN, "x-csrf-token": client.get("/portal/state").json()["csrf"]}
 
 
+def test_worker_reads_mounted_key_and_fails_closed_if_it_is_missing(tmp_path, monkeypatch):
+    import pytest
+
+    key_file = tmp_path / "worker-key"
+    key_file.write_text("mounted-mock-key\n")
+    monkeypatch.setenv("WEKOYA_API_KEY_FILE", str(key_file))
+    monkeypatch.setenv("WEKOYA_API_KEY", "obsolete-env-key")
+    monkeypatch.setenv("WEKOYA_MODEL", "mock")
+
+    def provider(request):
+        assert request.headers["Authorization"] == "Bearer mounted-mock-key"
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}]})
+
+    with httpx.Client(transport=httpx.MockTransport(provider)) as http:
+        BridgeClient.from_environment(http, "extract").complete(PDF, "application/pdf")
+        key_file.unlink()
+        with pytest.raises(ValueError, match="credential file is unavailable"):
+            BridgeClient.from_environment(http, "extract")
+
+
 def drive_setup(tmp_path, monkeypatch):
     drive = DriveDouble()
     state = tmp_path / "drive.json"
@@ -139,11 +159,15 @@ def test_manual_process_now_routes_shared_admin_and_scoped_reviewer_jobs(tmp_pat
         assert client.get("/portal/traces/" + reference).json()["operation"]["state"] == "completed"
         assert InvoiceJobRepository(tmp_path / other["workspace"] / "jobs.sqlite").trace_summary(1)["state"] == "queued"
         assert drive.files["incoming"] == INBOX
-        request, _ = ops.enqueue("portal", admin, worker.clock())
+        admin_headers = login(client, settings.admin_email)
+        response = client.post("/portal/process-now", headers=admin_headers)
+        assert response.status_code == 202
+        request = response.json()["execution"]
         worker.tick()
         assert ops.get(request, admin["workspace"])["state"] == "completed"
         assert drive.files["incoming"] == FAILED
         assert len(calls) == 2
+        login(client, settings.demo_email)
         assert client.get("/portal/traces/" + request).status_code == 404
     http.close()
     assert InvoiceJobRepository(state.with_suffix(".sqlite")).trace_summary(1)["state"] == "routed"
