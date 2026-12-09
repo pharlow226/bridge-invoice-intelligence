@@ -6,7 +6,7 @@ from collections import defaultdict
 from contextlib import closing, contextmanager
 from decimal import DecimalException, localcontext
 
-from app.execution_events import safe_identifier
+from app.execution_events import SCAN_RECHECK_SQL, safe_identifier
 from app.invoice_interpretation import decimal_value
 from app.invoice_policy import FAILED, PROCESSED, REVIEW
 
@@ -26,6 +26,13 @@ WITH portal_seen AS (
     SELECT DISTINCT job_id FROM drive_sightings WHERE :shared
 ), visible AS (
     SELECT j.id AS job_id,j.state,j.fence,
+           CASE WHEN :shared AND drive.job_id IS NOT NULL AND s.source IS NOT 'portal'
+                THEN 'drive-job:' || j.id ELSE COALESCE(d.document_id, 'drive-job:' || j.id) END AS document_id,
+           COALESCE(CASE WHEN s.source='portal' OR drive.job_id IS NULL THEN d.created_at END,
+                    (SELECT datetime(MIN(started_ms) / 1000, 'unixepoch')
+                     FROM execution_events WHERE job=j.id)) AS created_at,
+           seen.first_received,j.request_id,j.cost_ngn,
+           EXISTS (SELECT 1 FROM administrator_drive_originals a WHERE a.job_id=j.id) AS original_available,
            COALESCE(s.source,'unattributed') AS original_source,
            d.filename AS portal_filename,w.name AS drive_filename,
            CASE WHEN json_extract(p.outcome_json,'$.batch_id') IS NOT NULL THEN 'batch'
@@ -45,7 +52,8 @@ WITH portal_seen AS (
       AND (:cutoff IS NULL OR seen.first_received > :cutoff)
 ), invoices AS (
     SELECT job_id,state,mode,
-           CASE WHEN original_source='portal' THEN portal_filename ELSE drive_filename END AS filename,
+           CASE WHEN original_source='portal' THEN portal_filename
+                ELSE COALESCE(drive_filename,portal_filename,'Drive invoice #' || job_id) END AS filename,
            CASE WHEN original_source IN ('portal','drive','gmail') THEN original_source
                 ELSE 'unattributed' END AS source,
            json_extract(outcome,'$.decision.folder') AS destination,
@@ -95,7 +103,7 @@ def usage_totals(rows):
 
 def empty_metrics():
     return dict.fromkeys(("unique", "processed", "review", "failed", "queued", "active", "scheduled",
-                          "uncertain", "awaiting_batch", "duplicate_sightings"), 0)
+                          "uncertain", "awaiting_batch", "duplicate_sightings", "scan_rechecks"), 0)
 
 
 def record_amount(row):
@@ -122,6 +130,19 @@ class WorkspaceAnalytics:
     def __init__(self, path, *, shared=False, cutoff=None):
         self.path = path
         self.scope = {"shared": shared, "cutoff": cutoff}
+
+    def inventory(self):
+        """Canonical rows for the portal and CSV, including retained expiry placeholders."""
+        with read_db(self.path) as db:
+            if db is None:
+                return []
+            return [dict(row) for row in db.execute(JOBS + f"""
+                SELECT i.*,v.document_id,v.created_at,v.first_received,v.request_id,v.cost_ngn,
+                       v.original_available,
+                       (SELECT COUNT(*) FROM execution_events e WHERE e.job=i.job_id
+                        AND e.stage='duplicate' AND NOT ({SCAN_RECHECK_SQL})) AS duplicate_sightings
+                FROM invoices i JOIN visible v USING (job_id) ORDER BY i.job_id DESC
+            """, self.scope)]
 
     def overview(self, usage_rows):
         totals = empty_metrics()
@@ -168,13 +189,14 @@ class WorkspaceAnalytics:
                                 ) + 2
                                 number += previous
                             values[key][currency] = number
-                for row in db.execute(JOBS + """
-                    SELECT e.source,COUNT(*) AS count FROM execution_events e
+                for row in db.execute(JOBS + f"""
+                    SELECT e.source, CASE WHEN {SCAN_RECHECK_SQL} THEN 'scan_rechecks'
+                                     ELSE 'duplicate_sightings' END AS metric,COUNT(*) AS count FROM execution_events e
                     JOIN invoices i ON i.job_id=e.job
-                    WHERE e.stage='duplicate' GROUP BY e.source
+                    WHERE e.stage='duplicate' GROUP BY e.source,metric
                 """, self.scope):
-                    totals["duplicate_sightings"] += row["count"]
-                    channels.get(row["source"], channels["unattributed"])["duplicate_sightings"] += row["count"]
+                    totals[row["metric"]] += row["count"]
+                    channels.get(row["source"], channels["unattributed"])[row["metric"]] += row["count"]
         for source, metrics in (("all", totals), *channels.items()):
             metrics["values"] = {outcome: {currency: format(amount, "f")
                                           for currency, amount in values[source, outcome].items()}
@@ -194,6 +216,17 @@ class WorkspaceAnalytics:
         """, limit, offset, q=q, source=source, state=status, destination=destination)
         return page(rows, limit, offset)
 
+    def uploads(self, limit, offset):
+        rows = self.query("""
+            SELECT i.job_id,d.filename,d.created_at,i.mode,
+                   CASE WHEN i.source='portal' AND d.rowid=seen.first_row
+                        THEN 'original' ELSE 'duplicate' END AS category
+            FROM invoices i JOIN portal_documents d USING(job_id)
+            JOIN portal_seen seen USING(job_id)
+            ORDER BY d.rowid DESC LIMIT :size OFFSET :offset
+        """, limit, offset)
+        return page(rows, limit, offset)
+
     def active(self, limit, offset):
         rows = self.query("""
             SELECT i.*,e.stage,e.status AS stage_status,e.started_ms,e.completed_ms,
@@ -206,14 +239,16 @@ class WorkspaceAnalytics:
         """, limit, offset)
         return page(rows, limit, offset)
 
-    def duplicates(self, limit, offset, q, source):
+    def duplicates(self, limit, offset, q, source, category=""):
         rows = self.query(f"""
             SELECT i.job_id,i.filename,i.supplier_name,i.invoice_number,i.state,i.destination,
-                   i.source AS original_source,e.source AS encounter_source,e.started_ms,e.code
+                   i.source AS original_source,e.source AS encounter_source,e.started_ms,e.code,
+                   CASE WHEN {SCAN_RECHECK_SQL} THEN 'recheck' ELSE 'duplicate' END AS category
             FROM execution_events e JOIN invoices i ON i.job_id=e.job
             WHERE e.stage='duplicate' AND {SEARCH} AND (:source='' OR e.source=:source)
+              AND (:category='' OR :category=CASE WHEN {SCAN_RECHECK_SQL} THEN 'recheck' ELSE 'duplicate' END)
             ORDER BY e.id DESC LIMIT :size OFFSET :offset
-        """, limit, offset, q=q, source=source)
+        """, limit, offset, q=q, source=source, category=category)
         return page(rows, limit, offset)
 
     def history(self, limit, offset, q, source, mode, outcome, start_ms, end_ms, operator_path=None, workspace=None, status=""):

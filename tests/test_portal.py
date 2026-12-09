@@ -55,15 +55,19 @@ def test_workspace_isolation_dedup_and_persisted_pdf(portal, monkeypatch):
         headers = login(first)
         login(second, "second")
         result = first.post("/portal/upload", headers=headers, data={"authorized": "yes"}, files=[
-            ("files", ("../../invoice.pdf", SAMPLE.read_bytes(), "application/octet-stream")),
             ("files", ("=formula.pdf", SAMPLE.read_bytes(), "application/pdf")),
+            ("files", ("../../invoice.pdf", SAMPLE.read_bytes(), "application/octet-stream")),
         ])
         assert result.status_code == 200, result.text
         queued = result.json()["queued"]
         assert queued[0]["job_id"] == queued[1]["job_id"]
         assert [row["new_job"] for row in queued] == [True, False]
         records = first.get("/portal/state").json()["records"]
-        assert {r["filename"] for r in records} == {"invoice.pdf", "=formula.pdf"}
+        assert [r["filename"] for r in records] == ["=formula.pdf"]
+        history = first.get("/portal/uploads/history").json()["records"]
+        assert [(r["filename"], r["category"]) for r in history] == [
+            ("invoice.pdf", "duplicate"), ("=formula.pdf", "original")]
+        assert second.get("/portal/uploads/history").json()["records"] == []
         doc_id = records[0]["document_id"]
         assert first.get(f"/portal/documents/{doc_id}/pdf").content == SAMPLE.read_bytes()
         preview = first.get(f"/portal/documents/{doc_id}/pdf?preview=true")

@@ -7,6 +7,9 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+# Rechecks have a scan-specific execution ID and keep the original document ID.
+SCAN_RECHECK_SQL = "e.document IS NOT NULL AND e.execution != e.document"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS execution_events(
  id INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT NOT NULL, job INTEGER,

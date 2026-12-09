@@ -281,7 +281,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 </form><div id="logsList" aria-live="polite"></div></section>
 <section id="duplicatePanel" hidden><h2>Duplicate activity</h2><form id="duplicateFilter">
 <label>Invoice <input name="q" type="search" maxlength="256"></label>
-<label>Encounter channel <select name="source"><option value="">All channels</option><option value="portal">Manual upload</option><option value="drive">Google Drive</option><option value="gmail">Gmail</option></select></label><button>Filter duplicates</button>
+<label>Encounter channel <select name="source"><option value="">All channels</option><option value="portal">Manual upload</option><option value="drive">Google Drive</option><option value="gmail">Gmail</option></select></label><label>Activity <select name="category"><option value="">All activity</option><option value="duplicate">New duplicate sightings</option><option value="recheck">Routine scan rechecks</option></select></label><button>Filter activity</button>
 </form><div id="duplicateResults" aria-live="polite"></div></section>
 <section id="uploadPanel" hidden><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
 <label id="uploadZone"><strong>Drop PDF invoices here</strong><span class="button button-secondary">Choose PDF files</span><input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
@@ -398,11 +398,14 @@ workspaceNav.addEventListener("click",event=>{
   }
   event.preventDefault();
   const previousView=selectedView;
+  offset=0;
+  viewGeneration++;
   selectedView=link.dataset.channelLink?"channel":link.dataset.systemView||link.getAttribute("href").slice(1);
   showReviewerView(selectedView==="batch"?"scheduled":link.dataset.reviewerView||"");
   showChannel(link.dataset.channelLink||"");
   if(previousView!==selectedView||selectedView==="invoicePanel"||selectedView==="channel")find("detail").hidden=true;
   syncPages();
+  load().catch(error=>message(error.message));
   if(selectedView==="executionLogs")loadExecutionLogs();
   if(selectedView==="duplicatePanel")loadDuplicates();
   workspaceNav.querySelector("[aria-current]")?.removeAttribute("aria-current");
@@ -540,6 +543,7 @@ function renderInvoice(data){
     if(origin)result.append(element("h4","Intake history"),element("p","Recorded channels: "+origin+"."));
   }
   if(view.duplicate_events)result.append(element("p","Recorded duplicate sightings reused this job without creating another inference request."));
+  if(view.scan_rechecks)result.append(element("p",view.scan_rechecks+" routine scan rechecks of previously known documents."));
   result.append(element("h4","Recommended next action"),pluralEntries(view.next_actions));
 }
 function renderMetrics(container, metrics){
@@ -575,16 +579,6 @@ function reviewerStatus(record){
       submitting:"Scheduled submission in progress",extracted:"Processing results"}[record.state]||states[record.state];
   }
   return states[record.state];
-}
-function reviewerMatches(record,repeatedJobs){
-  switch(reviewerView){
-    case "queue":return activeStates.has(record.state);
-    case "scheduled":return record.mode==="batch";
-    case "attention":return record.destination==="04_Human_Review"||record.state==="uncertain";
-    case "failed":return record.destination==="05_Failed";
-    case "duplicates":return repeatedJobs.has(record.job_id);
-    default:return true;
-  }
 }
 function showReviewerView(view){
   reviewerView=view;
@@ -671,13 +665,6 @@ function recordSource(record){
 }
 function renderChannelHistory(){
   const rows=[...find("records").querySelectorAll("[data-record-source]")];
-  const frequencies=new Map();
-  for(const record of visibleRecords)frequencies.set(record.job_id,(frequencies.get(record.job_id)||0)+1);
-  const repeated=new Set([...frequencies].filter(([,count])=>count>1).map(([id])=>id));
-  rows.forEach((row,index)=>{
-    row.hidden=Boolean(selectedChannel&&row.dataset.recordSource!==selectedChannel)
-      ||!reviewerMatches(visibleRecords[index],repeated);
-  });
   find("reviewerListEmpty").hidden=!reviewerScopes[reviewerView]||rows.some(row=>!row.hidden);
   find("channelEmpty").hidden=!selectedChannel||rows.some(row=>!row.hidden);
   if(selectedChannel)renderChannelAnalytics();
@@ -694,6 +681,7 @@ function businessMetrics(group){
   return [["Total invoices",group?.unique],["Processed",group?.processed],["Needs attention",group?.review],
     ["Failed",group?.failed],["Queued",group?.queued],["In progress",group?.active],
     ["Scheduled processing",group?.scheduled],["Duplicate sightings",group?.duplicate_sightings],
+    ["Routine scan rechecks",group?.scan_rechecks],
     ["Processed invoice value",valueLabel(group,"processed")],["Review invoice value",valueLabel(group,"review")]];
 }
 function usageMetrics(usage){
@@ -718,7 +706,7 @@ async function refreshAnalytics(generation,background){
   const {totals,channels}=snapshot;
   renderMetrics(find("invoiceMetrics"),[
     ["Processed invoice value",valueLabel(totals,"processed")],["Total invoices",totals.unique],["Queued",totals.queued],
-    ["Duplicate sightings",totals.duplicate_sightings],
+    ["Duplicate sightings",totals.duplicate_sightings],["Routine scan rechecks",totals.scan_rechecks],
     ["Wekoya Processing Cost",naira(totals.usage.reported_minor),
       workspaceRole==="admin"?"Recorded AI charges across all authorized roles.":"Recorded AI charges for your workspace."],
     ["Tokens Consumed",totals.usage.total_tokens,workspaceRole==="admin"?"Across all authorized roles.":"For your workspace."],
@@ -809,7 +797,7 @@ function renderChannelTab(){
   find("workspace").dataset.channelTab=channelTab;
   const panel=find("channelTabContent");
   const key=selectedChannel+":"+channelTab;
-  if(["history","skipped"].includes(channelTab)&&selectedChannel!=="portal"&&key===channelFeedKey)return;
+  if(["history","skipped"].includes(channelTab)&&key===channelFeedKey)return;
   channelFeedKey=key;
   panel.feedToken=null;
   panel.hidden=false;
@@ -825,10 +813,10 @@ function renderChannelTab(){
   }
   const records=visibleRecords.filter(record=>recordSource(record)===selectedChannel);
   if(selectedChannel==="portal"){
-    panel.append(element("p","Portal records on the current invoice page."));
-    appendHistoryTable(panel,"Recent uploads",["Document","Received","Mode","Status"],
-      records.map(record=>[invoiceLabel(record),record.created_at,record.mode,
-        destinations[record.destination]||states[record.state]]));
+    renderFeed(panel,"uploads/history",{},0,"Portal submissions",
+      ["Document","Received","Mode","Encounter","Execution"],
+      record=>[record.filename,record.created_at,record.mode,
+        record.category==="original"?"Original intake":"Duplicate sighting",traceButton("job:"+record.job_id)]);
     return;
   }
   if(channelTab==="routing"){
@@ -946,8 +934,8 @@ function loadExecutionLogs(){
 function loadDuplicates(){
   const params=Object.fromEntries(new FormData(find("duplicateFilter")));
   return renderFeed(find("duplicateResults"),"duplicates",params,0,"Recorded duplicate encounters",
-    ["Encounter time","Encounter channel","Original channel","Original invoice","Current outcome","Reason","Execution"],
-    row=>[eventTime(row.started_ms),channelLabel(row.encounter_source),channelLabel(row.original_source),
+    ["Encounter time","Activity","Encounter channel","Original channel","Original invoice","Current outcome","Reason","Execution"],
+    row=>[eventTime(row.started_ms),row.category==="recheck"?"Routine scan recheck":"New duplicate sighting",channelLabel(row.encounter_source),channelLabel(row.original_source),
       invoiceLabel(row),reviewerStatus(row),row.code?.replaceAll("_"," ").toLowerCase(),traceButton("job:"+row.job_id)]);
 }
 for(const [id,loadFeed] of [["historyFilter",loadExecutionLogs],["duplicateFilter",loadDuplicates]]){
@@ -1116,6 +1104,8 @@ find("processQueued").onclick=async event=>{
 async function load({background=false}={}){
   const params=new URLSearchParams(new FormData(find("filter")));
   params.set("offset",offset);
+  if(selectedChannel)params.set("source",selectedChannel);
+  if(reviewerView)params.set("view",reviewerView);
   const generation=viewGeneration;
   const state=await api("state?"+params);
   if(generation!==viewGeneration)return;
@@ -1255,7 +1245,7 @@ handler("upload",async()=>{
   message("Validating PDFs…");
   const data=await api("upload",{method:"POST",body:new FormData(find("upload"))});
   message(`${data.queued.filter(item=>item.new_job).length} new jobs queued. Duplicate sightings share an existing job.`);
-  find("upload").reset();renderSelectedFiles();offset=0;await load();
+  find("upload").reset();renderSelectedFiles();channelFeedKey="";offset=0;await load();
   if(data.queued.length){
     const item=data.queued[0];
     await openInspector(item.new_job?"job:"+item.job_id:item.execution,find("uploadSubmit"));

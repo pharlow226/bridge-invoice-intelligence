@@ -4,6 +4,8 @@
 
 ### 2026-12-09
 
+- Use one canonical invoice inventory for both dashboards and CSV exports. Report new duplicate sightings separately from routine scan rechecks.
+
 - Load hosted account passwords and session secret from the web-only credential mount and preserve workspace bindings during password rotation.
 
 - Scope Process Now to the administrator shared queue or the signed-in reviewer workspace. Move the hosted Wekoya key to the worker-only credential mount.

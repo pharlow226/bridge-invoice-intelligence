@@ -329,3 +329,9 @@ The final local suite passed 172 tests. The hosted manual check exposed a missin
 On 9 December 2026 the replacement Wekoya key passed authenticated, non-inference model discovery and was staged for worker startup. The coordinated release also moves portal authentication to a web-only mounted file. Global expenditure controls are absent. Account-level provider usage and hosted ledger figures have not been reconciled by provider request ID.
 
 The full local suite passed 173 tests, including replacement passwords, old session invalidation and preserved workspace identifiers. The final Coolify profiles contain 72 runtime-only settings each. SQLITE_PATH was removed because no application entry point reads it.
+
+## 9 December 2026 canonical inventory correction
+
+The hosted baseline contained four administrator jobs and two reviewer jobs. The previous inventory API exposed eight and six rows respectively, and reviewer CSV exported six. Overview and administrator CSV were already canonical. Isolated regression fixtures reproduce the observed ingestion counts, financial totals, 11 new duplicate sightings and 31 routine scan rechecks. The narrowed change retains historical events and authorizes no new provider requests.
+
+Full local regression: 174 passed in 92.61 seconds. Chromium checked the Duplicate Activity layout and category filter at 390, 768 and 1440 px. The correction requires an application rollout after approval and no environment import.

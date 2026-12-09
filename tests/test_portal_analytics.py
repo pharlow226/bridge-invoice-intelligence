@@ -1,4 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
+import csv
+import io
 import sqlite3
 from unittest.mock import patch
 
@@ -66,6 +68,73 @@ def test_admin_dashboard_aggregates_scope_and_provenance(tmp_path, monkeypatch):
         assert "external_id" not in rows[0]
         invoices = client.get("/portal/analytics/invoices?q=INV-1").json()["records"]
         assert invoices[0]["invoice_date"] == "2026-12-08"
+
+
+def test_canonical_inventory_matches_production_shape_in_both_workspaces(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_SHARED_DRIVE_QUEUE", "true")
+    monkeypatch.setenv("DRIVE_STATE_FILE", str(tmp_path / "drive.json"))
+    root = tmp_path / "portal"
+    app = create_portal(root)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as admin, TestClient(app, base_url=LOCAL_ORIGIN) as reviewer:
+        session(app, admin, "admin", "admin")
+        account = session(app, reviewer, "reviewer")
+        shared = InvoiceJobRepository(tmp_path / "drive.sqlite")
+        admin_job, _ = shared.register_document("portal", "admin-first", "1", b"shared", filename="original.pdf")
+        for i in range(4):
+            assert shared.register_document("portal", f"replay-{i}", "1", b"shared",
+                                            filename="alternate.pdf") == (admin_job, False)
+        shared.register_document("drive", "handoff", "1", b"shared")
+        shared.register_document("gmail", "replayed-mail", "1", b"shared")
+        for i in range(31):
+            trigger = "manual" if i < 2 else "scheduled"
+            with triggered(trigger, f"scan-{i}"):
+                assert shared.register_document("drive", "handoff", "1", b"shared") == (admin_job, False)
+        route(shared, admin_job, "03_Processed", "53750", "NGN")
+        for i, amount in enumerate(("64800", "59125", "117165")):
+            content = f"email-{i}".encode()
+            job, _ = shared.register_document("gmail", f"mail-{i}", "1", content)
+            shared.register_document("drive", f"file-{i}", "1", content)
+            if i == 1:
+                shared.register_document("portal", "secondary-portal", "1", content, filename="secondary.pdf")
+            if i == 2:
+                shared.register_document("drive", "secondary-drive", "1", content)
+            route(shared, job, "04_Human_Review", amount, "NGN")
+        directory = root / account["workspace"]
+        directory.mkdir(exist_ok=True)
+        personal = InvoiceJobRepository(directory / "jobs.sqlite")
+        for number, count in enumerate((4, 2)):
+            content = b"shared" if number == 0 else b"reviewer-other"
+            for i in range(count):
+                job, _ = personal.register_document("portal", f"reviewer-{number}-{i}", "1", content,
+                                                    filename=f"reviewer-{number}.pdf")
+            route(personal, job, "03_Processed", "25", "NGN")
+
+        with patch("app.bridge_client.BridgeClient.complete", side_effect=AssertionError("No inference")):
+            for client, expected, uploads in ((admin, [4, 3, 2, 1], 6), (reviewer, [2, 1], 6)):
+                rows = client.get("/portal/state").json()
+                assert [row["job_id"] for row in rows["records"]] == expected
+                assert rows["total"] == len(expected)
+                assert [row["job_id"] for row in client.get("/portal/state?offset=1").json()["records"]] == expected[1:]
+                assert [row["job_id"] for row in client.get("/portal/analytics/invoices").json()["records"]] == expected
+                assert [int(row["Job"]) for row in csv.DictReader(io.StringIO(client.get("/portal/report").text))] == expected
+                assert len(client.get("/portal/uploads/history").json()["records"]) == uploads
+            assert admin.get("/portal/state?source=portal&q=original").json()["total"] == 1
+            assert admin.get("/portal/state?source=portal&q=alternate").json()["total"] == 0
+            assert admin.get("/portal/state?source=gmail&destination=04_Human_Review").json()["total"] == 3
+            assert admin.get("/portal/state?source=drive").json()["total"] == 0
+            assert reviewer.get("/portal/state?source=portal&view=duplicates").json()["total"] == 2
+            assert reviewer.get("/portal/documents/admin-first").status_code == 404
+            assert admin.get("/portal/documents/reviewer-0-0").status_code == 404
+            overview = admin.get("/portal/analytics/overview").json()["totals"]
+            assert (overview["unique"], overview["processed"], overview["review"]) == (4, 1, 3)
+            assert overview["values"]["processed"] == {"NGN": "53750"}
+            assert overview["values"]["review"] == {"NGN": "241090"}
+            assert (overview["duplicate_sightings"], overview["scan_rechecks"]) == (11, 31)
+            events = admin.get("/portal/duplicates?category=recheck&limit=40").json()["records"]
+            assert [row["category"] for row in events] == ["recheck"] * 31
+            assert reviewer.get("/portal/duplicates?category=recheck").json()["records"] == []
+            assert len(reviewer.get("/portal/duplicates?category=duplicate").json()["records"]) == 4
+            assert admin.get("/portal/admin/usage").json()["totals"]["known_requests"] == 0
 
 
 def test_reviewer_discovery_pagination_and_isolation(tmp_path):

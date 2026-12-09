@@ -280,37 +280,45 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         return records
 
     @portal.get("/portal/state")
-    def state(request: Request, offset: int = 0, q: str = "", status: str = "", destination: str = ""):
+    def state(request: Request, offset: int = 0, q: str = "", status: str = "", destination: str = "",
+              source: str = "", view: str = ""):
         session = identity(request)
-        records = dashboard_documents(session, jobs(session))
+        records = analytics(session, include_expired=True).inventory()
         counts = {key: 0 for key in ("queued", "claimed", "submitting", "uncertain", "extracted", "routed")}
-        seen = set()
         known_costs = []
         for record in records:
-            original_outcome = record.pop("outcome_json")
             if expired(session, record):
                 record["filename"] = "Expired document"
-                original_outcome = None
-            record.pop("sha256", None)
-            record.pop("first_received", None)
-            outcome = json.loads(original_outcome or "{}")
-            record["destination"] = outcome.get("decision", {}).get("folder")
-            extraction = (outcome.get("receipt", {}).get("extraction") or {})
-            record["invoice_number"] = extraction.get("invoice_number")
-            record["supplier_name"] = extraction.get("supplier_name")
-            record.update({field: extraction.get(field) for field in ("invoice_date", "due_date", "currency", "total")})
-            if record["job_id"] in seen:
-                continue
+                for field in ("destination", "invoice_number", "supplier_name", "invoice_date",
+                              "due_date", "currency", "amount"):
+                    record[field] = None
+                record["duplicate_sightings"] = 0
+            del record["first_received"]
+            record["total"] = record.pop("amount")
             counts[record["state"]] += 1
-            seen.add(record["job_id"])
             if record["cost_ngn"] is not None:
                 known_costs.append(Decimal(record["cost_ngn"]))
+
+        def matches_view(row):
+            if view == "queue":
+                return row["state"] in {"queued", "claimed", "submitting", "extracted"}
+            if view == "scheduled":
+                return row["mode"] == "batch"
+            if view == "attention":
+                return row["destination"] == "04_Human_Review" or row["state"] == "uncertain"
+            if view == "failed":
+                return row["destination"] == "05_Failed"
+            if view == "duplicates":
+                return bool(row["duplicate_sightings"])
+            return True
+
         visible = [row for row in records if (not status or row["state"] == status)
                    and (not destination or row["destination"] == destination)
+                   and (not source or row["source"] == source) and matches_view(row)
                    and q.casefold() in f'{row["filename"]} {row["invoice_number"] or ""} {row["supplier_name"] or ""}'.casefold()]
         return {"role": session["role"], "csrf": session["csrf"], "counts": counts,
                 "reported_total_ngn": str(sum(known_costs)) if known_costs else None,
-                "duplicate_sightings": len(records) - len(seen),
+                "duplicate_sightings": sum(row["duplicate_sightings"] for row in records),
                 "total": len(visible), "records": visible[max(0, offset):max(0, offset) + 25],
                 "limits": configuration(session),
                 "usage": usage.summary(session["email"]) if session["role"] == "reviewer" else None}
@@ -374,12 +382,12 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "reason_codes": [code for code in decision.get("reason_codes", []) if safe_identifier(code)],
                 "arithmetic_passed": all(decision["arithmetic"].values()) if decision.get("arithmetic") else None}
 
-    def analytics(session):
+    def analytics(session, *, include_expired=False):
         shared = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
         path = (Path(os.environ["DRIVE_STATE_FILE"]).with_suffix(".sqlite") if shared
                 else root / session["workspace"] / "jobs.sqlite")
         cutoff = None
-        if storage_factory is not None and session["role"] == "reviewer":
+        if not include_expired and storage_factory is not None and session["role"] == "reviewer":
             cutoff = (datetime.fromtimestamp(clock(), timezone.utc)
                       - timedelta(hours=settings.retention_hours)).strftime("%Y-%m-%d %H:%M:%S")
         return WorkspaceAnalytics(path, shared=shared, cutoff=cutoff)
@@ -415,8 +423,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     @portal.get("/portal/duplicates")
     def duplicate_activity(request: Request, limit: int = Query(25, ge=1, le=100),
                            offset: int = Query(0, ge=0, le=100000), q: str = Query("", max_length=256),
-                           source: str = ""):
-        return analytics(identity(request)).duplicates(limit, offset, q, source)
+                           source: str = "", category: str = ""):
+        return analytics(identity(request)).duplicates(limit, offset, q, source, category)
+
+    @portal.get("/portal/uploads/history")
+    def upload_history(request: Request, limit: int = Query(25, ge=1, le=100),
+                       offset: int = Query(0, ge=0, le=100000)):
+        return analytics(identity(request)).uploads(limit, offset)
 
     @portal.get("/portal/executions/active")
     def active_executions(request: Request, limit: int = Query(100, ge=1, le=100),
@@ -546,6 +559,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         history = repository.trace_summary(document["job_id"]) or {}
         document["interpretation"]["sources"] = history.get("sources", [])
         document["interpretation"]["duplicate_events"] = history.get("duplicate_events", 0)
+        document["interpretation"]["scan_rechecks"] = history.get("scan_rechecks", 0)
         if outcome:
             receipt = outcome.get("receipt") or {}
             decision = outcome.get("decision") or {}
@@ -658,9 +672,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     @portal.get("/portal/report")
     def report(request: Request):
         session = identity(request)
-        records = dashboard_documents(session, jobs(session))
-        if session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
-            records = list({row["job_id"]: row for row in reversed(records)}.values())
+        records = analytics(session, include_expired=True).inventory()
         buffer = io.StringIO()
         writer = csv.writer(buffer)
         writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received"))
@@ -709,7 +721,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             raise HTTPException(409, {"code": "INTEGRATION_UNAVAILABLE",
                                       "message": "This integration is unavailable on the private worker."})
         if action in {"portal", REVIEWER_PROCESS}:
-            records = [row for row in dashboard_documents(session, jobs(session))
+            records = [row for row in analytics(session, include_expired=True).inventory()
                        if row["mode"] == "direct" and not expired(session, row)]
             if not any(row["state"] == "queued" for row in records):
                 active = next((row for row in records if row["state"] in {"claimed", "submitting"}), None)

@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from app.execution_events import LABELS, SCHEMA as EVENT_SCHEMA, TRIGGER, insert as insert_event, source_execution, stamp
+from app.execution_events import LABELS, SCAN_RECHECK_SQL, SCHEMA as EVENT_SCHEMA, TRIGGER, insert as insert_event, source_execution, stamp
 from app.invoice_policy import add_business_duplicate, invoice_identity
 
 SCHEMA = """
@@ -171,10 +171,12 @@ class InvoiceJobRepository:
                 return None
             sources = [row[0] for row in db.execute(
                 "SELECT DISTINCT source FROM document_sightings WHERE job_id=? ORDER BY source", (job,))]
-            duplicates = db.execute(
-                "SELECT COUNT(*) FROM execution_events WHERE job=? AND stage='duplicate'", (job,),
-            ).fetchone()[0]
-            return {**dict(row), "sources": sources, "duplicate_events": duplicates}
+            duplicates, rechecks = db.execute(
+                f"""SELECT COUNT(*) - COUNT(CASE WHEN {SCAN_RECHECK_SQL} THEN 1 END),
+                           COUNT(CASE WHEN {SCAN_RECHECK_SQL} THEN 1 END)
+                    FROM execution_events e WHERE job=? AND stage='duplicate'""", (job,),
+            ).fetchone()
+            return {**dict(row), "sources": sources, "duplicate_events": duplicates, "scan_rechecks": rechecks}
 
     def job_for_digest(self, digest):
         with closing(self._connect()) as db:

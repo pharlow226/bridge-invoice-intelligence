@@ -55,3 +55,5 @@ The worker supports an authorized-source policy for administrator PDFs alongside
 Administrator and reviewer workspaces have a Process Now control backed by the same private worker as the five-second queue poll. Administrator requests include the shared Drive queue. Reviewer requests are scoped to the signed-in workspace and use the existing quota and Drive staging checks.
 
 Hosted web loads account bootstrap passwords and the session signing secret from its private read-only credential mount. The worker loads the Wekoya key from a separate mount. The shared Coolify profile leaves all four credential fields empty.
+
+Invoice lists and CSV exports show one canonical job per workspace. The original intake channel controls inventory totals. Upload history preserves repeat submissions, and Duplicate Activity separates new duplicate sightings from routine scans of known source revisions.
