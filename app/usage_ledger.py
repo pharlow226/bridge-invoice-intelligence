@@ -35,6 +35,14 @@ CREATE TABLE IF NOT EXISTS usage_attempts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS live_invoice_attempt
 ON usage_attempts(workspace,job) WHERE state!='released';
+CREATE TABLE IF NOT EXISTS batch_charge_audit (
+    batch_id TEXT PRIMARY KEY,
+    attempt TEXT NOT NULL UNIQUE REFERENCES usage_attempts(attempt),
+    request_id TEXT NOT NULL,
+    reported_minor INTEGER NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('batch_status','historical_batch_status'))
+);
 """
 
 
@@ -224,6 +232,38 @@ class UsageLedger:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self._record_response(db, attempt, receipt, batch_id)
+
+    def settle_batch_charge(self, *, workspace, account, role, job, batch_id, request_id, amount,
+                            attempt=None, historical=False, apply=True):
+        """Upgrade one matching unpriced item and insert its audit evidence together."""
+        if not batch_id or not request_id:
+            raise ValueError("Batch and provider request identifiers are required")
+        charge = minor_units(amount)
+        source = "historical_batch_status" if historical else "batch_status"
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT attempt,state,reported FROM usage_attempts
+                WHERE workspace=? AND account=? AND role=? AND job=? AND mode='batch'
+                  AND batch_id=? AND request_id=? AND (? IS NULL OR attempt=?)
+                  AND state IN ('unpriced','reported','reconciled')""",
+                (workspace, account, role, job, batch_id, request_id, attempt, attempt)).fetchone()
+            if row is None:
+                raise ValueError("Batch item does not match an existing ledger attempt")
+            if row["reported"] is not None:
+                audit = db.execute("SELECT attempt,request_id,reported_minor FROM batch_charge_audit WHERE batch_id=?",
+                                   (batch_id,)).fetchone()
+                if audit is not None and tuple(audit) == (row["attempt"], request_id, charge) and row["reported"] == charge:
+                    return False
+                raise ValueError("Batch item already has a different charge or charge source")
+            if row["state"] != "unpriced":
+                raise ValueError("Batch item is not eligible for charge reconciliation")
+            if apply:
+                db.execute("""INSERT INTO batch_charge_audit
+                    (batch_id,attempt,request_id,reported_minor,recorded_at,source) VALUES (?,?,?,?,?,?)""",
+                    (batch_id, row["attempt"], request_id, charge, int(self.clock()), source))
+                db.execute("""UPDATE usage_attempts SET state='reported',reported=?,estimated_cost=NULL
+                    WHERE attempt=?""", (charge, row["attempt"]))
+            return True
 
     @staticmethod
     def _record_response(db, attempt, receipt, batch_id):

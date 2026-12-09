@@ -347,3 +347,12 @@ Local verification on Windows
 - `python -m pytest -q tests/test_portal_analytics.py` reported 7 passed in 9.30 seconds.
 - The first `python -m pytest -q` reported 173 passed and two failures because the default Python import path lacked the existing optional Google OAuth dependency. The full rerun with `.venv/stage4a` appended to Python's import path reported 175 passed in 102.02 seconds. The suite used local and mocked evidence.
 - `python -m data.interview.expenditure-browser` passed synthetic administrator, reviewer and public site layout checks at all three viewport widths. The administrator filter results and keyboard focus on the scrolling table were verified. Screenshots are ignored.
+
+## 9 December 2026 native batch settlement and Wekoya account snapshot
+
+The operator reconciled NGN 27.73 across 12 requests at aggregate level. A confirmed NGN 0.87 batch charge awaits historical hosted writeback. Local read-only probes verified the provider batch status and the account summary contracts. Native batch polling now settles a matched single-item status charge against the original attempt. The optional worker-only account monitor provides a cached administrator snapshot. No hosted ledger write or deployment has been performed. [Billing evidence](PROVIDER_BILLING_RECONCILIATION.md) · [Release procedure](NATIVE_BATCH_ACCOUNTING_RELEASE.md)
+
+- The first focused regression run reported 23 passed and two fixture failures. The multi-item fixture exceeded the existing administrator concurrency limit and the login fixture omitted its origin header. The first full run reported 181 passed and one fixture failure because sign-in returns HTTP 204. After correcting the fixtures, running pytest with the existing optional Google OAuth dependency under `.venv/stage4a` reported 183 passed in 100.64 seconds.
+- `python -m data.interview.provider-account-browser` passed synthetic authenticated layout and access checks at 390, 768 and 1440 px with no inference. It verified an administrator account snapshot and reviewer HTTP 403 while retaining the expenditure breakdown checks.
+- The isolated saved canary rehearsal applied the verified 87-kobo charge once with three live read-only status calls. The original receipt and the attempt and token counts were preserved.
+- Docker CLI was unavailable locally. Static Compose YAML inspection verified the worker-only flag and credential mount. Hosted runtime validation remains a release gate.

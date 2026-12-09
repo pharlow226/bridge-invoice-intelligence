@@ -27,6 +27,7 @@ from app.gmail_intake import GmailIntake
 from app.invoice_contract import CATEGORIES
 from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
+from app.provider_account import ProviderAccount
 from app.operator_requests import ACTIONS, REVIEWER_PROCESS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.portal_drive_intake import handoff_portal
@@ -142,7 +143,8 @@ class Scheduler:
                 self.initialized = True
             self._manual(previous)
             for name, (interval, run) in self.tasks.items():
-                if not self.scheduled and name not in {"portal", "drive_queue", "recovery", "retention", "batch_poll"}:
+                if not self.scheduled and name not in {"portal", "drive_queue", "recovery", "retention", "batch_poll",
+                                                       "wekoya_account"}:
                     continue
                 now = self.clock()
                 prior = previous.get(name, {})
@@ -483,13 +485,20 @@ def tasks_for(root, settings, bridge):
             return runner.drain(bridge)
 
         tasks["drive_queue"] = (integer(os.environ, "PORTAL_POLL_SECONDS", 5, 1, 300), drain_drive)
+    if bridge is not None and flag(os.environ, "WORKER_WEKOYA_ACCOUNT_ENABLED") and os.getenv("WEKOYA_API_KEY_FILE"):
+        account_monitor = ProviderAccount(root, bridge, time.time)
+        tasks["wekoya_account"] = (60, account_monitor.refresh)
     return tasks
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(os.getenv("PORTAL_DATA_DIR") or ROOT / "data/portal"))
+    parser.add_argument("--reconcile-batch", type=Path, help="Read approved batch attribution from a private JSON file")
+    parser.add_argument("--apply-batch-charge", action="store_true", help="Apply the verified reconciliation")
     args = parser.parse_args()
+    if args.apply_batch_charge and not args.reconcile_batch:
+        parser.error("--apply-batch-charge requires --reconcile-batch")
     load_dotenv(ROOT / ".env", override=False, encoding="utf-8-sig", interpolate=False)
     if not flag(os.environ, "WORKER_ENABLED"):
         parser.exit(2, "Worker is disabled.\n")
@@ -501,9 +510,35 @@ def main():
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_: stop.set())
     with httpx.Client(transport=httpx.HTTPTransport(retries=1), trust_env=False) as http:
-        bridge = (BridgeClient.from_environment(http, PROMPT + json.dumps(CATEGORIES))
-                  if (flag(os.environ, "WORKER_DIRECT_ENABLED") or flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED")
-                      or settings.batch_enabled and flag(os.environ, "WORKER_BATCH_PDF_VERIFIED")) else None)
+        mounted_key = bool(os.getenv("WEKOYA_API_KEY_FILE"))
+        if args.reconcile_batch and not mounted_key:
+            parser.exit(2, "Wekoya batch reconciliation requires a mounted worker credential.\n")
+        inference = (flag(os.environ, "WORKER_DIRECT_ENABLED") or flag(os.environ, "WORKER_DRIVE_INFERENCE_ENABLED")
+                     or settings.batch_enabled and flag(os.environ, "WORKER_BATCH_PDF_VERIFIED"))
+        account_monitoring = mounted_key and flag(os.environ, "WORKER_WEKOYA_ACCOUNT_ENABLED")
+        bridge = None
+        if inference or args.reconcile_batch or account_monitoring:
+            try:
+                bridge = BridgeClient.from_environment(http, PROMPT + json.dumps(CATEGORIES))
+            except ValueError:
+                if inference or args.reconcile_batch:
+                    parser.exit(2, "Wekoya worker configuration is unavailable.\n")
+        if args.reconcile_batch:
+            try:
+                evidence = json.loads(args.reconcile_batch.read_bytes())
+                with FileLock(str(args.root / "worker.lock"), timeout=5):
+                    if not (args.root / "native-batches.sqlite").is_file() or not (args.root / "usage.sqlite").is_file():
+                        raise ValueError("Existing settlement databases are required")
+                    queue = PortalQueue(args.root, settings)
+                    jobs = next(jobs for owner, jobs in queue.jobs()
+                                if owner["role"] == "admin" and owner["workspace"] == evidence["workspace"])
+                    batches = NativeBatches(args.root / "native-batches.sqlite", bridge, queue.usage, time.time)
+                    pending = batches.reconcile_historical(jobs, **evidence, apply=args.apply_batch_charge)
+            except (KeyError, TypeError, ValueError, OSError, StopIteration, Timeout, httpx.HTTPError, sqlite3.Error):
+                parser.exit(2, "Batch charge reconciliation could not verify the evidence.\n")
+            print(("Batch charge reconciled." if args.apply_batch_charge else "Batch charge verified for reconciliation.")
+                  if pending else "Batch charge already reconciled.")
+            return
         scheduler = Scheduler(args.root, tasks_for(args.root, settings, bridge),
                               scheduled=flag(os.environ, "SCHEDULER_ENABLED", True),
                               manual=flag(os.environ, "MANUAL_TRIGGER_ENABLED"), scan_admin_email=settings.admin_email)

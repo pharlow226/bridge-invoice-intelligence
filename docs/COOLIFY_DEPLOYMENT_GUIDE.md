@@ -1,5 +1,7 @@
 # Stage 3C Coolify deployment guide
 
+For the authenticated web and worker Compose deployment, see the [native batch accounting rollout](NATIVE_BATCH_ACCOUNTING_RELEASE.md) for the worker-only provider account switch, access requirements and gated historical writeback.
+
 The public service runs the existing FastAPI app. The image installs the base package using Python 3.12 and starts Uvicorn as UID/GID `10001:10001`. Google Drive, evaluation, and test dependencies are optional and excluded from the public image. Uvicorn serves branding pages, assets, and a process health check. It does not load application credentials, open a database, start jobs, or expose document-processing routes.
 
 ## Configure the resource after approval

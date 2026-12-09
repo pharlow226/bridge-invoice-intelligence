@@ -24,7 +24,7 @@ Persisted Bridge response data powers administrator reports. Filter by today, th
 
 The local Drive worker records its completed results. The shared accounting API accepts guarded direct and future batch item responses and deduplicates settlement by workspace, job and known provider request ID. Reviewer views include only the authenticated account's usage. Missing reported costs may be estimated from the verified Stage 5A direct catalogue snapshot for gemini-3.5-flash-lite when both token counts are available. Unknown models, missing token counts and unverified batch pricing remain unpriced.
 
-The shared reviewer ledger serializes admissions across accounts and modes. Unpriced or uncertain submissions retain their unresolved document admission. Administrator jobs do not consume reviewer quotas. An interruption between result persistence and settlement preserves the reservation and the durable attempt reference. The private worker recovers from persisted outcomes, and native batch polling uses the saved remote identifier. Provider billing APIs are outside scope.
+The shared reviewer ledger serializes admissions across accounts and modes. Unpriced or uncertain submissions retain their unresolved document admission. Administrator jobs do not consume reviewer quotas. An interruption between result persistence and settlement preserves the reservation and the durable attempt reference. The private worker recovers from persisted outcomes, and native batch polling uses the saved remote identifier. The separately enabled Wekoya account monitor uses read-only wallet and usage endpoints and has no role in admission. [Batch accounting and account snapshot](NATIVE_BATCH_ACCOUNTING_RELEASE.md)
 
 ## Verification
 

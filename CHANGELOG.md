@@ -4,6 +4,8 @@
 
 ### 2026-12-09
 
+- Settle verified single-item native batch charges against the existing attempt and preserve billing metadata when extraction fails. Add a dry-run historical reconciliation command and an optional administrator-only Wekoya account snapshot.
+
 - Break down application-ledger expenditure, tokens and settled inference attempts by platform, administrator and reviewer. Preserve workspace authorization for reviewer reporting and document the Wekoya account reconciliation gap.
 
 - Use one canonical invoice inventory for both dashboards and CSV exports. Report new duplicate sightings separately from routine scan rechecks.

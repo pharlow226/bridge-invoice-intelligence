@@ -71,6 +71,9 @@ class ProcessingEngine:
                                 duration=error.latency_ms, once=True)
                 outcome = {"quarantined": True, "reason_codes": ["UNCERTAIN_API_SUBMISSION"],
                            "provider_error": error.kind, "latency_ms": error.latency_ms}
+                if error.receipt and (error.receipt["request_id"] or error.receipt["cost_ngn"] is not None
+                                      or error.receipt["usage"]):
+                    outcome["provider_receipt"] = error.receipt
                 if admission:
                     outcome["billing_attempt"] = admission.attempt
                 if not self.jobs.quarantine_submission(job_id, owner, fence, outcome=outcome):
@@ -79,7 +82,7 @@ class ProcessingEngine:
                     admission.ledger.change_pending(admission.attempt, uncertain=True)
                 return outcome
             receipt = {"extraction": {}, "request_id": None, "cost_ngn": None, "usage": {},
-                       "latency_ms": error.latency_ms, "model": None}
+                       "latency_ms": error.latency_ms, "model": None, **(error.receipt or {})}
             decision = invalid_response()
         else:
             receipt = asdict(reply)

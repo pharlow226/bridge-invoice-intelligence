@@ -1,7 +1,7 @@
 # Bridge integration findings
 Source: historical project notes and recorded console exploration. Current public documentation and remaining verification steps are in the [Bridge contract report](BRIDGE_CONTRACT_VERIFICATION.md).
 
-The [December 2026 billing investigation](PROVIDER_BILLING_RECONCILIATION.md) covers documented read-only usage routes, historical keys, request-ID matching and the unresolved account-level difference.
+The [December 2026 billing investigation](PROVIDER_BILLING_RECONCILIATION.md) records the reconciled account total, remaining request-level attribution gaps, and the verified batch status and account response contracts.
 
 ## Confirmed in conversation
 - Two Design a Solution iterations were reported complete.

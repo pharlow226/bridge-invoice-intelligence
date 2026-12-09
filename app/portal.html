@@ -320,6 +320,12 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>From <input name="start" type="date"></label><label>Through <input name="end" type="date"></label>
 <button>Filter expenditure</button>
 </form><div id="usageCards"></div><p id="usageSummary"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
+<section id="wekoyaAccount" class="dashboard-block" aria-labelledby="wekoyaAccountHeading">
+<h3 id="wekoyaAccountHeading">Wekoya Account</h3>
+<p id="wekoyaAccountStatus" role="status"></p><p id="wekoyaAccountPeriod"></p>
+<div id="wekoyaAccountMetrics" class="analytics-grid"></div>
+<p id="wekoyaAccountCoverage" hidden>Provider figures reflect the reporting scope of the worker credential. Application expenditure is shown above using the selected ledger filters.</p>
+</section>
 </section>
 </div>
 </div>
@@ -343,7 +349,7 @@ let inspectorOpener=null;
 let recentExecutions=[], observedTrace=null;
 const activeStates=new Set(["queued","claimed","submitting","extracted"]);
 const channelNames={portal:"Manual Upload",drive:"Google Drive",gmail:"Gmail"};
-let selectedChannel="", usageRows=[], visibleRecords=[];
+let selectedChannel="", usageRows=[], visibleRecords=[], accountLoadedAt=0;
 let workspaceRole="", reviewerView="", reviewerState=null, reviewerPanelKey="";
 let analyticsSnapshot=null, analyticsLoadedAt=0, reviewerLedger=[], activeExecutions=[];
 let activeOffset=null, activePage=0, channelFeedKey="";
@@ -1002,6 +1008,10 @@ function clearPrivateView(){
   find("pageOutcomeMetrics").replaceChildren();
   find("ingestionMetrics").replaceChildren();
   find("usageCards").replaceChildren();
+  accountLoadedAt=0;
+  find("wekoyaAccountStatus").textContent=find("wekoyaAccountPeriod").textContent="";
+  find("wekoyaAccountMetrics").replaceChildren();
+  find("wekoyaAccountCoverage").hidden=true;
   find("channelUsage").replaceChildren();
   find("channelPageMetrics").replaceChildren();
   setMobileNavigation(false);
@@ -1024,6 +1034,28 @@ function formatMoney(value,currency){
   return new Intl.NumberFormat("en-NG",options).format(value);
 }
 const naira=minor=>minor==null?"Unavailable":formatMoney(minor/100,"NGN");
+async function loadWekoyaAccount(){
+  if(Date.now()-accountLoadedAt<60000)return;
+  const generation=viewGeneration;
+  const data=await api("admin/wekoya-account").catch(()=>({availability:"unavailable",snapshot:null}));
+  if(generation!==viewGeneration)return;
+  accountLoadedAt=Date.now();
+  const snapshot=data.snapshot;
+  find("wekoyaAccountStatus").textContent=snapshot
+    ? (data.availability==="available"?"Provider available":"Provider unavailable")+" · "+
+      (data.freshness==="fresh"?"Current snapshot":"Stale snapshot")+
+      " · Last successful refresh "+new Date(snapshot.observed_at).toLocaleString("en-NG",{timeZone:"Africa/Lagos"})+" WAT"
+    : "Provider account snapshot unavailable.";
+  const utc=value=>new Date(value).toLocaleString("en-NG",{timeZone:"UTC"});
+  find("wekoyaAccountPeriod").textContent=snapshot
+    ? "Reporting window "+utc(snapshot.period_start)+" to "+utc(snapshot.period_end)+" UTC" : "";
+  find("wekoyaAccountCoverage").hidden=!snapshot;
+  renderMetrics(find("wekoyaAccountMetrics"),snapshot?[
+    ["Available credit",naira(snapshot.spendable_minor)],
+    ["Account expenditure (30 days)",naira(snapshot.charged_minor)],
+    ["Provider requests (30 days)",snapshot.requests],
+  ]:[]);
+}
 async function loadUsage(){
   const generation=viewGeneration;
   const params=new URLSearchParams(new FormData(find("usageFilter")));
@@ -1047,6 +1079,7 @@ async function loadUsage(){
   find("expenditure").replaceChildren(...data.expenditure.map(row=>element("li",
     `${row.model} · ${channelNames[row.source]||"Unattributed"} · ${row.mode} · ${row.role} · ${row.known_requests} responses · Reported ${naira(row.reported_minor)} · Estimated ${naira(row.estimated_minor)}`)));
   if(!data.expenditure.length)find("expenditure").append(element("li","No matching inference usage."));
+  if(selectedView==="usageHeading")await loadWekoyaAccount();
 }
 function runtimeTime(seconds,zone){
   return seconds==null?"Unavailable":new Intl.DateTimeFormat(undefined,{
@@ -1246,6 +1279,7 @@ async function load({background=false}={}){
   }else if(state.role==="reviewer"&&!background){
     await loadPersonalUsage();
   }
+  if(background&&state.role==="admin"&&selectedView==="usageHeading")await loadWekoyaAccount();
   if(!find("inspector").hidden)await loadActiveExecutions(generation,activePage);
 
 }

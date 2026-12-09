@@ -15,11 +15,12 @@ DOCUMENT_TYPES = frozenset({"application/pdf", "image/jpeg"})
 
 
 class BridgeError(RuntimeError):
-    def __init__(self, kind: str, status: int | None = None, latency_ms: int | None = None):
+    def __init__(self, kind: str, status: int | None = None, latency_ms: int | None = None, *, receipt=None):
         super().__init__(kind)
         self.kind = kind
         self.status = status
         self.latency_ms = latency_ms
+        self.receipt = receipt
 
 
 @dataclass(frozen=True)
@@ -130,11 +131,17 @@ class BridgeClient:
                 401: "authentication_failed", 403: "access_denied",
                 402: "insufficient_balance", 429: "rate_limited",
             }.get(response.status_code, "http_error")
-            raise BridgeError(kind, response.status_code, latency)
+            try:
+                payload = response.json(parse_float=Decimal)
+            except ValueError:
+                payload = {}
+            raise BridgeError(kind, response.status_code, latency,
+                              receipt=completion_metadata(payload, response.headers, latency))
         try:
-            payload = response.json()
+            payload = response.json(parse_float=Decimal)
         except ValueError:
-            raise BridgeError("invalid_response", response.status_code, latency) from None
+            raise BridgeError("invalid_response", response.status_code, latency,
+                              receipt=completion_metadata({}, response.headers, latency)) from None
         return parse_completion(payload, response.headers, latency)
 
 
@@ -147,13 +154,18 @@ def parse_completion(payload, headers, latency):
         if not isinstance(extraction, dict):
             raise ValueError("Expected a JSON object")
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-        raise BridgeError("invalid_response", latency_ms=latency) from None
+        raise BridgeError("invalid_response", latency_ms=latency,
+                          receipt=completion_metadata(payload, headers, latency)) from None
 
+    return BridgeResult(extraction=extraction, **completion_metadata(payload, headers, latency))
+
+
+def completion_metadata(payload, headers, latency):
+    payload = payload if isinstance(payload, dict) else {}
     usage = payload.get("usage")
     model = payload.get("model")
     request_id = headers.get("x-request-id") or payload.get("id")
-    return BridgeResult(
-        extraction=extraction,
+    return dict(
         latency_ms=latency,
         model=model if isinstance(model, str) else None,
         request_id=request_id if isinstance(request_id, str) else None,

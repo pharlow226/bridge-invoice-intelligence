@@ -6,16 +6,17 @@ import re
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict
+from decimal import Decimal, InvalidOperation
 from itertools import islice
 from uuid import uuid4
 
 import httpx
 
-from app.bridge_client import BridgeError, parse_completion
+from app.bridge_client import BridgeError, completion_metadata, parse_completion
 from app.execution_events import stamp
 from app.invoice_policy import decide, invalid_response
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
-from app.usage_ledger import AdmissionDenied
+from app.usage_ledger import AdmissionDenied, minor_units
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS native_batches(
@@ -30,6 +31,23 @@ CREATE TABLE IF NOT EXISTS native_batches(
 """
 TERMINAL = {"completed", "failed", "expired", "cancelled", "canceled"}
 REMOTE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def single_item_charge(status, remote_id):
+    counts = status.get("request_counts")
+    cost = status.get("cost")
+    if (status.get("id") != remote_id or status.get("status") != "completed"
+            or not isinstance(counts, dict)
+            or any(type(counts.get(key)) is not int or counts[key] != value
+                   for key, value in (("total", 1), ("completed", 1), ("failed", 0)))
+            or not isinstance(cost, dict) or cost.get("currency") != "NGN"):
+        return None
+    try:
+        amount = Decimal(str(cost.get("amount")))
+        minor_units(amount)
+    except (InvalidOperation, ValueError):
+        return None
+    return amount
 
 
 class NativeBatches:
@@ -134,6 +152,39 @@ class NativeBatches:
         with closing(self.connect()) as db, db:
             db.execute("UPDATE native_batches SET state=? WHERE local_id=?", (state, local))
 
+    def _status(self, remote_id):
+        if not REMOTE_ID.fullmatch(remote_id):
+            raise ValueError("Invalid batch identifier")
+        response = self.bridge.client.get(f"{self.url}/{remote_id}", headers=self.headers,
+                                          timeout=45, follow_redirects=False)
+        response.raise_for_status()
+        status = response.json(parse_float=Decimal)
+        if not isinstance(status, dict) or status.get("id", remote_id) != remote_id:
+            raise ValueError("Batch status identity did not match the persisted intent")
+        return status
+
+    def reconcile_historical(self, jobs, *, workspace, job, batch_id, request_id, expected_minor, apply=False):
+        with closing(self.connect()) as db:
+            batch = db.execute("""SELECT * FROM native_batches
+                WHERE remote_id=? AND workspace=? AND role='admin' AND state='done'""",
+                (batch_id, workspace)).fetchone()
+        if batch is None:
+            raise ValueError("Completed administrator batch was not found")
+        saved = json.loads(batch["jobs_json"])
+        outcome = jobs.processing_outcome(job)
+        attempt = saved.get(str(job), {}).get("attempt")
+        if (set(saved) != {str(job)} or outcome.get("batch_id") != batch_id
+                or (attempt and outcome.get("billing_attempt") != attempt)
+                or outcome.get("receipt", {}).get("request_id") != request_id
+                or outcome["receipt"].get("cost_ngn") is not None):
+            raise ValueError("Saved batch and original receipt do not match the requested item")
+        amount = single_item_charge(self._status(batch_id), batch_id)
+        if type(expected_minor) is not int or amount is None or minor_units(amount) != expected_minor:
+            raise ValueError("Provider status does not match the approved single-item charge")
+        return self.usage.settle_batch_charge(workspace=workspace, account=batch["account"], role=batch["role"],
+            job=job, batch_id=batch_id, request_id=request_id, amount=amount, attempt=attempt,
+            historical=True, apply=apply)
+
     def poll(self, workspace_jobs, *, route=None):
         with closing(self.connect()) as db:
             batches = db.execute("SELECT * FROM native_batches WHERE state='active'").fetchall()
@@ -150,9 +201,8 @@ class NativeBatches:
                 continue
             url = f"{self.url}/{batch['remote_id']}"
             started = stamp()
-            response = self.bridge.client.get(url, headers=self.headers, timeout=45, follow_redirects=False)
-            response.raise_for_status()
-            terminal = response.json()["status"] in TERMINAL
+            status = self._status(batch["remote_id"])
+            terminal = status.get("status") in TERMINAL
             for key, binding in json.loads(batch["jobs_json"]).items():
                 jobs.trace(f"job:{key}:{binding['fence']}", "batch_poll", job=int(key), started=started,
                            status="completed" if terminal else "awaiting", duration=stamp() - started)
@@ -165,13 +215,16 @@ class NativeBatches:
             for line in results.text.splitlines():
                 if not line.strip():
                     continue
-                item = json.loads(line)
+                item = json.loads(line, parse_float=Decimal)
+                if not isinstance(item, dict):
+                    raise ValueError("Invalid native batch result")
                 key = item["custom_id"]
                 if key not in saved or (key in items and item != items[key]):
                     raise ValueError("Native batch result identity did not match the persisted intent")
                 items[key] = item
+            amount = single_item_charge(status, batch["remote_id"]) if len(saved) == 1 else None
             for key, binding in saved.items():
-                self._settle(batch, jobs, int(key), binding, items.get(key), route=route)
+                self._settle(batch, jobs, int(key), binding, items.get(key), route=route, batch_charge=amount)
             self._mark(batch["local_id"], "done" if len(items) == len(saved) else "partial")
             completed += 1
         return completed
@@ -189,11 +242,13 @@ class NativeBatches:
             if attempt:
                 self.usage.change_pending(attempt, uncertain=True)
 
-    def _settle(self, batch, jobs, job, binding, item, *, route=None):
+    def _settle(self, batch, jobs, job, binding, item, *, route=None, batch_charge=None):
         engine = ProcessingEngine(jobs, lambda: int(self.clock()))
         attempt = binding["attempt"]
         admission = (ReviewerAdmission(self.usage, attempt, batch["workspace"], batch["account"], "portal")
                      if attempt else None)
+        response = item.get("response") if item else None
+        response = response if isinstance(response, dict) else {}
         try:
             outcome = jobs.processing_outcome(job)
         except ValueError:
@@ -210,28 +265,39 @@ class NativeBatches:
             return
         if outcome is None:
             jobs.trace(execution, "batch_reconcile", job=job, once=True)
-            response = item.get("response") or {}
+            headers = {"x-request-id": response.get("request_id")}
             try:
                 if item.get("error") or response.get("status_code") != 200:
                     raise BridgeError("invalid_response")
-                reply = parse_completion(response["body"], {"x-request-id": response.get("request_id")}, None)
+                reply = parse_completion(response.get("body"), headers, None)
                 receipt = asdict(reply)
                 decision = decide(reply.extraction, lambda stage, **event:
                                   jobs.trace(execution, stage, job=job, once=True, **event))
-            except (BridgeError, KeyError):
-                receipt = {"extraction": {}, "model": self.bridge.model, "usage": {},
-                           "request_id": response.get("request_id"), "cost_ngn": None, "latency_ms": None}
+            except BridgeError as error:
+                metadata = error.receipt or completion_metadata(response.get("body"), headers, None)
+                receipt = {"extraction": {}, **metadata}
                 decision = invalid_response()
             outcome = engine.persist_result(job, batch["local_id"], binding["fence"], receipt, decision,
                                             admission=admission, batch_id=batch["remote_id"])
         if "receipt" not in outcome:
             return
+        if outcome.get("batch_id") != batch["remote_id"] or (
+            attempt and outcome.get("billing_attempt") != attempt
+        ):
+            raise ValueError("Saved receipt does not belong to this batch item")
         if attempt:
             self.usage.record_response(attempt, outcome["receipt"], batch_id=batch["remote_id"])
         else:
             self.usage.record_admin_response(workspace=batch["workspace"], account=batch["account"], job=job,
                                              source=jobs.first_source(job) or "portal", mode="batch", receipt=outcome["receipt"],
                                              timestamp=outcome["completed_at"], batch_id=batch["remote_id"])
+        receipt = outcome["receipt"]
+        if (batch_charge is not None and receipt.get("cost_ngn") is None and receipt.get("request_id")
+                and response.get("status_code") == 200 and not item.get("error")
+                and response.get("request_id") == receipt["request_id"]):
+            self.usage.settle_batch_charge(workspace=batch["workspace"], account=batch["account"], role=batch["role"],
+                job=job, batch_id=batch["remote_id"], request_id=receipt["request_id"], amount=batch_charge,
+                attempt=attempt)
         jobs.trace(execution, "expenditure", job=job, once=True)
         if route:
             route(batch, jobs, job, outcome)

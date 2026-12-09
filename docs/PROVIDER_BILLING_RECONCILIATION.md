@@ -1,6 +1,6 @@
 # Wekoya billing reconciliation
 
-9 December 2026. Public documentation and saved project evidence reviewed locally. The hosted and Console figures are from the operator's verification. No authenticated billing requests or new inference were performed.
+9 December 2026. The initial comparison below is from the operator's hosted and Console verification. The follow-up below includes authenticated read-only contract probes with an existing local credential. No inference was performed.
 
 | Scope | Reported NGN | Recorded tokens | Attempts or requests |
 | --- | ---: | ---: | ---: |
@@ -9,7 +9,20 @@
 | Reviewers | 3.20 | 2,249 | 2 |
 | Wekoya Console, last 30 days | 27.73 | — | 12 |
 
-The Console showed NGN 1,972.27 available credit. The NGN 19.90 difference compares different reporting scopes and has no request-level attribution yet. The batch item contributes tokens and one attempt to the hosted ledger while its final charge remains unavailable.
+The Console showed NGN 1,972.27 available credit. The batch item contributes tokens and one attempt to the hosted ledger while its charge remains pending production writeback.
+
+## Follow-up reconciliation
+
+| Account category | Requests | NGN |
+| --- | ---: | ---: |
+| Hosted application with confirmed batch charge | 6 | 8.70 |
+| Local development and testing | 4 | 5.73 |
+| Other Claude Haiku usage | 2 | 13.30 |
+| Account total | 12 | 27.73 |
+
+The operator reconciled the account numerically, leaving NGN 0.00 at aggregate level. The original NGN 19.90 difference comprises NGN 0.87 awaiting writeback and NGN 19.03 outside the hosted ledger in that snapshot. Some historical direct IDs and the origin of the Claude Haiku activity remain unverified. This historical attribution is not used by the dashboard.
+
+Read-only probes returned HTTP 200 for the wallet, usage summary and a saved local batch status. The wallet returned a spendable minor-unit amount in NGN. The summary returned charged minor units and request count for a trailing 30-day UTC interval. The local batch returned status `completed`, one completed item, no failed items and a final `cost.amount` of NGN 0.87. The operator separately confirmed the hosted batch charge. Provider status and the original hosted receipt must be rechecked together before an approved writeback.
 
 ## Historical evidence
 
@@ -28,4 +41,4 @@ Wekoya documents company-key access with the `usage` scope to `GET /v1/wallet` a
 3. Keep deduplicated reconciliation evidence keyed by wallet and provider charge/request identity. Keep application-reported, estimated and provider-settled amounts separate. Classify matched hosted, confirmed external, provider-only unattributed, application-only and charge mismatch. Key, timestamp, model and tokens can guide investigation. Entries without a verified match stay unresolved.
 4. Keep account-level reconciliation administrator-only. Keep credentials and raw evidence in the private job. Use app labels prospectively if approved. Keep the process read-only and independent of inference and admission.
 
-The presentation change requires no billing integration, schema migration, environment import or current Coolify action. An approved future rollout would rebuild and deploy the application image.
+See [release and reconciliation procedure](NATIVE_BATCH_ACCOUNTING_RELEASE.md) for automatic batch settlement, the historical operation and the worker-only account snapshot. No automated attribution from account records is available yet.

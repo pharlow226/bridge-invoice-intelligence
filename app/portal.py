@@ -23,7 +23,7 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -36,6 +36,7 @@ from app.main import PUBLIC, app as public_app
 from app.operator_requests import ACTIONS, REVIEWER_PROCESS, OperatorRequests
 from app.portal_accounts import PortalAccounts
 from app.portal_analytics import WorkspaceAnalytics, usage_breakdown, usage_totals
+from app.provider_account import account_snapshot
 from app.processing_engine import ProcessingEngine
 from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag
@@ -752,6 +753,11 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             raise HTTPException(422, "Invalid expenditure period.") from None
         return {"control": {"paused": usage.summary()["paused"]}, "currency": "NGN", **expenditure,
                 "usage_breakdown": usage_breakdown(expenditure["expenditure"])}
+
+    @portal.get("/portal/admin/wekoya-account")
+    def wekoya_account(request: Request):
+        identity(request, admin=True)
+        return JSONResponse(account_snapshot(root, clock()), headers={"Cache-Control": "no-store"})
 
     @portal.post("/portal/admin/demo-control")
     def demo_control(request: Request, command: DemoControl):
