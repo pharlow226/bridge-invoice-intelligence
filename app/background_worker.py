@@ -18,13 +18,13 @@ from dotenv import load_dotenv
 from filelock import FileLock, Timeout
 
 from app.bridge_client import BridgeClient
-from app.bridge_smoke import PROMPT, ROOT
+from app.bridge_smoke import ROOT
 from app.demo_worker import DemoRun, STATE
 from app.drive_client import DriveClient
 from app.drive_state import DriveState
 from app.execution_events import TRIGGER, stamp, triggered
 from app.gmail_intake import GmailIntake
-from app.invoice_contract import CATEGORIES
+from app.invoice_contract import CATEGORIES, PROMPT_V2
 from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
 from app.provider_account import ProviderAccount
@@ -126,10 +126,18 @@ class Scheduler:
             self._operation(item, "operation_finished", status="failed", code="SERVICE_UNAVAILABLE",
                             duration=max(0, stamp() - start))
         else:
+            finished_at = int(self.clock())
             if isinstance(count, dict):
-                previous.setdefault(action, {})["manual_counts"] = count
+                entry = previous.setdefault(action, {})
+                entry["manual_counts"] = count
+                entry["manual_succeeded_at"] = finished_at
+                entry["manual_result_count"] = count.get("uploaded")
                 count = count.get("uploaded")
-            self.requests.finish(item["id"], self.clock(), state="completed", count=count)
+            elif action in {"gmail", "drive"}:
+                entry = previous.setdefault(action, {})
+                entry["manual_succeeded_at"] = finished_at
+                entry["manual_result_count"] = count
+            self.requests.finish(item["id"], finished_at, state="completed", count=count)
             self._operation(item, "operation_finished", count=count, duration=max(0, stamp() - start))
 
     def tick(self):
@@ -165,10 +173,14 @@ class Scheduler:
                     result = {"status": "ok", "count": count, "succeeded_at": int(self.clock())}
                     if isinstance(count, dict):
                         result.update(count=count.get("uploaded"), counts=count)
-                    if "manual_counts" in prior:
-                        result["manual_counts"] = prior["manual_counts"]
+                    for manual_key in ("manual_counts", "manual_succeeded_at", "manual_result_count"):
+                        if manual_key in prior:
+                            result[manual_key] = prior[manual_key]
                 except Exception:
                     result = {"status": "unavailable", "succeeded_at": prior.get("succeeded_at")}
+                    for manual_key in ("manual_counts", "manual_succeeded_at", "manual_result_count"):
+                        if manual_key in prior:
+                            result[manual_key] = prior[manual_key]
                 previous[name] = {"attempted_at": int(now), **result}
             operations = {name: {"enabled": name == "health" or name in self.tasks,
                                  "interval_seconds": self.tasks[name][0] if name in self.tasks else None,
@@ -555,7 +567,7 @@ def main():
         bridge = None
         if inference or args.reconcile_batch or account_monitoring:
             try:
-                bridge = BridgeClient.from_environment(http, PROMPT + json.dumps(CATEGORIES))
+                bridge = BridgeClient.from_environment(http, PROMPT_V2 + json.dumps(CATEGORIES))
             except ValueError:
                 if inference or args.reconcile_batch:
                     parser.exit(2, "Wekoya worker configuration is unavailable.\n")

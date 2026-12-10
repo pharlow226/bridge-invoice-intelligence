@@ -114,7 +114,8 @@ class ProcessingEngine:
             self.jobs.trace(execution, "bridge_reply", job=job_id, started=bridge_started,
                             duration=reply.latency_ms, once=True)
             decision = decide(reply.extraction, lambda stage, **event:
-                              self.jobs.trace(execution, stage, job=job_id, once=True, **event))
+                              self.jobs.trace(execution, stage, job=job_id, once=True, **event),
+                              document_bytes=document)
         return self.persist_result(job_id, owner, fence, receipt, decision, admission=admission)
 
     def persist_result(self, job_id, owner, fence, receipt, decision, *, admission=None, batch_id=None):

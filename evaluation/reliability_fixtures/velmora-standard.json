@@ -1,0 +1,34 @@
+{
+  "extraction": {
+    "contract_version": 2,
+    "supplier_name": "Velmora Tech Services",
+    "supplier_tax_id": "DEV-TIN-VLM-205",
+    "invoice_number": "VLM-2026-205",
+    "invoice_date": "10 December 2026",
+    "due_date": "24 December 2026",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Managed firewall monitoring",
+        "quantity": "1",
+        "unit_price": "₦40,000.00",
+        "amount": "₦40,000.00"
+      }
+    ],
+    "subtotal": "₦40,000.00",
+    "discounts": [],
+    "discount_total": null,
+    "taxable_amount": null,
+    "tax_rate": "7.5%",
+    "tax": "₦3,000.00",
+    "total": "₦43,000.00",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  "expected_folder": "03_Processed",
+  "expected_reason_codes": [],
+  "sha256": "bf0ff3f8e191a396ef5e3e940a14712d5c1a66537a563a27cd5828bc0fec1c8e"
+}

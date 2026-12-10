@@ -1,0 +1,36 @@
+{
+  "extraction": {
+    "contract_version": 2,
+    "supplier_name": "Halcyon Demo Printing",
+    "supplier_tax_id": "DEV-TIN-HDP-505",
+    "invoice_number": "HDP-2026-505",
+    "invoice_date": "10 December 2026",
+    "due_date": "24 December 2026",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Sample banners",
+        "quantity": "5",
+        "unit_price": "10,000.00",
+        "amount": "50,000.00"
+      }
+    ],
+    "subtotal": "50,000.00",
+    "discounts": [],
+    "discount_total": null,
+    "taxable_amount": null,
+    "tax_rate": "7.5%",
+    "tax": "3,750.00",
+    "total": "53,750.00",
+    "category": "Marketing and Advertising",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  "expected_folder": "04_Human_Review",
+  "expected_reason_codes": [
+    "NOT_PAYABLE_MARKING"
+  ],
+  "sha256": "5f75019c5be9506ea5558b036cec4385a9fbd20e4abb9028ff107db7e9fb86bf"
+}

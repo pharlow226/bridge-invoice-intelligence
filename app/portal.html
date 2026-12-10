@@ -199,6 +199,10 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 .financial-checks li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--radius)}
 .discrepancy{background:#fffbeb;border:1px solid #f5d48d;border-radius:var(--radius);padding:14px;margin:12px 0}
 .discrepancy .report-amount{margin:4px 0}
+.restriction-banner{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:var(--radius);padding:10px 12px;margin:10px 0;font-weight:600}
+.sort-button{background:transparent;border:0;color:inherit;font:inherit;padding:0;cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.sort-button:hover{background:transparent;color:var(--brand)}
+.timestamp-cell{white-space:nowrap;font-variant-numeric:tabular-nums}
 #traceBusiness{border:0;padding-left:0}
 #traceBusiness li{position:relative;margin-left:8px;padding:6px 8px 14px 22px;border-left:2px solid var(--line)}
 #traceBusiness li::before{content:"";position:absolute;left:-7px;top:12px;width:12px;height:12px;border-radius:50%;border:2px solid var(--border-control);background:var(--surface);box-sizing:border-box}
@@ -303,9 +307,10 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <select name="status"><option value="">All states</option><option>queued</option><option>claimed</option>
 <option>submitting</option><option>uncertain</option><option>extracted</option><option>routed</option></select></label>
 <label>Decision <select name="destination"><option value="">All destinations</option><option value="03_Processed">Processed</option><option value="04_Human_Review">Human Review</option><option value="05_Failed">Failed</option></select></label>
+<label>Order <select id="invoiceSort" name="sort"><option value="">Default (newest job)</option><option value="processed_at_desc">Processed at (newest first)</option><option value="processed_at_asc">Processed at (oldest first)</option></select></label>
 <button>Filter</button></form>
 <p id="reviewerListScope" hidden></p><p id="reviewerListEmpty" hidden>No matching documents on this page.</p>
-<p id="channelEmpty" hidden>No attributed invoices on this page.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Invoice results"><table aria-label="Invoice results"><thead><tr><th scope="col">Supplier</th><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Invoice date</th><th scope="col">Due date</th><th class="money" scope="col">Amount</th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
+<p id="channelEmpty" hidden>No attributed invoices on this page.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Invoice results"><table aria-label="Invoice results"><thead><tr><th scope="col">Supplier</th><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Invoice date</th><th scope="col">Due date</th><th class="money" scope="col">Amount</th><th scope="col"><button id="sortProcessedAt" class="sort-button" type="button" title="Sort by processing completion time">Processed at (WAT)</button></th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
 <div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><button id="detailInspector" class="button-secondary" type="button" aria-controls="inspector" aria-expanded="false">Under the Hood</button><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details id="invoiceTechnical"><summary>Advanced technical details</summary><pre id="json"></pre></details></div>
 </section>
 <section id="settingsPanel" hidden><h2 id="operationsTitle"></h2><p id="operationsPurpose"></p><p id="settings"></p><ul id="integrationAvailability"></ul><div id="schedulerStatus"></div>
@@ -473,36 +478,87 @@ const intakeLabels={duplicate:"Duplicate submissions",transfer:"Internal Drive t
 const invoiceLabel=record=>[record.supplier_name,record.invoice_number].filter(Boolean).join(" · ")||record.filename;
 const availability=value=>value===null||value===undefined?"Unavailable":String(value);
 const pluralEntries=(items)=>{const list=document.createElement("ul");for(const item of items)list.append(element("li",item));return list};
+const monthMap={jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,nov:11,november:11,dec:12,december:12};
 function displayInvoiceDate(value){
   if(typeof value!=="string")return value;
-  const iso=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  const printed=/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(value);
+  const text=value.trim();
+  if(!text)return value;
+  const iso=/^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const printed=/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(text);
+  const dmyText=/^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(text);
+  const mdyText=/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$/.exec(text);
   let year,month,day;
   if(iso){[,year,month,day]=iso;}
   else if(printed&&(Number(printed[1])>12||printed[1]===printed[2])){[,day,month,year]=printed;}
-  else return value;
-  const parsed=new Date(year+"-"+month.padStart(2,"0")+"-"+day.padStart(2,"0")+"T00:00:00Z");
-  if(!Number.isFinite(parsed.getTime())||parsed.getUTCDate()!==Number(day))return value;
+  else if(dmyText&&monthMap[dmyText[2].toLowerCase()]){day=dmyText[1];month=String(monthMap[dmyText[2].toLowerCase()]);year=dmyText[3];}
+  else if(mdyText&&monthMap[mdyText[1].toLowerCase()]){month=String(monthMap[mdyText[1].toLowerCase()]);day=mdyText[2];year=mdyText[3];}
+  else return text;
+  const parsed=new Date(year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0")+"T00:00:00Z");
+  if(!Number.isFinite(parsed.getTime())||parsed.getUTCDate()!==Number(day))return text;
   return new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}).format(parsed);
+}
+function compactWatTimestamp(ms,{withZone=false}={}){
+  if(ms==null||!Number.isFinite(Number(ms)))return null;
+  const date=new Date(Number(ms));
+  const d=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",timeZone:"Africa/Lagos"}).format(date);
+  const t=new Intl.DateTimeFormat("en-US",{hour:"2-digit",minute:"2-digit",hour12:true,timeZone:"Africa/Lagos"}).format(date);
+  return `${d}, ${t}${withZone?" WAT":""}`;
+}
+function watDateTimeSeconds(ms){
+  if(ms==null||!Number.isFinite(Number(ms)))return "Unavailable";
+  const date=new Date(Number(ms));
+  const d=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",timeZone:"Africa/Lagos"}).format(date);
+  const t=new Intl.DateTimeFormat("en-US",{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:true,timeZone:"Africa/Lagos"}).format(date);
+  return `${d}, ${t} WAT`;
+}
+function isNonZeroDecimal(value){
+  if(value==null)return false;
+  return !/^[+-]?0+(?:\.0+)?$/.test(String(value).trim());
 }
 function renderInvoice(data){
   const view=data.interpretation, invoice=view.invoice, result=find("businessDetails");
+  const normalized=view.normalized||{}, ts=view.timestamps||data.timestamps||{};
   find("detailTitle").textContent=invoiceLabel({...invoice,filename:data.filename});
   find("invoiceTechnical").open=false;
   const status=element("p",view.status);status.className="report-status";status.dataset.tone=view.status==="Processed"?"good":(view.status==="Needs review"||view.status==="Processing deferred")?"review":view.status==="Processing failed"?"failed":"neutral";
   result.replaceChildren(status);
+  if(view.payment_restriction==="not_payable"){
+    const banner=element("p","Payment restriction: Not payable · High priority review — This document carries an explicit not-payable marking and must not be treated as payable.");
+    banner.className="restriction-banner";
+    result.append(banner);
+  }
   if(view.invoice_amount){
-    const amount=element("p",formatMoney(invoice.total,invoice.currency));amount.className="report-amount";
+    const amount=element("p",formatMoney(invoice.total,normalized.currency||invoice.currency));amount.className="report-amount";
     result.append(element("div","Invoice amount"),amount);
   }
   const brief=element("div",""), narrative=element("div","");
   brief.className="report-brief";
   narrative.append(element("h4","Invoice interpretation"),element("p",view.summary));
+  const currencyCode=normalized.currency||invoice.currency;
   const facts=element("dl","");facts.className="invoice-facts";
-  for(const [label,value] of Object.entries({"Invoice date":displayInvoiceDate(invoice.invoice_date),"Due date":displayInvoiceDate(invoice.due_date),
-    "Category":invoice.category,"Currency":invoice.currency,"Subtotal":formatMoney(invoice.subtotal,invoice.currency),"Tax":formatMoney(invoice.tax,invoice.currency),
-    "Tax rate":invoice.tax_rate,"Invoice total":formatMoney(invoice.total,invoice.currency),"Final destination":destinations[view.destination],
-    "Wekoya Processing Cost":naira(view.reported_minor),"Estimated Processing Cost":naira(view.estimated_minor)})){
+  const hasDiscount=normalized.discount_total!=null&&isNonZeroDecimal(normalized.discount_total);
+  const factRows=[
+    ["Invoice date",view.normalized_dates?.invoice_date||displayInvoiceDate(invoice.invoice_date)],
+    ["Due date",view.normalized_dates?.due_date||displayInvoiceDate(invoice.due_date)],
+    ["Received at",compactWatTimestamp(ts.received_at_ms,{withZone:true})||"—"],
+    ["Processing started at",compactWatTimestamp(ts.processing_started_at_ms,{withZone:true})||"—"],
+    ["Processed at",compactWatTimestamp(ts.processed_at_ms,{withZone:true})||"—"],
+    ["Last seen",compactWatTimestamp(ts.last_seen_at_ms,{withZone:true})||"—"],
+    ...(ts.revalidated_at!=null?[["Revalidated at",compactWatTimestamp(ts.revalidated_at*1000,{withZone:true})+(view.revalidation?.validation_version?" (v"+view.revalidation.validation_version+")":"")]]:[]),
+    ["Category",invoice.category],
+    ["Currency",currencyCode],
+    [hasDiscount?"Gross subtotal":"Subtotal",formatMoney(invoice.subtotal,currencyCode)],
+    ...(hasDiscount?[["Discount","−"+formatMoney(normalized.discount_total,currencyCode)+(view.supplement?.source==="verified_pdf_text"?" (Verified PDF text)":"")]]:[]),
+    ...(normalized.taxable_amount!=null?[["Net taxable amount",formatMoney(normalized.taxable_amount,currencyCode)]]:[]),
+    ["Tax",formatMoney(invoice.tax,currencyCode)],
+    ["Tax rate",invoice.tax_rate],
+    ["Invoice total",formatMoney(invoice.total,currencyCode)],
+    ["Final destination",destinations[view.destination]],
+    ...(view.payment_restriction==="not_payable"?[["Payment restriction","Not payable ("+(view.review_priority||"high")+" priority)"]]:[]),
+    ["Wekoya Processing Cost",naira(view.reported_minor)],
+    ["Estimated Processing Cost",naira(view.estimated_minor)],
+  ];
+  for(const [label,value] of factRows){
     const fact=element("div","");fact.append(element("dt",label),element("dd",availability(value)));facts.append(fact);
   }
   brief.append(narrative,facts);result.append(brief);
@@ -515,47 +571,63 @@ function renderInvoice(data){
     for(const item of invoice.line_items){const row=body.insertRow();
       for(const key of ["description","quantity","unit_price","amount"]){
         const cell=row.insertCell();
-        if(["unit_price","amount"].includes(key)){cell.className="money";cell.textContent=formatMoney(item[key],invoice.currency);}
+        if(["unit_price","amount"].includes(key)){cell.className="money";cell.textContent=formatMoney(item[key],currencyCode);}
         else cell.textContent=availability(item[key]);
       }}
     wrap.append(table);result.append(wrap);
   }
   const financialLabels={lines_match:"Line item arithmetic",subtotal_matches:"Subtotal reconciliation",
-    tax_matches:"Tax reconciliation",total_matches:"Total reconciliation",printed_arithmetic_checkable:"Available figures support arithmetic checks"};
+    discount_matches:"Discount reconciliation",taxable_amount_matches:"Taxable amount reconciliation",
+    tax_matches:"Tax reconciliation",total_matches:"Total reconciliation",
+    printed_arithmetic_checkable:"Available figures support arithmetic checks"};
   const checks=element("ul","");checks.className="financial-checks";
-  for(const [key,passed] of Object.entries(view.financial_checks)){
-    const item=element("li",financialLabels[key]||key);
-    const badge=element("span",passed?"Passed":"Requires review");
-    badge.className="state-badge";badge.dataset.tone=passed?"good":"review";
-    item.append(badge);checks.append(item);
+  if(view.check_states){
+    for(const [key,stateValue] of Object.entries(view.check_states)){
+      if(stateValue==="not_applicable")continue;
+      const item=element("li",financialLabels[key]||key);
+      const label=stateValue==="passed"?"Passed":stateValue==="failed"?"Requires review":"Uncheckable";
+      const badge=element("span",label);
+      badge.className="state-badge";badge.dataset.tone=stateValue==="passed"?"good":stateValue==="failed"?"review":"neutral";
+      item.append(badge);checks.append(item);
+    }
+  }else{
+    for(const [key,passed] of Object.entries(view.financial_checks)){
+      const item=element("li",financialLabels[key]||key);
+      const badge=element("span",passed?"Passed":"Requires review");
+      badge.className="state-badge";badge.dataset.tone=passed?"good":"review";
+      item.append(badge);checks.append(item);
+    }
   }
-  const differences=view.comparisons.filter(item=>Number(item.difference)!==0);
+  const differences=view.comparisons.filter(item=>isNonZeroDecimal(item.difference));
   result.append(element("h4","Financial validation"),checks.children.length?checks:element("p","No financial checks recorded."));
+  if(view.supplement?.source==="verified_pdf_text"){
+    result.append(element("p","Document supplement ("+view.supplement.source+", page "+(view.supplement.page??"1")+"): \""+view.supplement.supporting_text+"\" recorded separately from the original AI extraction."));
+  }
   for(const item of differences){
     const findings=element("div","");findings.className="discrepancy";
-    const amount=element("p",formatMoney(item.difference,invoice.currency));amount.className="report-amount";
+    const amount=element("p",formatMoney(item.difference,currencyCode));amount.className="report-amount";
     findings.append(element("h4",item.field==="tax"?"Tax discrepancy":"Difference in "+item.field.replaceAll("_"," ")),amount);
     const rows=[["Extracted",item.extracted],["Calculated",item.calculated],["Difference",item.difference]];
     if(item.field==="tax"){
-      rows.unshift(["Invoice subtotal",invoice.subtotal]);
+      rows.unshift([normalized.taxable_amount!=null?"Net taxable amount":"Invoice subtotal",normalized.taxable_amount!=null?normalized.taxable_amount:invoice.subtotal]);
       rows[1][0]="Extracted tax";rows[2][0]="Calculated tax"+(invoice.tax_rate?" at "+invoice.tax_rate:"");
     }
     appendHistoryTable(findings,"Extracted and calculated figures",["Financial item","Amount"],
-      rows.map(([label,value])=>[label,formatMoney(value,invoice.currency)]));
+      rows.map(([label,value])=>[label,formatMoney(value,currencyCode)]));
     findings.querySelectorAll("tr > :last-child").forEach(cell=>cell.classList.add("money"));
     result.append(findings);
   }
   const tax=view.comparisons.find(item=>item.field==="tax");
   if(view.financial_checks.tax_matches===false&&tax&&view.financial_checks.total_matches===true){
-    const money=value=>formatMoney(value,invoice.currency);
+    const money=value=>formatMoney(value,currencyCode);
     result.append(element("h4","Tax information requires verification"),
-      element("p","Applying the extracted rate of "+invoice.tax_rate+" to the subtotal gives "+money(tax.calculated)+
+      element("p","Applying the extracted rate of "+invoice.tax_rate+" to the "+(normalized.taxable_amount!=null?"taxable amount":"subtotal")+" gives "+money(tax.calculated)+
         ". The extracted tax is "+money(tax.extracted)+", a difference of "+money(tax.difference.replace(/^-/,""))+
         ". The extracted subtotal plus extracted tax equals the extracted invoice total."),
       element("p","Additional tax components or incomplete extraction may explain the difference."));
   }else if(differences.length)result.append(element("p","Compare these extracted amounts with the original document."));
   if(view.backend_findings.length)result.append(element("h4","Recorded processing findings"),pluralEntries(view.backend_findings.map(finding=>finding.replace("Printed arithmetic","Arithmetic using the extracted amounts"))));
-  const observations=[...(invoice.review_reasons||[]),
+  const observations=view.observations?.length?view.observations:[...(invoice.review_reasons||[]),
     ...(invoice.missing_fields||[]).map(field=>"Missing "+field.replaceAll("_"," ")),
     ...(invoice.ambiguous_fields||[]).map(item=>item.field.replaceAll("_"," ")+" · "+item.reason)];
   if(observations.length)result.append(element("h4","Bridge observations"),pluralEntries(observations));
@@ -1065,14 +1137,31 @@ function clearPrivateView(){
 function signOutView(){
   viewGeneration++;csrf="";closeInspector();selectedTrace="";traces=[];clearPrivateView();find("workspace").hidden=true;find("logout").hidden=true;find("loginPanel").hidden=false;
 }
+function normalizeNumericString(value){
+  if(typeof value==="number")return Number.isFinite(value)?String(value):null;
+  if(typeof value!=="string")return null;
+  let text=value.trim().replace(/\u2212/g,"-");
+  if(!text)return null;
+  let neg=false;
+  if(text.startsWith("-")){neg=true;text=text.slice(1).trim();}
+  else if(text.startsWith("+")){text=text.slice(1).trim();}
+  text=text.replace(/^(?:₦|€|£|\$|[A-Za-z]{3})\s*/,"").replace(/\s*(?:₦|€|£|\$|[A-Za-z]{3})$/,"").trim();
+  if(text.startsWith("-")){if(neg)return null;neg=true;text=text.slice(1).trim();}
+  if(/^\d+(?:\.\d+)?$/.test(text))return (neg?"-":"")+text;
+  if(/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text))return (neg?"-":"")+text.replaceAll(",","");
+  if(/^\d{1,3}(?:[ \u00a0]\d{3})+(?:\.\d+)?$/.test(text))return (neg?"-":"")+text.replace(/[ \u00a0]/g,"");
+  return null;
+}
 function formatMoney(value,currency){
   if(value==null||value==="")return "Unavailable";
-  const numeric=Number(value);
-  if(!currency||!Number.isFinite(numeric)||!/^[A-Z]{3}$/.test(currency))return String(value);
-  const fraction=/^[+-]?\d+\.(\d+)$/.exec(String(value))?.[1]?.length||0;
-  const options={style:"currency",currency};
+  const cur=currency==="₦"?"NGN":typeof currency==="string"?currency.trim().toUpperCase():"";
+  const cleaned=normalizeNumericString(value);
+  const numeric=cleaned!=null?Number(cleaned):NaN;
+  if(!cur||!Number.isFinite(numeric)||!/^[A-Z]{3}$/.test(cur))return String(value);
+  const fraction=/^[+-]?\d+\.(\d+)$/.exec(cleaned)?.[1]?.length||0;
+  const options={style:"currency",currency:cur};
   if(fraction)options.maximumFractionDigits=Math.max(2,Math.min(fraction,100));
-  return new Intl.NumberFormat("en-NG",options).format(value);
+  return new Intl.NumberFormat("en-NG",options).format(numeric);
 }
 const naira=minor=>minor==null?"Unavailable":formatMoney(minor/100,"NGN");
 function renderExpenditureProtection(protection){
@@ -1192,7 +1281,9 @@ async function loadOperations(){
     const button=element("button",key==="gmail"?"Scan Inbox":key==="drive"?"Scan Drive":label);
     const config=runtime.operations?.[key];
     const task=runtime.tasks?.[key];
-    const counts=task?.manual_counts||task?.counts;
+    const scheduledCounts=task?.counts;
+    const manualCounts=task?.manual_counts;
+    const formatGmailCounts=c=>c?`${c.messages} messages · ${c.inspected} attachments inspected · ${c.eligible} eligible · ${c.uploaded} uploaded · ${c.skipped} skipped · ${c.review} intake review · ${c.duplicates} duplicates · ${c.previous} already seen`:"";
     const pending=data.requests.find(item=>item.action===key&&["queued","running"].includes(item.state));
     const unavailable=!data.manual_enabled?"Manual triggering is disabled."
       :!runtime.online?"The private worker is offline. Refresh worker status."
@@ -1209,15 +1300,25 @@ async function loadOperations(){
         await loadOperations();
       }catch(error){message(error.message);button.disabled=false}
     };
-    row.append(button,element("p",[
-      unavailable,
-      task?.status?"Last scheduled status: "+task.status:"",
-      "Last successful run: "+time(task?.succeeded_at),
-      config?.next_at?(runtime.online?"Next scheduled run: ":"Last recorded schedule: ")+time(config.next_at):"",
-      task?.count!=null?"Last result count: "+task.count:"",
-      key==="batch_poll"&&runtime.active_batches!=null?"Active batches: "+runtime.active_batches:"",
-      key==="gmail"&&counts ? `${counts.messages} messages · ${counts.inspected} attachments inspected · ${counts.eligible} eligible · ${counts.uploaded} uploaded · ${counts.skipped} skipped · ${counts.review} intake review · ${counts.duplicates} duplicates · ${counts.previous} already seen` : "",
-    ].filter(Boolean).join(" · ")));
+    const lines=[
+      element("p",[
+        unavailable,
+        task?.status?"Last scheduled status: "+task.status:"",
+        "Last scheduled run: "+time(task?.succeeded_at),
+        config?.next_at?(runtime.online?"Next scheduled run: ":"Last recorded schedule: ")+time(config.next_at):"",
+        task?.count!=null?"Last scheduled result count: "+task.count:"",
+        key==="batch_poll"&&runtime.active_batches!=null?"Active batches: "+runtime.active_batches:"",
+        key==="gmail"&&scheduledCounts?formatGmailCounts(scheduledCounts):"",
+      ].filter(Boolean).join(" · ")),
+    ];
+    if(task?.manual_succeeded_at!=null||manualCounts){
+      lines.push(element("p",[
+        "Last manual scan: "+time(task?.manual_succeeded_at),
+        task?.manual_result_count!=null?"Manual result count: "+task.manual_result_count:"",
+        key==="gmail"&&manualCounts?formatGmailCounts(manualCounts):"",
+      ].filter(Boolean).join(" · ")));
+    }
+    row.append(button,...lines);
     return row;
   }));
   const schedule=find("schedulerStatus");
@@ -1338,10 +1439,15 @@ async function load({background=false}={}){
     badge.dataset.tone=record.destination==="03_Processed"?"good":record.destination==="05_Failed"?"failed"
       :record.destination==="04_Human_Review"||record.state==="uncertain"||(record.state==="queued"&&record.deferral)?"review"
       :["claimed","submitting","extracted"].includes(record.state)?"active":"neutral";
+    const amountDisplay=record.formatted_total||(record.total!=null?formatMoney(record.total,record.normalized_currency||record.currency):"—");
+    const processedDisplay=compactWatTimestamp(record.processed_at_ms)||"—";
     for(const value of [record.supplier_name,record.invoice_number||record.filename,
-      sources[recordSource(record)],displayInvoiceDate(record.invoice_date),displayInvoiceDate(record.due_date),formatMoney(record.total,record.currency),{batch:"Scheduled",direct:"Immediate"}[record.mode]])
+      sources[recordSource(record)],record.display_invoice_date||displayInvoiceDate(record.invoice_date),
+      record.display_due_date||displayInvoiceDate(record.due_date),amountDisplay,
+      processedDisplay,{batch:"Scheduled",direct:"Immediate"}[record.mode]])
       row.insertCell().textContent=value||"—";
     row.cells[5].className="money";
+    row.cells[6].className="timestamp-cell";
     row.insertCell().append(badge);
     const button=element("button","Details");
     button.onclick=()=>openInvoiceDetails(record).catch(error=>message(error.message));
@@ -1354,7 +1460,7 @@ async function load({background=false}={}){
     renderChannelTab();
     if(!state.records.length&&!selectedChannel&&!reviewerScopes[reviewerView]){
       const cell=find("records").insertRow().insertCell();
-      cell.colSpan=9;cell.textContent="No invoices match.";
+      cell.colSpan=10;cell.textContent="No invoices match.";
     }
   }
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;
@@ -1385,6 +1491,17 @@ handler("login",async()=>{const form=find("login"),data=new FormData(form);
 });
 handler("logout",async()=>{await api("logout",{method:"POST"});signOutView()});
 handler("filter",async()=>{offset=0;await load()});
+find("sortProcessedAt").onclick=async()=>{
+  const sel=find("invoiceSort");
+  sel.value=sel.value==="processed_at_desc"?"processed_at_asc":"processed_at_desc";
+  find("sortProcessedAt").textContent="Processed at (WAT) "+(sel.value==="processed_at_desc"?"↓":"↑");
+  offset=0;await load().catch(error=>message(error.message));
+};
+find("invoiceSort").onchange=async()=>{
+  const v=find("invoiceSort").value;
+  find("sortProcessedAt").textContent="Processed at (WAT)"+(v==="processed_at_desc"?" ↓":v==="processed_at_asc"?" ↑":"");
+  offset=0;await load().catch(error=>message(error.message));
+};
 handler("previous",async()=>{offset=Math.max(0,offset-25);await load()});
 handler("next",async()=>{offset+=25;await load()});
 async function openInvoiceDetails(record){
@@ -1540,7 +1657,7 @@ const businessStages={
   bridge_start:"Reading invoice with Bridge",bridge_reply:"Reading invoice with Bridge",
   schema:"Checking invoice information",finance:"Checking invoice information",exceptions:"Checking invoice information",
   decision:"Saving the processing decision",persisted:"Saving the processing decision",routing:"Filing the invoice",
-  completed:"Processing completed",failure:"Processing stopped",batch_submit:"Submitting scheduled invoices",
+  completed:"Processing completed",revalidated:"Historical validation updated",failure:"Processing stopped",batch_submit:"Submitting scheduled invoices",
   batch_active:"Waiting for scheduled results",batch_poll:"Waiting for scheduled results",
   batch_reconcile:"Checking scheduled results",batch_partial:"Scheduled processing incomplete",batch_failed:"Scheduled processing stopped",
 };
@@ -1570,21 +1687,23 @@ function appendTrace(event){
   seenEvents.add(event.id);cursor=Math.max(cursor,event.id);
   const row=element("li",intakeLabels[event.intake_category]||event.summary);row.dataset.status=event.status;
   const duration=event.duration_ms===null?"":event.duration_ms+" ms";
-  const when=new Date(event.started_ms).toLocaleTimeString();
+  const when=watDateTimeSeconds(event.started_ms);
   if(event.metadata.queue_wait_ms!=null){
     const kind=event.metadata.trigger==="manual"?"manual":"queue";
     timing[kind]=event.metadata.queue_wait_ms;
   }
-  if(event.stage==="claim")timing.claim=event.completed_ms??event.started_ms;
+  if(event.stage==="claim"){timing.claim=event.completed_ms??event.started_ms;timing.claimExecution=event.execution;}
   if(event.stage==="batch_active")timing.batchStart=event.completed_ms??event.started_ms;
   if(event.stage==="batch_reconcile"&&event.duration_ms!=null)timing.reconciliation=event.duration_ms;
   if(event.stage==="batch_poll"&&event.status==="completed"&&timing.batchStart!=null&&timing.provider==null)
     timing.provider=Math.max(0,(event.completed_ms??event.started_ms)-timing.batchStart);
   if(event.stage==="routing"&&event.duration_ms!=null)timing.routing=event.duration_ms;
-  if(event.stage==="completed"&&event.completed_ms!=null&&timing.claim!=null&&timing.batchStart==null)
+  if(event.stage==="completed"&&event.completed_ms!=null&&timing.claim!=null&&timing.batchStart==null
+     &&(!timing.claimExecution||timing.claimExecution===event.execution))
     timing.worker=Math.max(0,event.completed_ms-timing.claim);
   renderTiming();
-  const group=intakeLabels[event.intake_category]||(event.stage.startsWith("batch_")?"Native batch"
+  const group=intakeLabels[event.intake_category]||(event.stage==="revalidated"?"Historical revalidation"
+    :event.stage.startsWith("batch_")?"Native batch"
     :["drive","gmail","portal"].includes(event.source)?sources[event.source]+" activity":"Processing");
   const groupKey=group+" "+event.execution;
   if(groupKey!==lastGroup){
@@ -1599,8 +1718,8 @@ function appendTrace(event){
     const triggeredBy=event.metadata.initiator_role==="admin"?"Administrator"
       :event.metadata.initiator_role==="reviewer"?"Reviewer":null;
     row.append(element("small",[trigger,triggeredBy,event.metadata.mode,
-      event.metadata.requested_at!=null?"Requested "+new Date(event.metadata.requested_at).toLocaleTimeString():"",
-      event.metadata.execution_started_at!=null?"Started "+new Date(event.metadata.execution_started_at).toLocaleTimeString():"",
+      event.metadata.requested_at!=null?"Requested "+watDateTimeSeconds(event.metadata.requested_at):"",
+      event.metadata.execution_started_at!=null?"Started "+watDateTimeSeconds(event.metadata.execution_started_at):"",
       event.metadata.queue_wait_ms!=null?event.metadata.queue_wait_ms+" ms before start":""].filter(Boolean).join(" · ")));
   }
   if(event.intake_category==="duplicate")row.append(element("small","This submission created no additional inference request or cost."));
@@ -1640,7 +1759,13 @@ async function inspectTrace(ref){
       data.events.forEach(appendTrace);renderSummary(data.summary);
       operationStatus(data.operation);
       if((traceDone(data.summary)||operationDone(data)||["operation_finished","operation_interrupted"].includes(data.events.at(-1)?.stage))
-         &&data.events.length<200){find("traceConnection").textContent="Historical replay";find("traceStatus").textContent="Saved execution history";return;}
+         &&data.events.length<200){
+        find("traceConnection").textContent="Historical replay";
+        find("traceStatus").textContent="Saved execution history";
+        loadActiveExecutions(viewGeneration).catch(()=>{});
+        if(workspaceRole==="admin")loadOperations().catch(()=>{});
+        return;
+      }
     }catch(error){
       if(version!==traceVersion)return;
       find("traceConnection").textContent="Reconnecting";
@@ -1679,7 +1804,8 @@ async function inspectTrace(ref){
       if(version===traceVersion){
         find("traceConnection").textContent="Historical replay";
         find("traceStatus").textContent="Saved execution history";
-        if(ref.startsWith("op:")&&!find("settingsPanel").hidden)loadOperations().catch(()=>{});
+        loadActiveExecutions(viewGeneration).catch(()=>{});
+        if(workspaceRole==="admin")loadOperations().catch(()=>{});
       }
     });
     connection.onerror=()=>{

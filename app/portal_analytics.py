@@ -8,7 +8,14 @@ from contextlib import closing, contextmanager
 from decimal import DecimalException, localcontext
 
 from app.execution_events import SCAN_RECHECK_SQL, safe_identifier, source_execution
-from app.invoice_interpretation import decimal_value
+from app.financial_normalization import (
+    NormalizationError,
+    format_decimal,
+    format_money_label,
+    normalize_currency,
+    normalize_date_display,
+    parse_money,
+)
 from app.invoice_policy import FAILED, PROCESSED, REVIEW
 
 
@@ -36,7 +43,45 @@ WITH portal_seen AS (
            COALESCE(CASE WHEN s.source='portal' OR drive.job_id IS NULL THEN d.created_at END,
                     (SELECT datetime(MIN(started_ms) / 1000, 'unixepoch')
                      FROM execution_events WHERE job=j.id)) AS created_at,
-           seen.first_received,j.request_id,j.cost_ngn,
+           COALESCE(
+               (SELECT MIN(e.started_ms) FROM execution_events e
+                WHERE e.job=j.id AND e.stage IN ('portal_upload','gmail_attachment','drive_read','queue')
+                  AND e.started_ms IS NOT NULL),
+               CASE WHEN seen.first_received IS NOT NULL
+                    THEN CAST(strftime('%s', seen.first_received) AS INTEGER) * 1000 END,
+               (SELECT MIN(CAST(strftime('%s', t.created_at) AS INTEGER) * 1000)
+                FROM job_transitions t WHERE t.job_id=j.id AND t.next_state='queued')
+           ) AS received_at_ms,
+           COALESCE(
+               (SELECT MIN(e.started_ms) FROM execution_events e
+                WHERE e.job=j.id AND e.stage='claim' AND e.execution='job:' || j.id || ':' || j.fence
+                  AND e.started_ms IS NOT NULL),
+               (SELECT MAX(e.started_ms) FROM execution_events e
+                WHERE e.job=j.id AND e.stage='claim' AND e.started_ms IS NOT NULL),
+               (SELECT MAX(CAST(strftime('%s', t.created_at) AS INTEGER) * 1000)
+                FROM job_transitions t WHERE t.job_id=j.id AND t.next_state='claimed' AND t.fence=j.fence),
+               (SELECT MAX(CAST(strftime('%s', t.created_at) AS INTEGER) * 1000)
+                FROM job_transitions t WHERE t.job_id=j.id AND t.next_state='claimed')
+           ) AS processing_started_at_ms,
+           CASE WHEN j.state IN ('extracted','routed') THEN COALESCE(
+               (SELECT MIN(COALESCE(e.completed_ms, e.started_ms)) FROM execution_events e
+                WHERE e.job=j.id AND e.stage='persisted' AND COALESCE(e.completed_ms, e.started_ms) IS NOT NULL),
+               (SELECT MIN(COALESCE(e.completed_ms, e.started_ms)) FROM execution_events e
+                WHERE e.job=j.id AND e.stage='decision' AND COALESCE(e.completed_ms, e.started_ms) IS NOT NULL),
+               (SELECT MIN(CAST(strftime('%s', t.created_at) AS INTEGER) * 1000)
+                FROM job_transitions t WHERE t.job_id=j.id AND t.next_state='extracted')
+           ) ELSE NULL END AS processed_at_ms,
+           CASE WHEN j.state='routed' THEN COALESCE(
+               (SELECT MIN(COALESCE(e.completed_ms, e.started_ms)) FROM execution_events e
+                WHERE e.job=j.id AND e.stage='completed' AND COALESCE(e.completed_ms, e.started_ms) IS NOT NULL),
+               (SELECT MIN(CAST(strftime('%s', t.created_at) AS INTEGER) * 1000)
+                FROM job_transitions t WHERE t.job_id=j.id AND t.next_state='routed')
+           ) ELSE NULL END AS routed_at_ms,
+           seen.first_received,
+           (SELECT MAX(CAST(strftime('%s', pd.created_at) AS INTEGER) * 1000)
+            FROM portal_documents pd WHERE pd.job_id=j.id) AS last_portal_ms,
+           j.request_id,j.cost_ngn,
+           json_extract(COALESCE(p.outcome_json,r.evidence_json,'{{}}'), '$.revalidation.revalidated_at') AS revalidated_at,
            EXISTS (SELECT 1 FROM administrator_drive_originals a WHERE a.job_id=j.id) AS original_available,
            COALESCE(s.source,'unattributed') AS original_source,
            d.filename AS portal_filename,w.name AS drive_filename,
@@ -73,7 +118,9 @@ WITH portal_seen AS (
            json_extract(outcome,'$.receipt.extraction.currency') AS currency,
            json_extract(outcome,'$.receipt.extraction.total') AS amount,
            json_extract(outcome,'$.receipt.extraction.invoice_date') AS invoice_date,
-           json_extract(outcome,'$.receipt.extraction.due_date') AS due_date
+           json_extract(outcome,'$.receipt.extraction.due_date') AS due_date,
+           visible.received_at_ms,visible.processing_started_at_ms,visible.processed_at_ms,
+           visible.routed_at_ms,visible.revalidated_at
     FROM visible
 ), intake_events AS (
     SELECT e.*, CASE
@@ -95,7 +142,7 @@ WITH portal_seen AS (
         (e.stage='drive_link' AND e.source='drive' AND json_extract(e.metadata,'$.internal_transfer')=1)
 )
 """
-FIELDS = "job_id,state,filename,mode,source,destination,supplier_name,invoice_number,invoice_date,due_date,currency,amount"
+FIELDS = "job_id,state,filename,mode,source,destination,supplier_name,invoice_number,invoice_date,due_date,currency,amount,received_at_ms,processing_started_at_ms,processed_at_ms,routed_at_ms,revalidated_at"
 SEARCH = """instr(casefold(COALESCE(filename,'') || ' ' || COALESCE(supplier_name,'') || ' '
     || COALESCE(invoice_number,'')),casefold(:q))>0"""
 
@@ -143,16 +190,35 @@ def empty_metrics():
 def record_amount(row):
     if row["ambiguous_value"]:
         return None
-    currency = row["currency"]
-    if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency.strip().upper()):
+    currency = normalize_currency(row["currency"])
+    if not currency:
         return None
     try:
-        amount = decimal_value(row["amount"])
-    except (DecimalException, ValueError, TypeError):
+        amount = parse_money(row["amount"], expected_currency=currency, allow_negative=False).amount
+    except (NormalizationError, DecimalException, ValueError, TypeError):
         return None
     if abs(amount.adjusted()) > 100 or abs(amount.as_tuple().exponent) > 100:
         return None
-    return currency.strip().upper(), amount
+    return currency, amount
+
+
+def _enrich_row(row: dict) -> dict:
+    currency = normalize_currency(row.get("currency"))
+    amount_raw = row.get("amount")
+    normalized_amount = None
+    if amount_raw is not None:
+        try:
+            normalized_amount = format_decimal(
+                parse_money(amount_raw, expected_currency=currency, allow_negative=True).amount
+            )
+        except (NormalizationError, DecimalException, ValueError, TypeError):
+            normalized_amount = None
+    row["normalized_currency"] = currency
+    row["normalized_amount"] = normalized_amount
+    row["formatted_amount"] = format_money_label(currency or row.get("currency"), amount_raw) if amount_raw is not None else None
+    row["display_invoice_date"] = normalize_date_display(row.get("invoice_date"))
+    row["display_due_date"] = normalize_date_display(row.get("due_date"))
+    return row
 
 
 def page(rows, limit, offset):
@@ -227,9 +293,15 @@ class WorkspaceAnalytics:
         with read_db(self.path) as db:
             if db is None:
                 return []
-            return [dict(row) for row in db.execute(JOBS + f"""
+            rows = [dict(row) for row in db.execute(JOBS + f"""
                 SELECT i.*,v.document_id,v.created_at,v.first_received,v.request_id,v.cost_ngn,
                        v.original_available,
+                       MAX(
+                           COALESCE(v.received_at_ms, 0),
+                           COALESCE(v.last_portal_ms, 0),
+                           COALESCE((SELECT MAX(e.started_ms) FROM intake_events e
+                                     WHERE e.job=i.job_id AND e.category='duplicate'), 0)
+                       ) AS last_seen_at_ms_raw,
                        (SELECT COUNT(*) FROM intake_events e WHERE e.job=i.job_id
                         AND e.category='duplicate') AS duplicate_sightings,
                        (SELECT COUNT(*) FROM intake_events e WHERE e.job=i.job_id
@@ -238,6 +310,39 @@ class WorkspaceAnalytics:
                         AND e.category='recheck') AS scan_rechecks
                 FROM invoices i JOIN visible v USING (job_id) ORDER BY i.job_id DESC
             """, self.scope)]
+        for row in rows:
+            raw_last = row.pop("last_seen_at_ms_raw", 0)
+            row["last_seen_at_ms"] = raw_last if raw_last else None
+            _enrich_row(row)
+        return rows
+
+    def job_timestamps(self, job_id: int) -> dict:
+        """Authoritative persisted lifecycle timestamps for one canonical job."""
+        with read_db(self.path) as db:
+            if db is None:
+                return {}
+            row = db.execute(JOBS + """
+                SELECT v.received_at_ms, v.processing_started_at_ms, v.processed_at_ms,
+                       v.routed_at_ms, v.revalidated_at,
+                       MAX(
+                           COALESCE(v.received_at_ms, 0),
+                           COALESCE(v.last_portal_ms, 0),
+                           COALESCE((SELECT MAX(e.started_ms) FROM intake_events e
+                                     WHERE e.job=v.job_id AND e.category='duplicate'), 0)
+                       ) AS last_seen_at_ms_raw
+                FROM visible v WHERE v.job_id=:job
+            """, {**self.scope, "job": job_id}).fetchone()
+            if row is None:
+                return {}
+            raw_last = row["last_seen_at_ms_raw"]
+            return {
+                "received_at_ms": row["received_at_ms"],
+                "processing_started_at_ms": row["processing_started_at_ms"],
+                "processed_at_ms": row["processed_at_ms"],
+                "routed_at_ms": row["routed_at_ms"],
+                "last_seen_at_ms": raw_last if raw_last else None,
+                "revalidated_at": row["revalidated_at"],
+            }
 
     def overview(self, usage_rows):
         totals = empty_metrics()
@@ -303,14 +408,21 @@ class WorkspaceAnalytics:
             ])
         return {"totals": totals, "channels": channels}
 
-    def invoices(self, limit, offset, q, source, status, destination):
+    def invoices(self, limit, offset, q, source, status, destination, sort=""):
+        order = {
+            "processed_at_desc": "CASE WHEN processed_at_ms IS NULL THEN 1 ELSE 0 END, processed_at_ms DESC, job_id DESC",
+            "processed_at_asc": "CASE WHEN processed_at_ms IS NULL THEN 1 ELSE 0 END, processed_at_ms ASC, job_id ASC",
+        }.get(sort, "job_id DESC")
         rows = self.query(f"""
             SELECT {FIELDS} FROM invoices
             WHERE {SEARCH} AND (:source='' OR source=:source) AND (:state='' OR state=:state)
               AND (:destination='' OR destination=:destination)
-            ORDER BY job_id DESC LIMIT :size OFFSET :offset
+            ORDER BY {order} LIMIT :size OFFSET :offset
         """, limit, offset, q=q, source=source, state=status, destination=destination)
-        return page(rows, limit, offset)
+        result = page(rows, limit, offset)
+        for row in result["records"]:
+            _enrich_row(row)
+        return result
 
     def uploads(self, limit, offset):
         rows = self.query("""

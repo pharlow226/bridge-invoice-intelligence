@@ -1,0 +1,886 @@
+"""Comprehensive regression suite for financial normalization, v2 discount contract,
+independent Decimal validation, NOT_PAYABLE protection, authoritative ledger cost lookup,
+persisted WAT timestamps, Gmail scan status separation, and versioned historical revalidation.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import sqlite3
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.background_worker import Scheduler
+from app.bridge_client import BridgeClient, BridgeResult
+from app.financial_normalization import (
+    NormalizationError,
+    dedupe_observations,
+    detect_not_payable_evidence,
+    extract_verified_pdf_discount,
+    format_money_label,
+    normalize_currency,
+    normalize_date_display,
+    parse_money,
+    parse_percentage,
+)
+from app.financial_validation import check_printed_arithmetic, evaluate_financial_validation
+from app.historical_revalidation import revalidate_all
+from app.invoice_contract import (
+    CATEGORIES,
+    InvoiceExtraction,
+    InvoiceExtractionV2,
+    PROMPT_V2,
+    bridge_schema,
+    bridge_schema_v2,
+    validate_extraction,
+)
+from app.invoice_interpretation import interpret_invoice
+from app.invoice_policy import PROCESSED, REVIEW, VALIDATION_VERSION, decide
+from app.job_repository import InvoiceJobRepository
+from app.native_batches import NativeBatches
+from app.portal import create_portal, validate_pdf
+from app.portal_analytics import WorkspaceAnalytics, record_amount
+from app.processing_engine import ProcessingEngine
+from app.runtime_settings import RuntimeSettings
+from app.usage_ledger import UsageLedger
+
+ROOT = Path(__file__).resolve().parents[1]
+RELIABILITY_DIR = ROOT / "evaluation" / "reliability_fixtures"
+REVALO_PDF = ROOT / "evaluation" / "practice" / "documents" / "invoice-015.pdf"
+ZAVELI_PDF = ROOT / "evaluation" / "practice" / "documents" / "invoice-016.pdf"
+ILAVON_PDF = ROOT / "evaluation" / "practice" / "documents" / "invoice-018.pdf"
+AROVIA_PDF = ROOT / "evaluation" / "practice" / "documents" / "invoice-001.pdf"
+RIVERMARK_PDF = ROOT / "evaluation" / "demo" / "clear-invoice.pdf"
+
+
+def _base_v1(**overrides) -> dict:
+    payload = {
+        "supplier_name": "Rivermark Office Demo Ltd",
+        "supplier_tax_id": "DEMO-TAX-005",
+        "invoice_number": "DEMO-2026-005",
+        "invoice_date": "2026-12-01",
+        "due_date": "2026-12-31",
+        "currency": "NGN",
+        "line_items": [
+            {"description": "Document folders", "quantity": "4", "unit_price": "12500.00", "amount": "50000.00"}
+        ],
+        "subtotal": "50000.00",
+        "tax_rate": "7.5%",
+        "tax": "3750.00",
+        "total": "53750.00",
+        "category": "Office Supplies",
+        "missing_fields": [],
+        "ambiguous_fields": [],
+        "review_required": False,
+        "review_reasons": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# 1. Monetary, currency, percentage, date normalization & deduplication
+# ---------------------------------------------------------------------------
+
+def test_parse_money_accepts_valid_formats_and_rejects_malformed_or_conflicting():
+    assert parse_money("50000.00").amount == Decimal("50000.00")
+    assert parse_money("50,000.00").amount == Decimal("50000.00")
+    assert parse_money("1,234,567.89").amount == Decimal("1234567.89")
+    assert parse_money(" 50 000.00 ").amount == Decimal("50000.00")
+    assert parse_money("₦53,750.00", expected_currency="NGN").amount == Decimal("53750.00")
+    assert parse_money("NGN 87,500.00", expected_currency="NGN").amount == Decimal("87500.00")
+    assert parse_money("0.00", expected_currency="NGN").amount == Decimal("0.00")
+    assert parse_money("$1,250.50", expected_currency="USD").amount == Decimal("1250.50")
+    assert parse_money("-₦6,000.00", expected_currency="NGN", allow_negative=True).amount == Decimal("-6000.00")
+    assert parse_money("(6,000.00)", expected_currency="NGN", allow_negative=True).amount == Decimal("-6000.00")
+
+    # Conflicting currency must fail explicitly with CURRENCY_CONFLICT
+    with pytest.raises(NormalizationError) as exc:
+        parse_money("USD 50,000.00", expected_currency="NGN")
+    assert exc.value.code == "CURRENCY_CONFLICT"
+    with pytest.raises(NormalizationError) as exc2:
+        parse_money("$50,000.00", expected_currency="NGN")
+    assert exc2.value.code == "CURRENCY_CONFLICT"
+
+    # Malformed grouping, ambiguous European decimal, non-finite, empty, ranges rejected
+    for bad in ("", "   ", "NaN", "Infinity", "1,23,456.00", "50,00.00", "1.234,56", "50,,000.00", "₦$500", "50,000-55,000"):
+        with pytest.raises(NormalizationError):
+            parse_money(bad, expected_currency="NGN")
+
+    # Negative rejected when allow_negative=False
+    with pytest.raises(NormalizationError):
+        parse_money("-100.00", allow_negative=False)
+
+
+def test_percentage_currency_and_date_normalization():
+    assert normalize_currency("₦") == "NGN"
+    assert normalize_currency(" ngn ") == "NGN"
+    assert normalize_currency("$") is None
+    assert format_money_label("NGN", "53,750.00") == "₦53,750.00"
+    assert format_money_label("NGN", "₦87,500.00") == "₦87,500.00"
+
+    assert parse_percentage("7.5%") == Decimal("7.5")
+    assert parse_percentage("7.5 %") == Decimal("7.5")
+    assert parse_percentage("0%") == Decimal("0")
+    assert parse_percentage("7.5 percent") == Decimal("7.5")
+    for bad in ("7.5", "7.5% + 2%", "-5%", "120%", "NaN%", ""):
+        with pytest.raises(NormalizationError):
+            parse_percentage(bad)
+
+    assert normalize_date_display("2026-12-01") == "01 Dec 2026"
+    assert normalize_date_display("10 December 2026") == "10 Dec 2026"
+    assert normalize_date_display("24 December 2026") == "24 Dec 2026"
+    assert normalize_date_display("December 10, 2026") == "10 Dec 2026"
+    assert normalize_date_display("18/12/2026") == "18 Dec 2026"
+    assert normalize_date_display("04/12/2026") == "04/12/2026"  # Ambiguous preserved verbatim
+    assert normalize_date_display(None) is None
+
+
+def test_observation_deduplication_eliminates_repeated_missing_field_entries():
+    meridale = dedupe_observations(
+        review_reasons=["Missing supplier tax ID", "Missing due date"],
+        missing_fields=["supplier_tax_id", "due_date"],
+    )
+    assert meridale == ["Missing supplier tax ID", "Missing due date"]
+
+    norvessa = dedupe_observations(
+        review_reasons=["supplier_tax_id is missing"],
+        missing_fields=["supplier_tax_id"],
+    )
+    assert norvessa == ["supplier_tax_id is missing"]
+
+    tavren = dedupe_observations(
+        review_reasons=["Missing supplier_tax_id"],
+        missing_fields=["supplier_tax_id"],
+    )
+    assert tavren == ["Missing supplier_tax_id"]
+
+
+# ---------------------------------------------------------------------------
+# 2. Independent validation, historical controls & v1/v2 discount contracts
+# ---------------------------------------------------------------------------
+
+def test_rehearsal_controls_norvessa_tavren_meridale_zaveli_ilavon():
+    # Norvessa: comma-formatted valid math + missing TIN
+    norvessa = _base_v1(
+        supplier_name="Norvessa Office Supply",
+        supplier_tax_id=None,
+        invoice_number="BII-20261210-E01-T01",
+        invoice_date="10 December 2026",
+        due_date="24 December 2026",
+        line_items=[{"description": "Office stationery", "quantity": "4", "unit_price": "12,500.00", "amount": "50,000.00"}],
+        subtotal="50,000.00", tax_rate="7.5%", tax="3,750.00", total="53,750.00",
+        missing_fields=["supplier_tax_id"], review_required=True, review_reasons=["supplier_tax_id is missing"],
+    )
+    dec_n = decide(norvessa)
+    assert dec_n["arithmetic"] == {"lines_match": True, "subtotal_matches": True, "tax_matches": True, "total_matches": True}
+    assert "ARITHMETIC_UNCHECKABLE" not in dec_n["reason_codes"]
+    assert "ARITHMETIC_MISMATCH" not in dec_n["reason_codes"]
+    assert "MISSING_REQUIRED_FIELD" in dec_n["reason_codes"]
+    assert dec_n["folder"] == REVIEW
+
+    # Tavren: comma-formatted genuine +₦1,500 VAT discrepancy + missing TIN
+    tavren = _base_v1(
+        supplier_name="Tavren Facility Services",
+        supplier_tax_id=None,
+        invoice_number="BII-20261210-E02-T01",
+        invoice_date="10 December 2026",
+        due_date="24 December 2026",
+        line_items=[{"description": "Facility maintenance", "quantity": "2", "unit_price": "40,000.00", "amount": "80,000.00"}],
+        subtotal="80,000.00", tax_rate="7.5%", tax="7,500.00", total="87,500.00",
+        missing_fields=["supplier_tax_id"], review_required=True, review_reasons=["Missing supplier_tax_id"],
+    )
+    dec_t = decide(tavren)
+    assert dec_t["arithmetic"] == {"lines_match": True, "subtotal_matches": True, "tax_matches": False, "total_matches": True}
+    assert "ARITHMETIC_MISMATCH" in dec_t["reason_codes"]
+    assert "ARITHMETIC_UNCHECKABLE" not in dec_t["reason_codes"]
+    assert "MISSING_REQUIRED_FIELD" in dec_t["reason_codes"]
+    interp_t = interpret_invoice({"receipt": {"extraction": tavren}, "decision": dec_t}, "routed", "direct")
+    tax_comp = next(c for c in interp_t["comparisons"] if c["field"] == "tax")
+    assert tax_comp == {"field": "tax", "extracted": "7,500.00", "calculated": "6000.00", "difference": "1500.00"}
+
+    # Meridale: comma-formatted valid math + missing TIN & due_date
+    meridale = _base_v1(
+        supplier_name="Meridale Print Works",
+        supplier_tax_id=None,
+        invoice_number="BII-20261210-E03-T01",
+        invoice_date="10 December 2026",
+        due_date=None,
+        line_items=[{"description": "Printed brochures", "quantity": "200", "unit_price": "350.00", "amount": "70,000.00"}],
+        subtotal="70,000.00", tax_rate="7.5%", tax="5,250.00", total="75,250.00",
+        missing_fields=["supplier_tax_id", "due_date"], review_required=True,
+        review_reasons=["Missing supplier tax ID", "Missing due date"],
+    )
+    dec_m = decide(meridale)
+    assert dec_m["arithmetic"] == {"lines_match": True, "subtotal_matches": True, "tax_matches": True, "total_matches": True}
+    assert "ARITHMETIC_UNCHECKABLE" not in dec_m["reason_codes"]
+    assert "MISSING_REQUIRED_FIELD" in dec_m["reason_codes"]
+
+    # Ilavon: missing tax & due_date — lines_match and subtotal_matches MUST pass independently!
+    ilavon = _base_v1(
+        supplier_name="Ilavon Uniform Works",
+        supplier_tax_id="TEST-TIN-018",
+        invoice_number="IU-018-B",
+        invoice_date="04/12/2026",
+        due_date=None,
+        line_items=[{"description": "Workshop apron", "quantity": "9", "unit_price": "7200.00", "amount": "64800.00"}],
+        subtotal="64800.00", tax_rate=None, tax=None, total="64800.00",
+        missing_fields=["due_date", "tax_rate", "tax"], review_required=True,
+        review_reasons=["Missing due_date", "Missing tax details"],
+    )
+    dec_i = decide(ilavon)
+    assert dec_i["check_states"]["lines_match"] == "passed"
+    assert dec_i["check_states"]["subtotal_matches"] == "passed"
+    assert dec_i["check_states"]["tax_matches"] == "uncheckable"
+    assert dec_i["check_states"]["total_matches"] == "uncheckable"
+    assert dec_i["arithmetic"]["lines_match"] is True
+    assert dec_i["arithmetic"]["subtotal_matches"] is True
+    assert "ARITHMETIC_UNCHECKABLE" in dec_i["reason_codes"]
+
+    # Zaveli: +₦2,140.00 VAT discrepancy preserved
+    zaveli = _base_v1(
+        supplier_name="Zaveli Web Studio",
+        supplier_tax_id="TEST-TIN-016",
+        invoice_number="ZWS-26-81",
+        invoice_date="04/12/2026",
+        due_date="18/12/2026",
+        line_items=[
+            {"description": "Website maintenance", "quantity": "2", "unit_price": "44000.00", "amount": "88000.00"},
+            {"description": "Domain renewal", "quantity": "1", "unit_price": "19000.00", "amount": "19000.00"},
+        ],
+        subtotal="107000.00", tax_rate="7.5%", tax="10165.00", total="117165.00",
+    )
+    dec_z = decide(zaveli)
+    assert dec_z["arithmetic"] == {"lines_match": True, "subtotal_matches": True, "tax_matches": False, "total_matches": True}
+    assert "ARITHMETIC_MISMATCH" in dec_z["reason_codes"]
+
+
+def test_explicit_missing_tax_id_and_due_date_enforced_without_model_missing_fields():
+    # Even if model omits missing_fields=[], Python explicitly catches null supplier_tax_id and due_date.
+    no_tin = _base_v1(supplier_tax_id=None)
+    dec = decide(no_tin)
+    assert dec["folder"] == REVIEW
+    assert "MISSING_REQUIRED_FIELD" in dec["reason_codes"]
+    assert all(dec["arithmetic"].values())
+
+    no_due = _base_v1(due_date=None)
+    dec2 = decide(no_due)
+    assert dec2["folder"] == REVIEW
+    assert "MISSING_REQUIRED_FIELD" in dec2["reason_codes"]
+    assert all(dec2["arithmetic"].values())
+
+
+def test_discount_v1_v2_contracts_pretax_posttax_line_item_zero_and_ambiguous():
+    # Frozen v1 schema preserved intact; v2 schema adds optional discount/taxable keys
+    v1_schema = bridge_schema()
+    v2_schema = bridge_schema_v2()
+    assert len(v1_schema["required"]) == 16
+    assert "discounts" in v2_schema["properties"]
+    assert "discount_total" in v2_schema["properties"]
+    assert "taxable_amount" in v2_schema["properties"]
+
+    # Historical v1 payload validates as contract_version 1 with discount_status == unavailable_v1
+    parsed_v1, ver1 = validate_extraction(_base_v1())
+    assert ver1 == 1 and isinstance(parsed_v1, InvoiceExtraction)
+    assert decide(_base_v1())["discount_status"] == "unavailable_v1"
+
+    # Revalo v1 WITHOUT supplement NEVER fabricates a discount
+    revalo_v1 = _base_v1(
+        supplier_name="Revalo Event Hire", supplier_tax_id="TEST-TIN-015",
+        invoice_number="REH/26/500", invoice_date="04/12/2026", due_date="18/12/2026",
+        line_items=[
+            {"description": "Folding table hire", "quantity": "10", "unit_price": "3500.00", "amount": "35000.00"},
+            {"description": "Projector hire", "quantity": "1", "unit_price": "26000.00", "amount": "26000.00"},
+        ],
+        subtotal="61000.00", tax_rate="7.5%", tax="4125.00", total="59125.00",
+        category="Rent and Facilities", review_required=True,
+        review_reasons=["Invoice is marked as synthetic fixture - not payable"],
+    )
+    dec_revalo_no_supp = decide(revalo_v1)
+    assert dec_revalo_no_supp["discount_status"] == "unavailable_v1"
+    assert dec_revalo_no_supp["arithmetic"]["tax_matches"] is False
+    assert dec_revalo_no_supp["arithmetic"]["total_matches"] is False
+    assert "NOT_PAYABLE_MARKING" in dec_revalo_no_supp["reason_codes"]
+    assert dec_revalo_no_supp["payment_restriction"] == "not_payable"
+    assert dec_revalo_no_supp["review_priority"] == "high"
+
+    # Revalo v1 WITH Option A verified PDF supplement passes ALL 6 checks while staying NOT_PAYABLE_MARKING!
+    supp = extract_verified_pdf_discount(REVALO_PDF.read_bytes(), expected_currency="NGN")
+    assert supp is not None and supp["discount_total"] == "6000.00"
+    assert supp["discounts"][0]["application"] == "pre_tax"
+    dec_revalo_supp = decide(revalo_v1, supplement={"source": "verified_pdf_text", **supp}, document_bytes=REVALO_PDF.read_bytes())
+    assert dec_revalo_supp["check_states"] == {
+        "lines_match": "passed",
+        "subtotal_matches": "passed",
+        "discount_matches": "passed",
+        "taxable_amount_matches": "passed",
+        "tax_matches": "passed",
+        "total_matches": "passed",
+    }
+    assert dec_revalo_supp["normalized"]["taxable_amount"] == "55000.00"
+    assert dec_revalo_supp["normalized"]["discount_total"] == "6000.00"
+    assert "ARITHMETIC_MISMATCH" not in dec_revalo_supp["reason_codes"]
+    assert dec_revalo_supp["reason_codes"] == ["NOT_PAYABLE_MARKING"]
+    assert dec_revalo_supp["payment_restriction"] == "not_payable"
+    assert dec_revalo_supp["review_priority"] == "high"
+    assert dec_revalo_supp["folder"] == REVIEW
+
+    # v2 line-item discount (no double-counting)
+    line_disc_v2 = {
+        **_base_v1(),
+        "contract_version": 2,
+        "line_items": [
+            {"description": "Bulk paper", "quantity": "10", "unit_price": "5,000.00",
+             "discount_rate": "10%", "discount_amount": "5,000.00", "amount": "45,000.00"},
+        ],
+        "subtotal": "45,000.00",
+        "discounts": [],
+        "discount_total": None,
+        "taxable_amount": None,
+        "tax_rate": "7.5%",
+        "tax": "3,375.00",
+        "total": "48,375.00",
+    }
+    parsed_v2, ver2 = validate_extraction(line_disc_v2)
+    assert ver2 == 2 and isinstance(parsed_v2, InvoiceExtractionV2)
+    dec_ld = decide(line_disc_v2)
+    assert dec_ld["folder"] == PROCESSED
+    assert dec_ld["discount_status"] == "present"
+
+    # v2 explicit zero discount
+    zero_disc_v2 = {**_base_v1(), "contract_version": 2, "discounts": [], "discount_total": "0.00", "taxable_amount": None}
+    dec_zero = decide(zero_disc_v2)
+    assert dec_zero["folder"] == PROCESSED
+    assert dec_zero["discount_status"] == "zero"
+
+    # v2 ambiguous discount timing (unknown application with positive tax rate and no taxable_amount) -> Human Review
+    ambig_v2 = {
+        **_base_v1(),
+        "contract_version": 2,
+        "discounts": [{"description": "Promo", "kind": "fixed", "rate": None, "amount": "5,000.00", "application": "unknown"}],
+        "discount_total": "5,000.00",
+        "taxable_amount": None,
+        "tax": "3,375.00",
+        "total": "48,375.00",
+    }
+    dec_ambig = decide(ambig_v2)
+    assert dec_ambig["discount_status"] == "ambiguous"
+    assert dec_ambig["folder"] == REVIEW
+    assert "AMBIGUOUS_FIELD" in dec_ambig["reason_codes"]
+
+    # v2 currency conflict across monetary fields -> Human Review
+    conflict_v2 = _base_v1(subtotal="USD 50,000.00")
+    dec_conf = decide(conflict_v2)
+    assert dec_conf["folder"] == REVIEW
+    assert "AMBIGUOUS_FIELD" in dec_conf["reason_codes"]
+
+
+def test_not_payable_detection_rejects_negations_and_preserves_rivermark():
+    assert detect_not_payable_evidence("SYNTHETIC FIXTURE - NOT PAYABLE") is not None
+    assert detect_not_payable_evidence("Synthetic test document | Not payable") is not None
+    assert detect_not_payable_evidence("Invoice is marked as synthetic fixture - not payable") is not None
+    assert detect_not_payable_evidence("Document is marked as NOT PAYABLE and is a fictional/demonstration invoice.") is not None
+    assert detect_not_payable_evidence("All parties and transaction details are fictional. No payment should be made.") is not None
+
+    # Negated / unrelated phrases must NOT false-positive
+    assert detect_not_payable_evidence("Invoice is not marked not payable") is None
+    assert detect_not_payable_evidence("Invoice is not already paid") is None
+    assert detect_not_payable_evidence("Synthetic demonstration data") is None
+
+    # Rivermark PDF stays PROCESSED; Arovia PDF triggers NOT_PAYABLE_MARKING even with empty review_reasons
+    assert decide(_base_v1(), document_bytes=RIVERMARK_PDF.read_bytes())["folder"] == PROCESSED
+    arovia_ext = json.loads((ROOT / "evaluation/practice/expected_answers/invoice-001.json").read_text(encoding="utf-8"))
+    arovia_ext["category"] = "Materials and Stock"
+    dec_arovia = decide(arovia_ext, document_bytes=AROVIA_PDF.read_bytes())
+    assert dec_arovia["folder"] == REVIEW
+    assert dec_arovia["payment_restriction"] == "not_payable"
+    assert dec_arovia["review_priority"] == "high"
+    assert "NOT_PAYABLE_MARKING" in dec_arovia["reason_codes"]
+
+
+def test_all_reliability_development_fixtures():
+    manifest = json.loads((RELIABILITY_DIR / "manifest.json").read_text(encoding="utf-8"))
+    assert {"orvellan-wrong-total", "cendrix-multi-item", "velmora-standard",
+            "percentage-discount-pretax", "post-tax-discount", "not-payable-synthetic"} <= set(manifest)
+    for name, entry in manifest.items():
+        pdf_bytes = (RELIABILITY_DIR / entry["pdf"]).read_bytes()
+        assert hashlib.sha256(pdf_bytes).hexdigest() == entry["sha256"]
+        validate_pdf(pdf_bytes, 5)
+        spec = json.loads((RELIABILITY_DIR / entry["json"]).read_text(encoding="utf-8"))
+        decision = decide(spec["extraction"], document_bytes=pdf_bytes)
+        assert decision["folder"] == spec["expected_folder"], name
+        for code in spec["expected_reason_codes"]:
+            assert code in decision["reason_codes"], (name, decision["reason_codes"])
+        if "expected_total_difference" in spec:
+            interp = interpret_invoice({"receipt": {"extraction": spec["extraction"]}, "decision": decision}, "routed", "direct")
+            total_comp = next(c for c in interp["comparisons"] if c["field"] == "total")
+            assert total_comp["difference"] == spec["expected_total_difference"]
+
+
+# ---------------------------------------------------------------------------
+# 3. Authoritative ledger cost, Gmail ₦457,590 aggregation, timestamps & CSV
+# ---------------------------------------------------------------------------
+
+def test_authoritative_ledger_cost_aggregation_timestamps_and_workspace_isolation(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_SHARED_DRIVE_QUEUE", "true")
+    drive_state = tmp_path / "drive-state.json"
+    monkeypatch.setenv("DRIVE_STATE_FILE", str(drive_state))
+    root = tmp_path / "portal"
+    now = int(datetime(2026, 12, 10, 7, 45, 0, tzinfo=ZoneInfo("Africa/Lagos")).timestamp())
+    settings = RuntimeSettings(
+        admin_email="admin@example.com", admin_password="AdminPassword123!",
+        demo_email="reviewer@example.com", demo_password="ReviewerPassword123!",
+        session_secret="s" * 40, enabled=True, live_inference=True, retention_hours=24,
+    )
+    app = create_portal(root, settings=settings, clock=lambda: now)
+    admin_ws = app.state.accounts.workspaces()[0]["workspace"]
+    reviewer_ws = next(a["workspace"] for a in app.state.accounts.workspaces() if a["role"] == "reviewer")
+    if app.state.accounts.workspaces()[0]["role"] != "admin":
+        admin_ws = next(a["workspace"] for a in app.state.accounts.workspaces() if a["role"] == "admin")
+
+    (root / reviewer_ws).mkdir(parents=True, exist_ok=True)
+    admin_repo = InvoiceJobRepository(drive_state.with_suffix(".sqlite"))
+    rev_repo = InvoiceJobRepository(root / reviewer_ws / "jobs.sqlite")
+
+    # Seed 6 Gmail admin jobs (Ilavon, Revalo batch ₦0.87, Zaveli, Meridale, Tavren, Norvessa) + 1 Portal (Rivermark)
+    def seed_job(repo, source, ext_id, pdf_bytes, extraction, decision, *, cost_ngn=None, mode="direct",
+                 batch_id=None, proc_ms=None, req_id=None):
+        jid, _ = repo.register_document(source, ext_id, "1", pdf_bytes, filename=f"{ext_id}.pdf" if source == "portal" else None, mode=mode)
+        if source != "portal":
+            repo.register_document("drive", f"drv-{ext_id}", "v1", pdf_bytes, transfer=True)
+            repo.save_administrator_drive_original(jid, pdf_bytes)
+        fence = repo.claim(jid, "w1", now - 300, 600)
+        repo.start_submission(jid, "w1", fence, now - 290)
+        outcome = {
+            "receipt": {"extraction": extraction, "model": "gemini-3.5-flash-lite", "request_id": req_id,
+                        "cost_ngn": cost_ngn, "usage": {"prompt_tokens": 817, "completion_tokens": 300, "total_tokens": 1117}},
+            "decision": decision, "completed_at": (proc_ms // 1000) if proc_ms else now - 200,
+        }
+        if batch_id:
+            outcome["batch_id"] = batch_id
+        repo.record_extraction(jid, "w1", fence, now - 200, extraction, request_id=req_id, cost_ngn=cost_ngn, outcome=outcome)
+        repo.mark_routed(jid)
+        if proc_ms is not None:
+            with sqlite3.connect(repo.path) as db:
+                db.execute("UPDATE execution_events SET started_ms=?, completed_ms=? WHERE job=? AND stage='persisted'",
+                           (proc_ms, proc_ms, jid))
+        return jid
+
+    t1 = int(datetime(2026, 12, 9, 3, 1, 10, tzinfo=ZoneInfo("Africa/Lagos")).timestamp() * 1000)
+    t3 = int(datetime(2026, 12, 9, 3, 5, 11, tzinfo=ZoneInfo("Africa/Lagos")).timestamp() * 1000)
+    t5 = int(datetime(2026, 12, 10, 7, 38, 41, tzinfo=ZoneInfo("Africa/Lagos")).timestamp() * 1000)
+    t6 = int(datetime(2026, 12, 10, 7, 38, 53, tzinfo=ZoneInfo("Africa/Lagos")).timestamp() * 1000)
+    t7 = int(datetime(2026, 12, 10, 7, 39, 5, tzinfo=ZoneInfo("Africa/Lagos")).timestamp() * 1000)
+
+    # Admin Job #1 Rivermark (cost ₦1.45 in usage.sqlite)
+    j1 = seed_job(admin_repo, "portal", "doc-1", RIVERMARK_PDF.read_bytes(), _base_v1(),
+                  decide(_base_v1()), cost_ngn="1.45", proc_ms=t1, req_id="req-riv-adm")
+    # Admin Job #2 Ilavon (₦64,800)
+    ilavon_ext = _base_v1(supplier_name="Ilavon Uniform Works", invoice_number="IU-018-B",
+                          line_items=[{"description": "Apron", "quantity": "9", "unit_price": "7200.00", "amount": "64800.00"}],
+                          subtotal="64800.00", tax_rate=None, tax=None, total="64800.00", due_date=None)
+    j2 = seed_job(admin_repo, "gmail", "g-2", ILAVON_PDF.read_bytes(), ilavon_ext,
+                  decide(ilavon_ext), cost_ngn="1.51", proc_ms=t1 + 10000, req_id="req-ila")
+    # Admin Job #3 Revalo (batch, NULL cost_ngn on job/receipt, ₦0.87 settled ONLY in usage.sqlite!)
+    revalo_ext = _base_v1(supplier_name="Revalo Event Hire", invoice_number="REH/26/500",
+                          line_items=[{"description": "Table", "quantity": "10", "unit_price": "3500.00", "amount": "35000.00"},
+                                      {"description": "Projector", "quantity": "1", "unit_price": "26000.00", "amount": "26000.00"}],
+                          subtotal="61000.00", tax_rate="7.5%", tax="4125.00", total="59125.00",
+                          review_required=True, review_reasons=["Invoice is marked as synthetic fixture - not payable"])
+    j3 = seed_job(admin_repo, "gmail", "g-3", REVALO_PDF.read_bytes(), revalo_ext,
+                  decide(revalo_ext), cost_ngn=None, mode="batch", batch_id="batch_revalo_1", proc_ms=t3, req_id="req-rev")
+    # Admin Job #4 Zaveli (₦117,165)
+    zaveli_ext = _base_v1(supplier_name="Zaveli Web Studio", invoice_number="ZWS-26-81",
+                          line_items=[{"description": "Web", "quantity": "2", "unit_price": "44000.00", "amount": "88000.00"},
+                                      {"description": "Domain", "quantity": "1", "unit_price": "19000.00", "amount": "19000.00"}],
+                          subtotal="107000.00", tax_rate="7.5%", tax="10165.00", total="117165.00")
+    j4 = seed_job(admin_repo, "gmail", "g-4", ZAVELI_PDF.read_bytes(), zaveli_ext,
+                  decide(zaveli_ext), cost_ngn="1.67", proc_ms=t1 + 20000, req_id="req-zav")
+    # Admin Jobs #5, #6, #7 comma-formatted Meridale (₦75,250), Tavren (₦87,500), Norvessa (₦53,750)
+    mer_ext = _base_v1(supplier_name="Meridale Print Works", supplier_tax_id=None, due_date=None,
+                       invoice_number="BII-E03", invoice_date="10 December 2026",
+                       line_items=[{"description": "Brochures", "quantity": "200", "unit_price": "350.00", "amount": "70,000.00"}],
+                       subtotal="70,000.00", tax_rate="7.5%", tax="5,250.00", total="75,250.00")
+    tav_ext = _base_v1(supplier_name="Tavren Facility Services", supplier_tax_id=None,
+                       invoice_number="BII-E02", invoice_date="10 December 2026", due_date="24 December 2026",
+                       line_items=[{"description": "Maint", "quantity": "2", "unit_price": "40,000.00", "amount": "80,000.00"}],
+                       subtotal="80,000.00", tax_rate="7.5%", tax="7,500.00", total="87,500.00")
+    nor_ext = _base_v1(supplier_name="Norvessa Office Supply", supplier_tax_id=None,
+                       invoice_number="BII-E01", invoice_date="10 December 2026", due_date="24 December 2026",
+                       line_items=[{"description": "Stationery", "quantity": "4", "unit_price": "12,500.00", "amount": "50,000.00"}],
+                       subtotal="50,000.00", tax_rate="7.5%", tax="3,750.00", total="53,750.00")
+    j5 = seed_job(admin_repo, "gmail", "g-5", b"%PDF-1.4\nmeridale\n%%EOF", mer_ext, decide(mer_ext), cost_ngn="1.57", proc_ms=t5, req_id="req-mer")
+    j6 = seed_job(admin_repo, "gmail", "g-6", b"%PDF-1.4\ntavren\n%%EOF", tav_ext, decide(tav_ext), cost_ngn="1.56", proc_ms=t6, req_id="req-tav")
+    j7 = seed_job(admin_repo, "gmail", "g-7", b"%PDF-1.4\nnorvessa\n%%EOF", nor_ext, decide(nor_ext), cost_ngn="1.56", proc_ms=t7, req_id="req-nor")
+
+    # Reviewer Job #1 (SAME numeric job_id=1, DIFFERENT cost ₦1.75 — proves workspace isolation!)
+    rj1 = seed_job(rev_repo, "portal", "rev-doc-1", AROVIA_PDF.read_bytes(), _base_v1(supplier_name="Arovia Cable Supply"),
+                   decide(_base_v1(supplier_name="Arovia Cable Supply"), document_bytes=AROVIA_PDF.read_bytes()),
+                   cost_ngn="1.75", proc_ms=t3, req_id="req-rev-ws1")
+    assert rj1 == j1 == 1
+
+    # Seed authoritative usage.sqlite (Revalo batch reconciled at 87 kobo; admin j1=145; reviewer j1=175)
+    ledger = app.state.usage
+    ledger.record_admin_response(workspace="local-drive-pilot", account="admin@example.com", job=j1,
+                                 source="portal", mode="direct", receipt={"request_id": "req-riv-adm", "cost_ngn": "1.45", "model": "gemini-3.5-flash-lite", "usage": {}}, timestamp=now - 5000)
+    ledger.record_admin_response(workspace=admin_ws, account="admin@example.com", job=j3,
+                                 source="gmail", mode="batch", receipt={"request_id": "req-rev", "cost_ngn": None, "model": "gemini-3.5-flash-lite", "usage": {}}, timestamp=now - 4000, batch_id="batch_revalo_1")
+    ledger.settle_batch_charge(workspace=admin_ws, account="admin@example.com", role="admin", job=j3,
+                               batch_id="batch_revalo_1", request_id="req-rev", amount=Decimal("0.87"), historical=True, apply=True)
+    ledger.reserve(attempt="rev-att-1", workspace=reviewer_ws, account="reviewer@example.com", job=rj1,
+                   model="gemini-3.5-flash-lite", source="portal", mode="direct", role="reviewer")
+    ledger.record_response("rev-att-1", {"request_id": "req-rev-ws1", "cost_ngn": "1.75", "model": "gemini-3.5-flash-lite", "usage": {}})
+
+    # Duplicate upload on Rivermark MUST NOT overwrite original processed_at_ms!
+    dup_j, dup_created = admin_repo.register_document("portal", "doc-dup-1", "1", RIVERMARK_PDF.read_bytes(), filename="dup.pdf")
+    assert dup_j == j1 and not dup_created
+
+    with TestClient(app, base_url="http://127.0.0.1:8766") as client:
+        assert client.post("/portal/login", headers={"Origin": "http://127.0.0.1:8766"},
+                           json={"email": "admin@example.com", "password": "AdminPassword123!"}).status_code == 204
+        # 1. Gmail Review value MUST be ₦457,590.00 with 0 unavailable!
+        ov = client.get("/portal/analytics/overview").json()
+        assert ov["channels"]["gmail"]["values"]["review"] == {"NGN": "457590.00"}
+        assert ov["channels"]["gmail"]["unavailable_values"]["review"] == 0
+
+        # 2. Revalo Details panel & Under the Hood MUST report ₦0.87 from usage.sqlite!
+        detail = client.get(f"/portal/documents/drive-job:{j3}").json()
+        assert detail["interpretation"]["reported_minor"] == 87
+        assert detail["cost_ngn"] == "0.87"
+        assert detail["timestamps"]["processed_at_ms"] == t3
+
+        trace = client.get(f"/portal/traces/job:{j3}").json()
+        assert trace["summary"]["reported_minor"] == 87
+
+        # 3. CSV export MUST include Revalo's 0.87 and Processed at (WAT) column!
+        csv_rows = {int(r["Job"]): r for r in csv.DictReader(io.StringIO(client.get("/portal/report").text))}
+        assert csv_rows[j3]["Reported cost NGN"] == "0.87"
+        assert "09 Dec 2026" in csv_rows[j3]["Processed at (WAT)"] and "WAT" in csv_rows[j3]["Processed at (WAT)"]
+
+        # 4. Sorting by processed_at_asc vs processed_at_desc works, and duplicate did NOT change Rivermark's processed_at_ms!
+        asc = client.get("/portal/state?sort=processed_at_asc").json()["records"]
+        desc = client.get("/portal/state?sort=processed_at_desc").json()["records"]
+        assert asc[0]["job_id"] == j1 and asc[0]["processed_at_ms"] == t1
+        assert desc[0]["job_id"] == j7 and desc[0]["processed_at_ms"] == t7
+        # Admin job #1 cost is ₦1.45, NOT Reviewer job #1's ₦1.75
+        adm_j1 = next(r for r in asc if r["job_id"] == j1)
+        assert adm_j1["reported_minor"] == 145
+
+    # Verify reviewer sees ONLY reviewer job #1 cost (₦1.75) and cannot access admin Revalo
+    with TestClient(app, base_url="http://127.0.0.1:8766") as rev_client:
+        assert rev_client.post("/portal/login", headers={"Origin": "http://127.0.0.1:8766"},
+                               json={"email": "reviewer@example.com", "password": "ReviewerPassword123!"}).status_code == 204
+        rev_state = rev_client.get("/portal/state").json()
+        assert len(rev_state["records"]) == 1 and rev_state["records"][0]["reported_minor"] == 175
+        assert rev_client.get(f"/portal/documents/drive-job:{j3}").status_code == 404
+
+
+def test_analytics_keeps_incompatible_currencies_separate(tmp_path):
+    repo = InvoiceJobRepository(tmp_path / "jobs.sqlite")
+    for idx, (cur, amt) in enumerate((("NGN", "50,000.00"), ("USD", "$1,200.00"), ("NGN", "USD 500.00")), start=1):
+        jid, _ = repo.register_document("portal", f"d{idx}", "1", f"%PDF-1.4\n{idx}\n%%EOF".encode(), filename=f"f{idx}.pdf")
+        fence = repo.claim(jid, "w", 10, 60)
+        repo.start_submission(jid, "w", fence, 10)
+        ext = _base_v1(currency=cur, total=amt, invoice_number=f"INV-{idx}")
+        repo.record_extraction(jid, "w", fence, 10, ext, outcome={"receipt": {"extraction": ext}, "decision": {"folder": REVIEW}})
+        repo.mark_routed(jid)
+    ov = WorkspaceAnalytics(repo.path).overview([])
+    # NGN and USD stay separate; conflicting "USD 500.00" under NGN is excluded as unavailable!
+    assert ov["totals"]["values"]["review"] == {"NGN": "50000.00", "USD": "1200.00"}
+    assert ov["totals"]["unavailable_values"]["review"] == 1
+
+
+# ---------------------------------------------------------------------------
+# 4. Gmail scheduled-vs-manual scan status separation (Item 16)
+# ---------------------------------------------------------------------------
+
+def test_gmail_scheduled_zero_run_does_not_overwrite_or_conflate_manual_counts(tmp_path):
+    now = [1000]
+    calls = {"n": 0}
+
+    def gmail_task():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"messages": 4, "inspected": 3, "eligible": 3, "uploaded": 3, "skipped": 0, "review": 0, "duplicates": 0, "previous": 5}
+        return {"messages": 4, "inspected": 0, "eligible": 0, "uploaded": 0, "skipped": 0, "review": 0, "duplicates": 0, "previous": 8}
+
+    scheduler = Scheduler(tmp_path, {"gmail": (300, gmail_task)}, clock=lambda: now[0], scheduled=True, manual=True)
+    # 1. Enqueue and run a manual Gmail scan -> 3 uploaded
+    scheduler.requests.enqueue("gmail", {"workspace": "ws", "email": "admin@example.com"}, now[0])
+    # Prevent immediate scheduled run on same tick by pre-seeding attempted_at, or let tick run both sequentially:
+    # Run manual first with scheduled=False, then scheduled tick at +60s!
+    scheduler.scheduled = False
+    scheduler.tick()
+    status1 = json.loads((tmp_path / "worker-status.json").read_text(encoding="utf-8"))
+    assert status1["tasks"]["gmail"]["manual_result_count"] == 3
+    assert status1["tasks"]["gmail"]["manual_counts"]["uploaded"] == 3
+    assert status1["tasks"]["gmail"]["manual_succeeded_at"] == 1000
+
+    # 2. Later scheduled scan finds 0 new attachments
+    now[0] = 1400
+    scheduler.scheduled = True
+    scheduler.tick()
+    status2 = json.loads((tmp_path / "worker-status.json").read_text(encoding="utf-8"))
+    gmail_state = status2["tasks"]["gmail"]
+    assert gmail_state["count"] == 0
+    assert gmail_state["counts"]["uploaded"] == 0
+    assert gmail_state["succeeded_at"] == 1400
+    # Manual counts stay separately stamped at t=1000 without polluting scheduled `counts`!
+    assert gmail_state["manual_result_count"] == 3
+    assert gmail_state["manual_succeeded_at"] == 1000
+
+
+# ---------------------------------------------------------------------------
+# 5. Versioned Historical Revalidation (Option A supplement, idempotency, CAS, retention)
+# ---------------------------------------------------------------------------
+
+def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention(tmp_path):
+    import time
+    root = tmp_path / "portal"
+    drive_state = tmp_path / "drive-state.json"
+    now = int(time.time())
+    settings = RuntimeSettings(
+        admin_email="admin@example.com", admin_password="AdminPassword123!",
+        demo_email="reviewer@example.com", demo_password="ReviewerPassword123!",
+        session_secret="s" * 40, enabled=True, retention_hours=24,
+    )
+    app = create_portal(root, settings=settings, clock=lambda: now)
+    accounts = app.state.accounts.workspaces()
+    admin_ws = next(a["workspace"] for a in accounts if a["role"] == "admin")
+    rev_ws = next(a["workspace"] for a in accounts if a["role"] == "reviewer")
+
+    (root / rev_ws).mkdir(parents=True, exist_ok=True)
+    admin_repo = InvoiceJobRepository(drive_state.with_suffix(".sqlite"))
+    rev_repo = InvoiceJobRepository(root / rev_ws / "jobs.sqlite")
+
+    # Seed Admin Job #1 = Revalo with old v1 broken decision (tax_matches=False, total_matches=False)
+    revalo_bytes = REVALO_PDF.read_bytes()
+    revalo_ext = _base_v1(
+        supplier_name="Revalo Event Hire", supplier_tax_id="TEST-TIN-015",
+        invoice_number="REH/26/500", invoice_date="04/12/2026", due_date="18/12/2026",
+        line_items=[
+            {"description": "Folding table hire", "quantity": "10", "unit_price": "3500.00", "amount": "35000.00"},
+            {"description": "Projector hire", "quantity": "1", "unit_price": "26000.00", "amount": "26000.00"},
+        ],
+        subtotal="61000.00", tax_rate="7.5%", tax="4125.00", total="59125.00",
+        category="Rent and Facilities", review_required=True,
+        review_reasons=["Invoice is marked as synthetic fixture - not payable"],
+    )
+    orig_v1_decision = {
+        "version": 1, "folder": REVIEW,
+        "arithmetic": {"lines_match": True, "subtotal_matches": True, "tax_matches": False, "total_matches": False},
+        "reason_codes": ["ARITHMETIC_MISMATCH", "MODEL_REVIEW_REQUIRED"],
+        "reasons": ["Invoice is marked as synthetic fixture - not payable", "Printed arithmetic did not pass all checks"],
+    }
+    jid, _ = admin_repo.register_document("gmail", "g-rev", "1", revalo_bytes)
+    admin_repo.register_document("drive", "d-rev", "1", revalo_bytes, transfer=True)
+    admin_repo.save_administrator_drive_original(jid, revalo_bytes)
+    fence = admin_repo.claim(jid, "w", now - 1000, 600)
+    admin_repo.start_submission(jid, "w", fence, now - 990)
+    admin_repo.record_extraction(
+        jid, "w", fence, now - 900, revalo_ext, request_id="req-revalo", cost_ngn=None,
+        outcome={"receipt": {"extraction": revalo_ext, "request_id": "req-revalo", "cost_ngn": None, "usage": {}},
+                 "decision": orig_v1_decision, "completed_at": now - 900, "batch_id": "batch_rev"},
+    )
+    admin_repo.mark_routed(jid)
+    orig_extraction_raw = sqlite3.connect(admin_repo.path).execute(
+        "SELECT extraction_json FROM invoice_jobs WHERE id=?", (jid,)
+    ).fetchone()[0]
+    orig_processed_ms = WorkspaceAnalytics(admin_repo.path, shared=True).job_timestamps(jid)["processed_at_ms"]
+
+    # Seed Reviewer Job #1 = Expired redacted placeholder (MUST be skipped and NEVER reconstructed!)
+    rj_exp, _ = rev_repo.register_document("portal", "rev-old", "1", RIVERMARK_PDF.read_bytes(), filename="clear.pdf")
+    rf = rev_repo.claim(rj_exp, "w", now - 200000, 600)
+    rev_repo.start_submission(rj_exp, "w", rf, now - 199990)
+    rev_repo.record_extraction(rj_exp, "w", rf, now - 199900, _base_v1(), request_id="req-exp", cost_ngn="1.45",
+                               outcome={"receipt": {"extraction": _base_v1(), "request_id": "req-exp", "cost_ngn": "1.45", "usage": {}},
+                                        "decision": {"folder": PROCESSED, "reason_codes": []}})
+    rev_repo.mark_routed(rj_exp)
+    rev_repo.redact_reviewer_job(rj_exp, settled=True)
+
+    # Reject supplement if SHA-256 does not match canonical job!
+    with pytest.raises(ValueError, match="hash does not match"):
+        admin_repo.save_supplement(
+            job_id=jid, workspace=admin_ws, sha256="0" * 64, kind="discount",
+            source="verified_pdf_text", page=1, supporting_text="Discount 6000.00",
+            verification_method="test", payload={"discount_total": "6000.00"}, recorded_at=now,
+        )
+
+    # 1. Dry-run makes zero database writes
+    dry = revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=False, settings=settings, clock=lambda: now)
+    assert dry["mode"] == "dry_run"
+    assert dry["summary"]["bridge_calls"] == 0
+    assert dry["summary"]["eligible"] == 1
+    assert dry["summary"]["skipped_retention_expired"] == 1
+    assert dry["summary"]["supplements_proposed"] == 1
+    assert dry["summary"]["applied"] == 0
+    assert admin_repo.revalidation_history(jid) == []
+    assert admin_repo.latest_discount_supplement(jid) is None
+
+    # 2. Apply persists Option A supplement + versioned revalidation_history while preserving original evidence
+    applied = revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=True, settings=settings, clock=lambda: now)
+    assert applied["summary"]["applied"] == 1
+    assert applied["summary"]["supplements_recorded"] == 1
+    assert applied["summary"]["bridge_calls"] == 0
+
+    # Verify original extraction_json byte-for-byte unchanged, original decision preserved, original Processed at unchanged!
+    after_extraction_raw = sqlite3.connect(admin_repo.path).execute(
+        "SELECT extraction_json FROM invoice_jobs WHERE id=?", (jid,)
+    ).fetchone()[0]
+    assert after_extraction_raw == orig_extraction_raw
+    assert WorkspaceAnalytics(admin_repo.path, shared=True).job_timestamps(jid)["processed_at_ms"] == orig_processed_ms
+
+    outcome_after = admin_repo.processing_outcome(jid)
+    assert outcome_after["original_decision"] == orig_v1_decision
+    assert outcome_after["decision"]["check_states"]["discount_matches"] == "passed"
+    assert outcome_after["decision"]["check_states"]["tax_matches"] == "passed"
+    assert outcome_after["decision"]["check_states"]["total_matches"] == "passed"
+    assert outcome_after["decision"]["payment_restriction"] == "not_payable"
+    assert outcome_after["decision"]["review_priority"] == "high"
+    assert outcome_after["decision"]["folder"] == REVIEW
+    assert outcome_after["revalidation"]["validation_version"] == VALIDATION_VERSION
+    assert outcome_after["revalidation"]["revalidated_at"] == now
+
+    supp_saved = admin_repo.latest_discount_supplement(jid)
+    assert supp_saved["source"] == "verified_pdf_text"
+    assert supp_saved["discount_total"] == "6000.00"
+    assert len(admin_repo.revalidation_history(jid)) == 1
+
+    # 3. Replay is strictly idempotent (zero new audit rows or supplements)
+    replay = revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=True, settings=settings, clock=lambda: now + 60)
+    assert replay["summary"]["applied"] == 0
+    assert replay["summary"]["supplements_recorded"] == 0
+    assert len(admin_repo.revalidation_history(jid)) == 1
+
+    # 4. Concurrent modification between dry-run and apply is rejected by outcome digest CAS!
+    with pytest.raises(ValueError, match="modified concurrently"):
+        admin_repo.apply_revalidation(
+            job_id=jid, workspace=admin_ws, expected_sha256=hashlib.sha256(revalo_bytes).hexdigest(),
+            expected_outcome_digest="stale-digest", validation_version=VALIDATION_VERSION,
+            revalidated_at=now + 120, new_decision=outcome_after["decision"],
+            evidence={}, idempotency_key="new-key-cas-test",
+        )
+
+    # 5. Reviewer retention redaction scrubs revalidation_history & extraction_supplements too!
+    rj2, _ = rev_repo.register_document("portal", "rev-active", "1", REVALO_PDF.read_bytes(), filename="rev.pdf")
+    rf2 = rev_repo.claim(rj2, "w", now - 100, 600)
+    rev_repo.start_submission(rj2, "w", rf2, now - 90)
+    rev_repo.record_extraction(rj2, "w", rf2, now - 80, revalo_ext, request_id="req-rev-2", cost_ngn="1.75",
+                               outcome={"receipt": {"extraction": revalo_ext, "request_id": "req-rev-2", "cost_ngn": "1.75", "usage": {}},
+                                        "decision": orig_v1_decision})
+    rev_repo.mark_routed(rj2)
+    revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=True, settings=settings, clock=lambda: now)
+    assert len(rev_repo.revalidation_history(rj2)) == 1
+    assert rev_repo.latest_discount_supplement(rj2) is not None
+    rev_repo.redact_reviewer_job(rj2, settled=True)
+    assert rev_repo.revalidation_history(rj2) == []
+    assert rev_repo.latest_discount_supplement(rj2) is None
+
+
+# ---------------------------------------------------------------------------
+# 6. Pre-migration DB safety & direct/native batch v2 nonbillable pipeline
+# ---------------------------------------------------------------------------
+
+def test_direct_and_native_batch_v2_pipeline_nonbillable(tmp_path):
+    spec = json.loads((RELIABILITY_DIR / "percentage-discount-pretax.json").read_text(encoding="utf-8"))
+    pdf_bytes = (RELIABILITY_DIR / "percentage-discount-pretax.pdf").read_bytes()
+
+    # Direct v2 path through ProcessingEngine + BridgeClient mock
+    def respond_direct(request):
+        body = json.loads(request.content)
+        assert "contract_version" in body["messages"][0]["content"]
+        return httpx.Response(200, json={
+            "id": "req-v2-direct", "model": "gemini-3.5-flash-lite",
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(spec["extraction"])}}],
+            "usage": {"prompt_tokens": 800, "completion_tokens": 300, "total_tokens": 1100},
+            "wekoya": {"currency": "NGN", "cost": "1.55"},
+        })
+
+    repo = InvoiceJobRepository(tmp_path / "direct.sqlite")
+    engine = ProcessingEngine(repo, lambda: 100)
+    with httpx.Client(transport=httpx.MockTransport(respond_direct)) as http:
+        bridge = BridgeClient(client=http, api_key="k", base_url="https://bridge.example/v1",
+                              model="gemini-3.5-flash-lite", prompt=PROMPT_V2 + json.dumps(CATEGORIES))
+        jid, _ = engine.receive("portal", "u1", "1", pdf_bytes, filename="kestrel.pdf")
+        fence = repo.claim(jid, "w", 100, 300)
+        out = engine.submit(jid, "w", fence, pdf_bytes, bridge)
+    assert out["decision"]["folder"] == PROCESSED
+    assert out["decision"]["contract_version"] == 2
+    assert out["decision"]["check_states"]["discount_matches"] == "passed"
+
+    # Native batch v2 path through NativeBatches mock
+    batch_repo = InvoiceJobRepository(tmp_path / "batch.sqlite")
+    settings = RuntimeSettings(admin_email="a@example.com", demo_email="r@example.com", live_inference=True, batch_enabled=True)
+    usage = UsageLedger(tmp_path / "usage.sqlite", settings, lambda: 200)
+    bj, _ = batch_repo.register_document("portal", "b1", "1", pdf_bytes, filename="kestrel.pdf", mode="batch")
+
+    def respond_batch(request):
+        if request.method == "POST" and request.url.path.endswith("/batches"):
+            return httpx.Response(200, json={"id": "batch_v2_ok"})
+        if request.method == "GET" and request.url.path.endswith("/batches/batch_v2_ok"):
+            return httpx.Response(200, json={
+                "id": "batch_v2_ok", "status": "completed",
+                "request_counts": {"total": 1, "completed": 1, "failed": 0},
+                "cost": {"currency": "NGN", "amount": "0.87"},
+            })
+        if request.method == "GET" and request.url.path.endswith("/batches/batch_v2_ok/results"):
+            line = json.dumps({
+                "custom_id": str(bj),
+                "response": {
+                    "status_code": 200, "request_id": "req-v2-batch",
+                    "body": {
+                        "id": "req-v2-batch", "model": "gemini-3.5-flash-lite",
+                        "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(spec["extraction"])}}],
+                        "usage": {"prompt_tokens": 800, "completion_tokens": 300, "total_tokens": 1100},
+                    },
+                },
+            })
+            return httpx.Response(200, text=line + "\n")
+        raise AssertionError(f"Unexpected {request.method} {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(respond_batch)) as http:
+        bridge = BridgeClient(client=http, api_key="k", base_url="https://bridge.example/v1",
+                              model="gemini-3.5-flash-lite", prompt=PROMPT_V2 + json.dumps(CATEGORIES))
+        batches = NativeBatches(tmp_path / "nb.sqlite", bridge, usage, lambda: 200)
+        remote = batches.submit({"workspace": "ws-adm", "email": "a@example.com", "role": "admin"}, batch_repo, [(bj, pdf_bytes)])
+        assert remote == "batch_v2_ok"
+        assert batches.poll({"ws-adm": batch_repo}) == 1
+    batch_out = batch_repo.processing_outcome(bj)
+    assert batch_out["decision"]["folder"] == PROCESSED
+    assert batch_out["decision"]["contract_version"] == 2
+    assert usage.job_expenditure(role="admin", workspace="ws-adm", job=bj)["reported_minor"] == 87
+
+
+def test_pre_migration_database_upgrades_cleanly_and_preserves_history(tmp_path):
+    # Create an old-schema SQLite DB lacking extraction_supplements and revalidation_history
+    db_path = tmp_path / "legacy.sqlite"
+    repo = InvoiceJobRepository(db_path)
+    jid, _ = repo.register_document("portal", "old-1", "1", RIVERMARK_PDF.read_bytes(), filename="riv.pdf")
+    fence = repo.claim(jid, "w", 100, 300)
+    repo.start_submission(jid, "w", fence, 100)
+    repo.record_extraction(jid, "w", fence, 100, _base_v1(), request_id="r-old", cost_ngn="1.45",
+                           outcome={"receipt": {"extraction": _base_v1(), "request_id": "r-old", "cost_ngn": "1.45", "usage": {}},
+                                    "decision": {"folder": PROCESSED, "arithmetic": {"lines_match": True}, "reason_codes": []}})
+    repo.mark_routed(jid)
+    with sqlite3.connect(db_path) as db:
+        db.execute("DROP TABLE revalidation_history")
+        db.execute("DROP TABLE extraction_supplements")
+
+    # Read-only WorkspaceAnalytics must succeed on pre-migration DB
+    inv = WorkspaceAnalytics(db_path).inventory()
+    assert len(inv) == 1 and inv[0]["processed_at_ms"] is not None
+
+    # Re-opening InvoiceJobRepository migrates idempotently while preserving row verbatim
+    migrated = InvoiceJobRepository(db_path)
+    assert migrated.revalidation_history(jid) == []
+    assert migrated.latest_discount_supplement(jid) is None
+    assert migrated.processing_outcome(jid)["decision"]["folder"] == PROCESSED

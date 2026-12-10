@@ -1,0 +1,48 @@
+{
+  "orvellan-wrong-total": {
+    "pdf": "orvellan-wrong-total.pdf",
+    "json": "orvellan-wrong-total.json",
+    "sha256": "f195cb06862416e137094037e05f1998f2ce79811fd75bb46e4e6c970ef77e69",
+    "expected_folder": "04_Human_Review",
+    "expected_reason_codes": [
+      "ARITHMETIC_MISMATCH"
+    ]
+  },
+  "cendrix-multi-item": {
+    "pdf": "cendrix-multi-item.pdf",
+    "json": "cendrix-multi-item.json",
+    "sha256": "3bfcea7e5dd94e004f718244288e09d6f1e679bea460b6a5b3c6c1cb5cdbe744",
+    "expected_folder": "03_Processed",
+    "expected_reason_codes": []
+  },
+  "velmora-standard": {
+    "pdf": "velmora-standard.pdf",
+    "json": "velmora-standard.json",
+    "sha256": "bf0ff3f8e191a396ef5e3e940a14712d5c1a66537a563a27cd5828bc0fec1c8e",
+    "expected_folder": "03_Processed",
+    "expected_reason_codes": []
+  },
+  "percentage-discount-pretax": {
+    "pdf": "percentage-discount-pretax.pdf",
+    "json": "percentage-discount-pretax.json",
+    "sha256": "51bf977b85153d57382ce6b1202be9e8302f991f612e87e64c67dc99ac45b202",
+    "expected_folder": "03_Processed",
+    "expected_reason_codes": []
+  },
+  "post-tax-discount": {
+    "pdf": "post-tax-discount.pdf",
+    "json": "post-tax-discount.json",
+    "sha256": "55bfdf75fe3b10beee2d4c206d9f20eff6901320d257fda446f6d34cb765ec02",
+    "expected_folder": "03_Processed",
+    "expected_reason_codes": []
+  },
+  "not-payable-synthetic": {
+    "pdf": "not-payable-synthetic.pdf",
+    "json": "not-payable-synthetic.json",
+    "sha256": "5f75019c5be9506ea5558b036cec4385a9fbd20e4abb9028ff107db7e9fb86bf",
+    "expected_folder": "04_Human_Review",
+    "expected_reason_codes": [
+      "NOT_PAYABLE_MARKING"
+    ]
+  }
+}

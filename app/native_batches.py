@@ -330,8 +330,10 @@ class NativeBatches:
                     raise BridgeError("invalid_response")
                 reply = parse_completion(response.get("body"), headers, None)
                 receipt = asdict(reply)
+                original_bytes = jobs.original_pdf_bytes(job) if hasattr(jobs, "original_pdf_bytes") else None
                 decision = decide(reply.extraction, lambda stage, **event:
-                                  jobs.trace(execution, stage, job=job, once=True, **event))
+                                  jobs.trace(execution, stage, job=job, once=True, **event),
+                                  document_bytes=original_bytes)
             except BridgeError as error:
                 metadata = error.receipt or completion_metadata(response.get("body"), headers, None)
                 receipt = {"extraction": {}, **metadata}

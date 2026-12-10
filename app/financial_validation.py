@@ -1,35 +1,426 @@
-"""Independent Decimal arithmetic for simple invoices."""
+"""Independent, discount-aware deterministic Decimal financial validation."""
 
-from decimal import Decimal, DecimalException
+from __future__ import annotations
+
+from decimal import Decimal
+
+from app.financial_normalization import (
+    NormalizationError,
+    format_decimal,
+    normalize_currency,
+    parse_money,
+    parse_percentage,
+    parse_quantity,
+    round_money,
+)
 
 
-def check_printed_arithmetic(extraction: dict) -> dict[str, bool]:
-    """Check simple printed line, subtotal, percentage tax and total arithmetic."""
-    def printed(value: str) -> Decimal:
-        if not isinstance(value, str):
-            raise ValueError("Expected a printed numeric string")
-        number = Decimal(value)
-        if not number.is_finite():
-            raise ValueError("Non-finite amount")
-        return number
+def _merge_discount_inputs(extraction: dict, supplement: dict | None, contract_version: int) -> tuple[list[dict], object, object, str]:
+    """Resolve discount inputs without fabricating undocumented discounts.
 
-    try:
-        lines = extraction["line_items"]
-        amounts = [printed(line["amount"]) for line in lines]
-        subtotal = printed(extraction["subtotal"])
-        tax = printed(extraction["tax"])
-        rate = extraction["tax_rate"].removesuffix("%")
-        if not extraction["tax_rate"].endswith("%"):
-            raise ValueError("Expected a printed percentage")
-        total = printed(extraction["total"])
+    Returns (discounts_list, discount_total_raw, taxable_amount_raw, source_kind).
+    """
+    if isinstance(supplement, dict) and (supplement.get("discounts") or supplement.get("discount_total") is not None):
+        return (
+            list(supplement.get("discounts") or []),
+            supplement.get("discount_total"),
+            supplement.get("taxable_amount", extraction.get("taxable_amount")),
+            supplement.get("source") or "verified_pdf_text",
+        )
+    if contract_version >= 2 or any(k in extraction for k in ("discounts", "discount_total", "taxable_amount")):
+        return (
+            list(extraction.get("discounts") or []),
+            extraction.get("discount_total"),
+            extraction.get("taxable_amount"),
+            "extraction_v2",
+        )
+    return ([], None, None, "extraction_v1")
+
+
+def evaluate_financial_validation(
+    extraction: dict,
+    *,
+    supplement: dict | None = None,
+    contract_version: int = 1,
+) -> dict:
+    """Evaluate line, subtotal, discount, taxable base, tax, and total checks independently."""
+    if not isinstance(extraction, dict):
         return {
-            "lines_match": bool(lines) and all(
-                printed(line["quantity"]) * printed(line["unit_price"]) == amount
-                for line, amount in zip(lines, amounts, strict=True)
-            ),
-            "subtotal_matches": sum(amounts) == subtotal,
-            "tax_matches": subtotal * printed(rate) / 100 == tax,
-            "total_matches": subtotal + tax == total,
+            "arithmetic": {"printed_arithmetic_checkable": False},
+            "check_states": {
+                "lines_match": "uncheckable",
+                "subtotal_matches": "uncheckable",
+                "discount_matches": "not_applicable",
+                "taxable_amount_matches": "not_applicable",
+                "tax_matches": "uncheckable",
+                "total_matches": "uncheckable",
+            },
+            "discount_status": "unavailable_v1" if contract_version == 1 else "absent",
+            "currency_conflicts": [],
+            "uncheckable_reasons": ["Extraction payload is not an object"],
+            "normalized": {},
+            "comparisons": [],
         }
-    except (DecimalException, ValueError, KeyError, TypeError, AttributeError):
-        return {"printed_arithmetic_checkable": False}
+
+    raw_currency = extraction.get("currency")
+    expected_currency = normalize_currency(raw_currency)
+    currency_conflicts: list[str] = []
+    uncheckable_reasons: list[str] = []
+
+    def try_money(field: str, raw_value: object, *, allow_negative: bool = False) -> Decimal | None:
+        if raw_value is None:
+            return None
+        try:
+            return parse_money(raw_value, expected_currency=expected_currency, allow_negative=allow_negative).amount
+        except NormalizationError as error:
+            if error.code == "CURRENCY_CONFLICT":
+                currency_conflicts.append(f"{field}: {error}")
+            else:
+                uncheckable_reasons.append(f"{field}: {error}")
+            return None
+
+    # 1. Line-item arithmetic (with optional line-level discounts, never double-counted)
+    lines = extraction.get("line_items")
+    line_amounts: list[Decimal] = []
+    line_discounts_total = Decimal("0")
+    has_line_discounts = False
+    lines_state = "uncheckable"
+    if isinstance(lines, list) and lines:
+        all_lines_parseable = True
+        all_lines_match = True
+        for index, line in enumerate(lines):
+            if not isinstance(line, dict):
+                all_lines_parseable = False
+                uncheckable_reasons.append(f"line_items[{index}]: invalid row")
+                continue
+            amt = try_money(f"line_items[{index}].amount", line.get("amount"))
+            if amt is not None:
+                line_amounts.append(amt)
+            else:
+                all_lines_parseable = False
+            try:
+                qty = parse_quantity(line.get("quantity"))
+            except NormalizationError as error:
+                uncheckable_reasons.append(f"line_items[{index}].quantity: {error}")
+                all_lines_parseable = False
+                continue
+            unit = try_money(f"line_items[{index}].unit_price", line.get("unit_price"))
+            if unit is None or amt is None:
+                all_lines_parseable = False
+                continue
+            gross_line = qty * unit
+            line_disc = Decimal("0")
+            raw_line_disc_amt = line.get("discount_amount")
+            raw_line_disc_rate = line.get("discount_rate")
+            if raw_line_disc_amt is not None or raw_line_disc_rate is not None:
+                has_line_discounts = True
+                amt_disc = (
+                    abs(try_money(f"line_items[{index}].discount_amount", raw_line_disc_amt, allow_negative=True))
+                    if raw_line_disc_amt is not None else None
+                )
+                if raw_line_disc_amt is not None and amt_disc is None:
+                    all_lines_parseable = False
+                    continue
+                rate_disc = None
+                if raw_line_disc_rate is not None:
+                    try:
+                        pct = parse_percentage(raw_line_disc_rate)
+                        rate_disc = round_money(gross_line * pct / Decimal("100"))
+                    except NormalizationError as error:
+                        uncheckable_reasons.append(f"line_items[{index}].discount_rate: {error}")
+                        all_lines_parseable = False
+                        continue
+                if amt_disc is not None and rate_disc is not None:
+                    if round_money(amt_disc) != rate_disc:
+                        all_lines_match = False
+                    line_disc = amt_disc
+                else:
+                    line_disc = amt_disc if amt_disc is not None else (rate_disc or Decimal("0"))
+                if line_disc > gross_line:
+                    all_lines_match = False
+                line_discounts_total += line_disc
+            expected_line = round_money(gross_line - line_disc)
+            if round_money(amt) != expected_line:
+                all_lines_match = False
+        if all_lines_parseable:
+            lines_state = "passed" if all_lines_match else "failed"
+    else:
+        uncheckable_reasons.append("line_items: absent or empty")
+
+    # 2. Subtotal reconciliation
+    subtotal = try_money("subtotal", extraction.get("subtotal"))
+    subtotal_state = "uncheckable"
+    calculated_subtotal: Decimal | None = None
+    if isinstance(lines, list) and lines and len(line_amounts) == len(lines) and subtotal is not None:
+        calculated_subtotal = round_money(sum(line_amounts, Decimal("0")))
+        subtotal_state = "passed" if round_money(subtotal) == calculated_subtotal else "failed"
+
+    # 3. Discount & Taxable-Amount reconciliation (evidence-based, zero undocumented inference)
+    discounts_list, discount_total_raw, taxable_raw, discount_source = _merge_discount_inputs(
+        extraction, supplement, contract_version,
+    )
+    printed_taxable = try_money("taxable_amount", taxable_raw) if taxable_raw is not None else None
+    raw_tax_rate = extraction.get("tax_rate")
+    tax_rate: Decimal | None = None
+    if raw_tax_rate is not None:
+        try:
+            tax_rate = parse_percentage(raw_tax_rate)
+        except NormalizationError as error:
+            uncheckable_reasons.append(f"tax_rate: {error}")
+
+    discount_state = "not_applicable"
+    taxable_state = "not_applicable"
+    pre_tax_discount = Decimal("0")
+    post_tax_discount = Decimal("0")
+    total_discount: Decimal | None = None
+    discount_ambiguous = False
+
+    if not discounts_list and discount_total_raw is None:
+        if has_line_discounts:
+            discount_status = "zero" if line_discounts_total == 0 else "present"
+        elif contract_version == 1 and discount_source == "extraction_v1":
+            discount_status = "unavailable_v1"
+        else:
+            discount_status = "absent"
+    else:
+        discount_status = "present"
+        parsed_entries: list[tuple[Decimal, str]] = []
+        entry_error = False
+        entry_mismatch = False
+
+        if discounts_list:
+            for idx, entry in enumerate(discounts_list):
+                if not isinstance(entry, dict):
+                    entry_error = True
+                    uncheckable_reasons.append(f"discounts[{idx}]: invalid entry")
+                    continue
+                kind = entry.get("kind") or "fixed"
+                application = entry.get("application") or "unknown"
+                raw_amt = entry.get("amount")
+                raw_rate = entry.get("rate")
+                parsed_amt: Decimal | None = None
+                if raw_amt is not None:
+                    val = try_money(f"discounts[{idx}].amount", raw_amt, allow_negative=True)
+                    if val is None:
+                        entry_error = True
+                        continue
+                    parsed_amt = abs(val)
+                calc_pct_amt: Decimal | None = None
+                if raw_rate is not None:
+                    try:
+                        pct = parse_percentage(raw_rate)
+                    except NormalizationError as error:
+                        uncheckable_reasons.append(f"discounts[{idx}].rate: {error}")
+                        entry_error = True
+                        continue
+                    if subtotal is None:
+                        entry_error = True
+                        continue
+                    calc_pct_amt = round_money(subtotal * pct / Decimal("100"))
+                elif kind == "percentage":
+                    entry_error = True
+                    uncheckable_reasons.append(f"discounts[{idx}]: percentage discount missing rate")
+                    continue
+
+                if parsed_amt is not None and calc_pct_amt is not None:
+                    if round_money(parsed_amt) != calc_pct_amt:
+                        entry_mismatch = True
+                    effective = parsed_amt
+                elif parsed_amt is not None:
+                    effective = parsed_amt
+                elif calc_pct_amt is not None:
+                    effective = calc_pct_amt
+                else:
+                    entry_error = True
+                    uncheckable_reasons.append(f"discounts[{idx}]: missing amount and rate")
+                    continue
+                parsed_entries.append((effective, application))
+
+        parsed_discount_total: Decimal | None = None
+        if discount_total_raw is not None:
+            val = try_money("discount_total", discount_total_raw, allow_negative=True)
+            if val is None:
+                entry_error = True
+            else:
+                parsed_discount_total = abs(val)
+
+        # Prevent silent double counting if line-level discounts already match an unitemized discount_total.
+        if has_line_discounts and not discounts_list and parsed_discount_total is not None and parsed_discount_total > 0:
+            discount_status = "ambiguous"
+            discount_ambiguous = True
+            discount_state = "uncheckable"
+            uncheckable_reasons.append("discount_total: ambiguous overlap with line-item discounts")
+        elif entry_error:
+            discount_status = "ambiguous"
+            discount_ambiguous = True
+            discount_state = "uncheckable"
+        else:
+            if parsed_entries:
+                entries_sum = round_money(sum((amt for amt, _ in parsed_entries), Decimal("0")))
+                if parsed_discount_total is not None and round_money(parsed_discount_total) != entries_sum:
+                    entry_mismatch = True
+                total_discount = parsed_discount_total if parsed_discount_total is not None else entries_sum
+            else:
+                total_discount = parsed_discount_total or Decimal("0")
+                parsed_entries = [(total_discount, "unknown")]
+
+            if total_discount == 0 and not entry_mismatch:
+                discount_status = "zero"
+                discount_state = "passed"
+            else:
+                # Resolve pre_tax vs post_tax strictly from explicit structure (never silently guess).
+                unknown_entries = [amt for amt, app in parsed_entries if app == "unknown" and amt > 0]
+                pre_tax_discount = sum((amt for amt, app in parsed_entries if app == "pre_tax"), Decimal("0"))
+                post_tax_discount = sum((amt for amt, app in parsed_entries if app == "post_tax"), Decimal("0"))
+
+                if unknown_entries:
+                    unknown_sum = sum(unknown_entries, Decimal("0"))
+                    if subtotal is not None and printed_taxable is not None:
+                        if round_money(printed_taxable) == round_money(subtotal - pre_tax_discount - unknown_sum):
+                            pre_tax_discount += unknown_sum
+                        elif round_money(printed_taxable) == round_money(subtotal - pre_tax_discount):
+                            post_tax_discount += unknown_sum
+                        else:
+                            discount_status = "ambiguous"
+                            discount_ambiguous = True
+                    elif tax_rate is not None and tax_rate == 0:
+                        # Zero tax makes pre-tax and post-tax mathematically identical.
+                        pre_tax_discount += unknown_sum
+                    else:
+                        discount_status = "ambiguous"
+                        discount_ambiguous = True
+                        uncheckable_reasons.append("discount: pre-tax vs post-tax treatment is not established by document")
+
+                if discount_ambiguous:
+                    discount_state = "uncheckable"
+                elif subtotal is not None and total_discount > subtotal:
+                    discount_state = "failed"
+                elif entry_mismatch:
+                    discount_state = "failed"
+                else:
+                    discount_state = "passed"
+
+    # Compute taxable base when unambiguous
+    taxable_amount: Decimal | None = None
+    if subtotal is not None and not discount_ambiguous:
+        expected_taxable = round_money(subtotal - pre_tax_discount)
+        if printed_taxable is not None:
+            taxable_amount = printed_taxable
+            taxable_state = "passed" if round_money(printed_taxable) == expected_taxable else "failed"
+        elif pre_tax_discount > 0:
+            taxable_amount = expected_taxable
+            taxable_state = "passed" if expected_taxable >= 0 else "failed"
+        else:
+            taxable_amount = subtotal
+            taxable_state = "not_applicable"
+    elif printed_taxable is not None or discount_ambiguous:
+        taxable_state = "uncheckable"
+
+    # 4. Tax reconciliation
+    tax = try_money("tax", extraction.get("tax"))
+    tax_state = "uncheckable"
+    calculated_tax: Decimal | None = None
+    if taxable_amount is not None and tax_rate is not None and tax is not None and not discount_ambiguous:
+        calculated_tax = round_money(taxable_amount * tax_rate / Decimal("100"))
+        tax_state = "passed" if round_money(tax) == calculated_tax else "failed"
+
+    # 5. Grand-total reconciliation (uses extracted tax so tax-rate-only mismatch isolates cleanly)
+    total = try_money("total", extraction.get("total"))
+    total_state = "uncheckable"
+    calculated_total: Decimal | None = None
+    if subtotal is not None and tax is not None and total is not None and not discount_ambiguous:
+        calculated_total = round_money(subtotal - pre_tax_discount + tax - post_tax_discount)
+        total_state = "passed" if round_money(total) == calculated_total else "failed"
+
+    check_states = {
+        "lines_match": lines_state,
+        "subtotal_matches": subtotal_state,
+        "discount_matches": discount_state,
+        "taxable_amount_matches": taxable_state,
+        "tax_matches": tax_state,
+        "total_matches": total_state,
+    }
+
+    # Build backward-compatible boolean arithmetic map.
+    arithmetic: dict[str, bool] = {}
+    for key in ("lines_match", "subtotal_matches", "discount_matches", "taxable_amount_matches", "tax_matches", "total_matches"):
+        state = check_states[key]
+        if state == "passed":
+            arithmetic[key] = True
+        elif state == "failed":
+            arithmetic[key] = False
+
+    has_uncheckable = any(state == "uncheckable" for state in check_states.values()) or bool(currency_conflicts)
+    if not arithmetic:
+        arithmetic = {"printed_arithmetic_checkable": False}
+    elif has_uncheckable:
+        arithmetic["printed_arithmetic_checkable"] = False
+
+    # Build exact Decimal comparisons for failed/checked fields.
+    comparisons: list[dict] = []
+    if calculated_subtotal is not None and subtotal is not None:
+        comparisons.append({
+            "field": "subtotal",
+            "extracted": extraction["subtotal"],
+            "calculated": format_decimal(calculated_subtotal),
+            "difference": format_decimal(round_money(subtotal) - calculated_subtotal),
+        })
+    if printed_taxable is not None and subtotal is not None and not discount_ambiguous:
+        expected_taxable = round_money(subtotal - pre_tax_discount)
+        comparisons.append({
+            "field": "taxable_amount",
+            "extracted": str(taxable_raw),
+            "calculated": format_decimal(expected_taxable),
+            "difference": format_decimal(round_money(printed_taxable) - expected_taxable),
+        })
+    if calculated_tax is not None and tax is not None:
+        comparisons.append({
+            "field": "tax",
+            "extracted": extraction["tax"],
+            "calculated": format_decimal(calculated_tax),
+            "difference": format_decimal(round_money(tax) - calculated_tax),
+        })
+    if calculated_total is not None and total is not None:
+        comparisons.append({
+            "field": "total",
+            "extracted": extraction["total"],
+            "calculated": format_decimal(calculated_total),
+            "difference": format_decimal(round_money(total) - calculated_total),
+        })
+
+    normalized = {
+        "currency": expected_currency,
+        "subtotal": format_decimal(subtotal) if subtotal is not None else None,
+        "discount_total": format_decimal(total_discount) if total_discount is not None and total_discount > 0 else (
+            "0.00" if discount_status == "zero" else None
+        ),
+        "pre_tax_discount": format_decimal(pre_tax_discount) if pre_tax_discount > 0 else None,
+        "post_tax_discount": format_decimal(post_tax_discount) if post_tax_discount > 0 else None,
+        "taxable_amount": format_decimal(taxable_amount) if taxable_amount is not None and (pre_tax_discount > 0 or printed_taxable is not None) else None,
+        "tax_rate": format_decimal(tax_rate) if tax_rate is not None else None,
+        "tax": format_decimal(tax) if tax is not None else None,
+        "total": format_decimal(total) if total is not None else None,
+        "discount_source": discount_source if discount_status == "present" else None,
+    }
+
+    return {
+        "arithmetic": arithmetic,
+        "check_states": check_states,
+        "discount_status": discount_status,
+        "currency_conflicts": currency_conflicts,
+        "uncheckable_reasons": uncheckable_reasons,
+        "normalized": normalized,
+        "comparisons": comparisons,
+    }
+
+
+def check_printed_arithmetic(
+    extraction: dict,
+    *,
+    supplement: dict | None = None,
+    contract_version: int = 1,
+) -> dict[str, bool]:
+    """Backward-compatible wrapper returning independent boolean checks (or uncheckable marker)."""
+    return evaluate_financial_validation(
+        extraction, supplement=supplement, contract_version=contract_version,
+    )["arithmetic"]

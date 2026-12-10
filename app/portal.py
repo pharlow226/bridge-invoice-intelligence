@@ -358,18 +358,33 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     @portal.get("/portal/state")
     def state(request: Request, offset: int = 0, q: str = "", status: str = "", destination: str = "",
-              source: str = "", view: str = ""):
+              source: str = "", view: str = "", sort: str = ""):
         session = identity(request)
+        shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
         records = analytics(session, include_expired=True).inventory()
+        ledger_costs = usage.workspace_job_costs(
+            role=session["role"], workspace=session["workspace"], shared_admin=shared_admin,
+        )
         deferred_map = workspace_deferrals(session)
         counts = {key: 0 for key in ("queued", "claimed", "submitting", "uncertain", "extracted", "routed")}
         known_costs = []
         for record in records:
             is_expired = expired(session, record)
+            cost_entry = ledger_costs.get(record["job_id"])
+            if cost_entry is not None:
+                if cost_entry["reported_ngn"] is not None:
+                    record["cost_ngn"] = cost_entry["reported_ngn"]
+                record["reported_minor"] = cost_entry["reported_minor"]
+                record["estimated_minor"] = cost_entry["estimated_minor"]
+            else:
+                record["reported_minor"] = None
+                record["estimated_minor"] = None
             if is_expired:
                 record["filename"] = "Expired document"
                 for field in ("destination", "invoice_number", "supplier_name", "invoice_date",
-                              "due_date", "currency", "amount"):
+                              "due_date", "display_invoice_date", "display_due_date",
+                              "currency", "normalized_currency", "amount", "normalized_amount",
+                              "formatted_amount", "revalidated_at"):
                     record[field] = None
                 record["duplicate_sightings"] = 0
                 record["deferral"] = None
@@ -379,6 +394,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 )
             del record["first_received"]
             record["total"] = record.pop("amount")
+            record["normalized_total"] = record.pop("normalized_amount", None)
+            record["formatted_total"] = record.pop("formatted_amount", None)
             counts[record["state"]] += 1
             if record["cost_ngn"] is not None:
                 known_costs.append(Decimal(record["cost_ngn"]))
@@ -400,6 +417,10 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                    and (not destination or row["destination"] == destination)
                    and (not source or row["source"] == source) and matches_view(row)
                    and q.casefold() in f'{row["filename"]} {row["invoice_number"] or ""} {row["supplier_name"] or ""}'.casefold()]
+        if sort == "processed_at_desc":
+            visible.sort(key=lambda r: (r["processed_at_ms"] is None, -(r["processed_at_ms"] or 0), -r["job_id"]))
+        elif sort == "processed_at_asc":
+            visible.sort(key=lambda r: (r["processed_at_ms"] is None, r["processed_at_ms"] or 0, r["job_id"]))
         return {"role": session["role"], "csrf": session["csrf"], "counts": counts,
                 "reported_total_ngn": str(sum(known_costs)) if known_costs else None,
                 "duplicate_sightings": sum(row["duplicate_sightings"] for row in records),
@@ -440,7 +461,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 return {"execution": ref}, repo.trace_summary(job) if job else None
         raise HTTPException(404, "Execution not found in this workspace.")
 
-    def summary_view(summary):
+    def summary_view(summary, *, session=None, job_id=None):
         if summary is None:
             return None
         outcome = json.loads(summary["outcome"] or "{}")
@@ -452,6 +473,19 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
         mode = "batch" if outcome.get("batch_id") else summary["mode"]
         reported, estimated = reported_or_estimated(receipt, mode)
+        resolved_job = job_id if job_id is not None else summary.get("job_id")
+        if session is not None and resolved_job is not None:
+            shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
+            ledger_cost = usage.job_expenditure(
+                role=session["role"], workspace=session["workspace"], job=resolved_job,
+                shared_admin=shared_admin, attempt=outcome.get("billing_attempt"),
+                request_id=receipt.get("request_id"), batch_id=outcome.get("batch_id"),
+            )
+            if ledger_cost is not None:
+                if ledger_cost["reported_minor"] is not None:
+                    reported, estimated = ledger_cost["reported_minor"], None
+                elif reported is None and ledger_cost["estimated_minor"] is not None:
+                    estimated = ledger_cost["estimated_minor"]
         invoice_number = invoice.get("invoice_number")
         if isinstance(invoice_number, str) and safe_identifier(invoice_number.replace("/", "-")) is None:
             invoice_number = None
@@ -506,8 +540,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     @portal.get("/portal/analytics/invoices")
     def analytics_invoices(request: Request, limit: int = Query(25, ge=1, le=100),
                            offset: int = Query(0, ge=0, le=100000), q: str = Query("", max_length=256),
-                           source: str = "", status: str = "", destination: str = ""):
-        return analytics(identity(request)).invoices(limit, offset, q, source, status, destination)
+                           source: str = "", status: str = "", destination: str = "", sort: str = ""):
+        return analytics(identity(request)).invoices(limit, offset, q, source, status, destination, sort=sort)
 
     @portal.get("/portal/duplicates")
     def duplicate_activity(request: Request, limit: int = Query(25, ge=1, le=100),
@@ -584,8 +618,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             operation = {key: saved[key] for key in ("action", "state", "requested", "started", "finished")}
             operation["worker_online"] = worker_status().get("online", False)
         rows = repo.events(**selector, after=min(max(0, after), 2**63 - 1))
+        trace_job = selector.get("job") or (rows[-1]["job"] if rows else None)
         return {"events": analytics(session).annotate_intake(rows),
-                "summary": summary_view(summary), "operation": operation}
+                "summary": summary_view(summary, session=session, job_id=trace_job), "operation": operation}
 
     @portal.get("/portal/traces/{ref}/stream")
     async def trace_stream(request: Request, ref: str, after: int = 0):
@@ -614,7 +649,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                     position = row["id"]
                     yield f"id: {position}\nevent: stage\ndata: {json.dumps(row)}\n\n"
                 if rows:
-                    yield f"event: summary\ndata: {json.dumps(summary_view(summary))}\n\n"
+                    trace_job = selector.get("job") or rows[-1]["job"]
+                    yield f"event: summary\ndata: {json.dumps(summary_view(summary, session=session, job_id=trace_job))}\n\n"
                     command_terminal = rows[-1]["stage"] in {"operation_finished", "operation_interrupted"}
                     trace_terminal = (summary and summary["state"] in {"routed", "uncertain"}
                                       or selector.get("execution") and rows[-1]["status"] in {"failed", "skipped"})
@@ -649,8 +685,31 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         deferral = (sanitize_deferral(repository.deferral(document["job_id"]), session["role"])
                     if document["state"] == "queued" else None)
         document["deferral"] = deferral
+        shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
+        receipt_meta = (outcome or {}).get("receipt") or {}
+        ledger_cost = usage.job_expenditure(
+            role=session["role"], workspace=session["workspace"], job=document["job_id"],
+            shared_admin=shared_admin, attempt=(outcome or {}).get("billing_attempt"),
+            request_id=receipt_meta.get("request_id") or document.get("request_id"),
+            batch_id=(outcome or {}).get("batch_id"),
+        )
+        if ledger_cost is not None and ledger_cost.get("reported_ngn") is not None:
+            document["cost_ngn"] = ledger_cost["reported_ngn"]
+        supplement = repository.latest_discount_supplement(document["job_id"])
+        public_supplement = (
+            {k: supplement[k] for k in ("source", "page", "supporting_text", "verification_method",
+                                        "correction_version", "recorded_at", "discounts", "discount_total")
+             if k in supplement}
+            if supplement else None
+        )
+        revalidation_meta = (outcome or {}).get("revalidation")
+        timestamps = analytics(session).job_timestamps(document["job_id"])
+        document["timestamps"] = timestamps
         document["interpretation"] = interpret_invoice(
-            outcome, document["state"], document.get("mode"), deferral=deferral,
+            outcome, document["state"], document.get("mode"),
+            deferral=deferral, ledger_cost=ledger_cost,
+            supplement=public_supplement, revalidation=revalidation_meta,
+            timestamps=timestamps,
         )
         history = analytics(session).intake_history(document["job_id"])
         view = document["interpretation"]
@@ -668,8 +727,22 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                             ("extraction", "model", "request_id", "usage", "latency_ms", "cost_ngn")
                             if key in receipt and not (key == "extraction" and "INVALID_AI_RESPONSE" in (decision.get("reason_codes") or []))},
                 "decision": {key: decision[key] for key in
-                             ("folder", "arithmetic", "reason_codes", "reasons") if key in decision},
+                             ("folder", "validation_version", "contract_version", "arithmetic",
+                              "check_states", "discount_status", "normalized", "payment_restriction",
+                              "review_priority", "reason_codes", "reasons") if key in decision},
             }
+            if "original_decision" in outcome:
+                orig = outcome["original_decision"]
+                document["outcome"]["original_decision"] = {
+                    key: orig[key] for key in ("folder", "arithmetic", "reason_codes", "reasons") if key in orig
+                }
+            if revalidation_meta:
+                document["outcome"]["revalidation"] = {
+                    key: revalidation_meta[key] for key in ("validation_version", "revalidated_at")
+                    if key in revalidation_meta
+                }
+            if public_supplement:
+                document["outcome"]["supplement"] = public_supplement
         return document
 
     @portal.get("/portal/documents/{doc_id}/pdf")
@@ -797,17 +870,44 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     @portal.get("/portal/report")
     def report(request: Request):
         session = identity(request)
+        shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
         records = analytics(session, include_expired=True).inventory()
+        ledger_costs = usage.workspace_job_costs(
+            role=session["role"], workspace=session["workspace"], shared_admin=shared_admin,
+        )
+        wat = ZoneInfo(settings.timezone)
+
+        def fmt_wat_ms(ms):
+            if ms is None:
+                return ""
+            return datetime.fromtimestamp(ms / 1000, tz=wat).strftime("%d %b %Y, %I:%M %p WAT")
+
+        def fmt_wat_sec(sec):
+            if sec is None:
+                return ""
+            return datetime.fromtimestamp(sec, tz=wat).strftime("%d %b %Y, %I:%M %p WAT")
+
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received", "Original source",
+        writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received", "Processed at (WAT)",
+                         "Revalidated at (WAT)", "Original source",
                          "Duplicate submissions", "Internal Drive transfers", "Routine scan rechecks"))
         for row in records:
-            name = "Expired document" if expired(session, row) else row["filename"]
+            is_expired = expired(session, row)
+            name = "Expired document" if is_expired else row["filename"]
             if name.lstrip().startswith(("=", "+", "-", "@")):
                 name = "'" + name
-            writer.writerow((name, row["job_id"], row["state"], row["cost_ngn"], row["created_at"], row["source"],
-                             row["duplicate_sightings"], row["internal_transfers"], row["scan_rechecks"]))
+            cost_entry = ledger_costs.get(row["job_id"])
+            cost_value = (
+                cost_entry["reported_ngn"] if (cost_entry and cost_entry["reported_ngn"] is not None)
+                else row["cost_ngn"]
+            )
+            writer.writerow((
+                name, row["job_id"], row["state"], cost_value, row["created_at"],
+                fmt_wat_ms(row.get("processed_at_ms")),
+                "" if is_expired else fmt_wat_sec(row.get("revalidated_at")),
+                row["source"], row["duplicate_sightings"], row["internal_transfers"], row["scan_rechecks"],
+            ))
         return Response(buffer.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="invoice-report.csv"'})
 

@@ -50,6 +50,7 @@ LABELS = {
     "business_duplicate": "Business duplicate evaluation recorded", "decision": "Routing decision recorded",
     "persisted": "Extraction and decision committed", "expenditure": "Inference expenditure recorded",
     "routing": "Original document routed", "completed": "Processing completed",
+    "revalidated": "Historical financial validation updated",
     "recovery": "Interrupted work checked", "failure": "Execution stopped",
     "batch_eligible": "Document eligible for native batch", "batch_prepare": "Native batch payload prepared",
     "batch_submit": "Native batch submission started", "batch_active": "Remote batch ID persisted; awaiting results",

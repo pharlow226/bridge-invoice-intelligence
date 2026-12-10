@@ -1,0 +1,37 @@
+{
+  "extraction": {
+    "contract_version": 2,
+    "supplier_name": "Orvellan Logistics Ltd",
+    "supplier_tax_id": "DEV-TIN-ORV-044",
+    "invoice_number": "ORV-2026-044",
+    "invoice_date": "10 December 2026",
+    "due_date": "24 December 2026",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Regional courier dispatch",
+        "quantity": "3",
+        "unit_price": "18,000.00",
+        "amount": "54,000.00"
+      }
+    ],
+    "subtotal": "54,000.00",
+    "discounts": [],
+    "discount_total": null,
+    "taxable_amount": null,
+    "tax_rate": "7.5%",
+    "tax": "4,050.00",
+    "total": "60,050.00",
+    "category": "Transport and Logistics",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  "expected_folder": "04_Human_Review",
+  "expected_reason_codes": [
+    "ARITHMETIC_MISMATCH"
+  ],
+  "expected_total_difference": "2000.00",
+  "sha256": "f195cb06862416e137094037e05f1998f2ce79811fd75bb46e4e6c970ef77e69"
+}

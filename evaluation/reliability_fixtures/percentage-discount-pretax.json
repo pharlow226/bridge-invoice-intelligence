@@ -1,0 +1,42 @@
+{
+  "extraction": {
+    "contract_version": 2,
+    "supplier_name": "Kestrel Paper Merchants",
+    "supplier_tax_id": "DEV-TIN-KPM-301",
+    "invoice_number": "KPM-2026-301",
+    "invoice_date": "10 December 2026",
+    "due_date": "24 December 2026",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Archival paper cartons",
+        "quantity": "20",
+        "unit_price": "5,000.00",
+        "amount": "100,000.00"
+      }
+    ],
+    "subtotal": "100,000.00",
+    "discounts": [
+      {
+        "description": "Trade Discount",
+        "kind": "percentage",
+        "rate": "10%",
+        "amount": "10,000.00",
+        "application": "pre_tax"
+      }
+    ],
+    "discount_total": "10,000.00",
+    "taxable_amount": "90,000.00",
+    "tax_rate": "7.5%",
+    "tax": "6,750.00",
+    "total": "96,750.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  "expected_folder": "03_Processed",
+  "expected_reason_codes": [],
+  "sha256": "51bf977b85153d57382ce6b1202be9e8302f991f612e87e64c67dc99ac45b202"
+}

@@ -1,0 +1,46 @@
+{
+  "extraction": {
+    "contract_version": 2,
+    "supplier_name": "Cendrix Hardware Supply",
+    "supplier_tax_id": "DEV-TIN-CNX-109",
+    "invoice_number": "CNX-2026-109",
+    "invoice_date": "10 December 2026",
+    "due_date": "24 December 2026",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Cable trunking",
+        "quantity": "10",
+        "unit_price": "2,500.00",
+        "amount": "25,000.00"
+      },
+      {
+        "description": "Mounting brackets",
+        "quantity": "20",
+        "unit_price": "1,250.00",
+        "amount": "25,000.00"
+      },
+      {
+        "description": "Distribution board",
+        "quantity": "1",
+        "unit_price": "30,000.00",
+        "amount": "30,000.00"
+      }
+    ],
+    "subtotal": "80,000.00",
+    "discounts": [],
+    "discount_total": null,
+    "taxable_amount": null,
+    "tax_rate": "7.5%",
+    "tax": "6,000.00",
+    "total": "86,000.00",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  "expected_folder": "03_Processed",
+  "expected_reason_codes": [],
+  "sha256": "3bfcea7e5dd94e004f718244288e09d6f1e679bea460b6a5b3c6c1cb5cdbe744"
+}

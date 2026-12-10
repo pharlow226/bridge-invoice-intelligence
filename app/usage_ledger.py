@@ -850,3 +850,120 @@ class UsageLedger:
             )) if totals["priced_documents"] else None
         )
         return {"totals": totals, "expenditure": records}
+
+    @staticmethod
+    def _format_job_cost_row(row) -> dict:
+        state = row["state"]
+        reported = row["reconciled"] if row["reconciled"] is not None else row["reported"]
+        if state not in ("reported", "reconciled"):
+            reported = None
+        estimated = row["estimated_cost"] if reported is None else None
+        reported_ngn = (
+            f"{Decimal(reported) / Decimal(100):.2f}" if reported is not None else None
+        )
+        return {
+            "reported_minor": reported,
+            "estimated_minor": estimated,
+            "reported_ngn": reported_ngn,
+            "cost_state": state,
+            "mode": row["mode"],
+            "batch_id": row["batch_id"],
+            "request_id": row["request_id"],
+            "input_tokens": row["input_tokens"],
+            "output_tokens": row["output_tokens"],
+            "total_tokens": row["total_tokens"],
+            "latency_ms": row["latency_ms"],
+        }
+
+    def job_expenditure(
+        self,
+        *,
+        role: str,
+        workspace: str,
+        job: int,
+        shared_admin: bool = False,
+        attempt: str | None = None,
+        request_id: str | None = None,
+        batch_id: str | None = None,
+    ) -> dict | None:
+        """Authoritative workspace- and role-scoped cost lookup for one canonical invoice job."""
+        if role not in ("admin", "reviewer") or not workspace:
+            return None
+        with closing(self.connect()) as db:
+            if role == "reviewer" or not shared_admin:
+                row = db.execute(
+                    """SELECT attempt,workspace,role,job,mode,state,reported,reconciled,estimated_cost,
+                              request_id,batch_id,input_tokens,output_tokens,total_tokens,latency_ms
+                       FROM usage_attempts
+                       WHERE role=? AND workspace=? AND job=? AND state!='released'
+                       ORDER BY CASE state WHEN 'reconciled' THEN 0 WHEN 'reported' THEN 1
+                                           WHEN 'unpriced' THEN 2 WHEN 'uncertain' THEN 3 ELSE 4 END,
+                                created_at DESC LIMIT 1""",
+                    (role, workspace, job),
+                ).fetchone()
+                return self._format_job_cost_row(row) if row else None
+
+            # Shared administrator queue: match strictly role='admin', preferring exact attempt/request/workspace.
+            rows = db.execute(
+                """SELECT attempt,workspace,role,job,mode,state,reported,reconciled,estimated_cost,
+                          request_id,batch_id,input_tokens,output_tokens,total_tokens,latency_ms
+                   FROM usage_attempts
+                   WHERE role='admin' AND job=? AND state!='released'
+                   ORDER BY created_at DESC""",
+                (job,),
+            ).fetchall()
+            if not rows:
+                return None
+
+            def score(r):
+                return (
+                    0 if (attempt and r["attempt"] == attempt) else 1,
+                    0 if (request_id and r["request_id"] == request_id) else 1,
+                    0 if (batch_id and r["batch_id"] == batch_id) else 1,
+                    0 if r["workspace"] == workspace else 1,
+                    0 if r["state"] == "reconciled" else 1 if r["state"] == "reported" else 2,
+                )
+
+            best = min(rows, key=score)
+            return self._format_job_cost_row(best)
+
+    def workspace_job_costs(
+        self,
+        *,
+        role: str,
+        workspace: str,
+        shared_admin: bool = False,
+    ) -> dict[int, dict]:
+        """Batch read-only map of job_id -> authoritative ledger expenditure for one workspace."""
+        if role not in ("admin", "reviewer") or not workspace:
+            return {}
+        with closing(self.connect()) as db:
+            if role == "reviewer" or not shared_admin:
+                rows = db.execute(
+                    """SELECT attempt,workspace,role,job,mode,state,reported,reconciled,estimated_cost,
+                              request_id,batch_id,input_tokens,output_tokens,total_tokens,latency_ms
+                       FROM usage_attempts
+                       WHERE role=? AND workspace=? AND state!='released'
+                       ORDER BY CASE state WHEN 'reconciled' THEN 0 WHEN 'reported' THEN 1
+                                           WHEN 'unpriced' THEN 2 WHEN 'uncertain' THEN 3 ELSE 4 END,
+                                created_at DESC""",
+                    (role, workspace),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    """SELECT attempt,workspace,role,job,mode,state,reported,reconciled,estimated_cost,
+                              request_id,batch_id,input_tokens,output_tokens,total_tokens,latency_ms
+                       FROM usage_attempts
+                       WHERE role='admin' AND state!='released'
+                       ORDER BY CASE WHEN workspace=? THEN 0 ELSE 1 END,
+                                CASE state WHEN 'reconciled' THEN 0 WHEN 'reported' THEN 1
+                                           WHEN 'unpriced' THEN 2 WHEN 'uncertain' THEN 3 ELSE 4 END,
+                                created_at DESC""",
+                    (workspace,),
+                ).fetchall()
+        result: dict[int, dict] = {}
+        for row in rows:
+            jid = row["job"]
+            if jid not in result:
+                result[jid] = self._format_job_cost_row(row)
+        return result

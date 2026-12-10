@@ -1,0 +1,42 @@
+{
+  "extraction": {
+    "contract_version": 2,
+    "supplier_name": "Solberg Office Cleaning",
+    "supplier_tax_id": "DEV-TIN-SOC-402",
+    "invoice_number": "SOC-2026-402",
+    "invoice_date": "10 December 2026",
+    "due_date": "24 December 2026",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Monthly office sanitation",
+        "quantity": "2",
+        "unit_price": "20,000.00",
+        "amount": "40,000.00"
+      }
+    ],
+    "subtotal": "40,000.00",
+    "discounts": [
+      {
+        "description": "Loyalty Discount",
+        "kind": "fixed",
+        "rate": null,
+        "amount": "2,000.00",
+        "application": "post_tax"
+      }
+    ],
+    "discount_total": "2,000.00",
+    "taxable_amount": null,
+    "tax_rate": "7.5%",
+    "tax": "3,000.00",
+    "total": "41,000.00",
+    "category": "Maintenance and Repairs",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  "expected_folder": "03_Processed",
+  "expected_reason_codes": [],
+  "sha256": "55bfdf75fe3b10beee2d4c206d9f20eff6901320d257fda446f6d34cb765ec02"
+}

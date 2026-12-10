@@ -43,6 +43,8 @@ def test_workspace_navigation_and_technical_disclosures_start_safely():
     assert "hidden" in controls["reviewerDeferral"][1]
     assert controls["reviewerDeferral"][1]["role"] == "status"
     assert controls["expenditureProtection"][1]["aria-labelledby"] == "expenditureProtectionHeading"
+    assert controls["invoiceSort"][0] == "select"
+    assert controls["sortProcessedAt"][0] == "button"
     for disclosure in ("invoiceTechnical", "traceTechnical"):
         tag, attributes = controls[disclosure]
         assert tag == "details"

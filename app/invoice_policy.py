@@ -1,4 +1,4 @@
-"""Versioned backend decisions over the unchanged Bridge v1 extraction."""
+"""Versioned deterministic backend decisions over v1 and v2 Bridge extractions."""
 
 import re
 import unicodedata
@@ -6,12 +6,14 @@ import unicodedata
 from pydantic import ValidationError
 
 from app.execution_events import stamp
-from app.financial_validation import check_printed_arithmetic
-from app.invoice_contract import InvoiceExtraction
+from app.financial_normalization import detect_not_payable_evidence, extract_pdf_pages
+from app.financial_validation import evaluate_financial_validation
+from app.invoice_contract import validate_extraction
 
 PROCESSED = "03_Processed"
 REVIEW = "04_Human_Review"
 FAILED = "05_Failed"
+VALIDATION_VERSION = 2
 
 # Match narrowly phrased observations. Unrecognised or negated text stays free-form.
 OBSERVATIONS = {
@@ -41,16 +43,17 @@ def invoice_identity(raw):
 
 
 def invalid_response(schema_errors=None):
-    return {"version": 1, "folder": FAILED, "reason_codes": ["INVALID_AI_RESPONSE"],
+    return {"version": 1, "validation_version": VALIDATION_VERSION, "folder": FAILED,
+            "reason_codes": ["INVALID_AI_RESPONSE"],
             "reasons": ["Bridge returned an unusable structured response"],
             "schema_errors": schema_errors or [], "document_type": None,
             "stated_payment_status": None, "payment_restriction": None, "review_priority": None}
 
 
-def decide(raw, observe=None):
+def decide(raw, observe=None, *, supplement=None, document_text=None, document_bytes=None):
     started = stamp()
     try:
-        parsed = InvoiceExtraction.model_validate(raw)
+        parsed, contract_version = validate_extraction(raw)
     except ValidationError as error:
         if observe:
             observe("schema", started=started, status="failed", code="INVALID_AI_RESPONSE")
@@ -66,6 +69,8 @@ def decide(raw, observe=None):
     reasons = list(parsed.review_reasons)
     codes = set()
     values = {field: set() for field in observations}
+    restriction_evidence = []
+
     for reason in reasons:
         phrase = normalize(reason).strip(" .!\"'")
         phrase = re.sub(r'^(?:invoice|document) (?:is |contains(?: a)?(?: marking)? |marked )', '', phrase)
@@ -75,6 +80,29 @@ def decide(raw, observe=None):
             code, field, value = match
             codes.add(code)
             values[field].add(value)
+            if code == "NOT_PAYABLE_MARKING":
+                restriction_evidence.append({"source": "model_observation", "text": reason})
+            continue
+        not_payable_hit = detect_not_payable_evidence(reason)
+        if not_payable_hit:
+            codes.add("NOT_PAYABLE_MARKING")
+            values["payment_restriction"].add("not_payable")
+            restriction_evidence.append({"source": "model_observation", "text": not_payable_hit})
+
+    # Inspect verified original PDF text independently so payment restrictions never depend solely on model review_reasons.
+    resolved_text = document_text
+    if resolved_text is None and document_bytes:
+        pages = extract_pdf_pages(document_bytes)
+        resolved_text = "\n".join(pages) if pages else None
+    if resolved_text:
+        pdf_hit = detect_not_payable_evidence(resolved_text)
+        if pdf_hit:
+            codes.add("NOT_PAYABLE_MARKING")
+            values["payment_restriction"].add("not_payable")
+            restriction_evidence.append({"source": "verified_pdf_text", "text": pdf_hit})
+            if not any(detect_not_payable_evidence(r) for r in reasons):
+                reasons.append(f"Document carries explicit not-payable marking: {pdf_hit}")
+
     semantic_exception = bool(codes)
     for field, detected in values.items():
         if len(detected) == 1:
@@ -88,7 +116,11 @@ def decide(raw, observe=None):
 
     semantic_ms = stamp() - started
     started = stamp()
-    arithmetic = check_printed_arithmetic(raw)
+    evaluation = evaluate_financial_validation(
+        raw, supplement=supplement, contract_version=contract_version,
+    )
+    arithmetic = evaluation["arithmetic"]
+    check_states = evaluation["check_states"]
     if observe:
         observe("finance", started=started, metadata={"passed": bool(arithmetic) and all(arithmetic.values())})
     started = stamp()
@@ -98,13 +130,31 @@ def decide(raw, observe=None):
     if "printed_arithmetic_checkable" in arithmetic:
         codes.add("ARITHMETIC_UNCHECKABLE")
         reasons.append("Printed arithmetic could not be checked unambiguously")
-    if (parsed.missing_fields or not all((parsed.supplier_name, parsed.invoice_number, parsed.currency,
-                                         parsed.invoice_date, parsed.subtotal, parsed.tax_rate, parsed.tax,
-                                         parsed.total, parsed.line_items))
-            or any(not all((line.description, line.quantity, line.unit_price, line.amount))
-                   for line in parsed.line_items)):
+    if evaluation["currency_conflicts"]:
+        codes.add("AMBIGUOUS_FIELD")
+        reasons.append("Conflicting currency symbols or codes appear across monetary fields")
+    if evaluation["discount_status"] == "ambiguous":
+        codes.add("AMBIGUOUS_FIELD")
+        reasons.append("Document discount treatment is ambiguous and requires human review")
+
+    # Independent explicit required-field checks (including supplier_tax_id and due_date explicitly).
+    missing_core = (
+        not all((parsed.supplier_name, parsed.invoice_number, parsed.currency,
+                 parsed.invoice_date, parsed.subtotal, parsed.tax_rate, parsed.tax,
+                 parsed.total, parsed.line_items))
+        or any(not all((line.description, line.quantity, line.unit_price, line.amount))
+               for line in parsed.line_items)
+    )
+    missing_tax_id = parsed.supplier_tax_id is None
+    missing_due_date = parsed.due_date is None
+    if parsed.missing_fields or missing_core or missing_tax_id or missing_due_date:
         codes.add("MISSING_REQUIRED_FIELD")
+        if missing_tax_id and not any("tax id" in normalize(r).replace("_", " ") for r in reasons):
+            reasons.append("Missing supplier tax ID")
+        if missing_due_date and not any("due date" in normalize(r).replace("_", " ") for r in reasons):
+            reasons.append("Missing due date")
         reasons.append("Required invoice information is missing")
+
     if parsed.ambiguous_fields or parsed.category == "Unclassified":
         codes.add("AMBIGUOUS_FIELD")
         reasons.append("Some extracted information needs clarification")
@@ -115,9 +165,21 @@ def decide(raw, observe=None):
 
     if observe:
         observe("exceptions", duration=semantic_ms + stamp() - started, metadata={"count": len(codes)})
-    return {"version": 1, "folder": REVIEW if codes else PROCESSED, "arithmetic": arithmetic,
-            "reason_codes": sorted(codes), "reasons": reasons, **observations,
-            "review_priority": ("high" if "NOT_PAYABLE_MARKING" in codes else "normal") if codes else None}
+    return {
+        "version": 1,
+        "validation_version": VALIDATION_VERSION,
+        "contract_version": contract_version,
+        "folder": REVIEW if codes else PROCESSED,
+        "arithmetic": arithmetic,
+        "check_states": check_states,
+        "discount_status": evaluation["discount_status"],
+        "normalized": evaluation["normalized"],
+        "reason_codes": sorted(codes),
+        "reasons": reasons,
+        **observations,
+        "payment_restriction_evidence": restriction_evidence,
+        "review_priority": ("high" if "NOT_PAYABLE_MARKING" in codes else "normal") if codes else None,
+    }
 
 
 def add_business_duplicate(decision, matches):
