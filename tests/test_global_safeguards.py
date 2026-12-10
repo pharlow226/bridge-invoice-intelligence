@@ -513,31 +513,82 @@ def test_wat_day_and_month_rollover_preserves_unresolved_commitments_and_histori
 # 4. Settlement, failure, pre-execution rejection, and restart recovery
 # ---------------------------------------------------------------------------
 
-def test_pre_execution_provider_rejection_releases_reservation_without_retry(tmp_path):
+@pytest.mark.parametrize("status_code", [400, 401, 402, 403, 422, 429])
+def test_post_dispatch_http_4xx_and_429_fail_closed_and_retain_uncertain_hold(tmp_path, status_code):
     now = wat(2026, 12, 9, 10, 0, 0)
     settings = RuntimeSettings(live_inference=True, batch_enabled=True)
     ledger = UsageLedger(tmp_path / "usage.sqlite", settings, lambda: now)
     jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
     engine = ProcessingEngine(jobs, lambda: now)
-    job, _ = engine.receive("portal", "rej-1", "1", PDF)
+    job, _ = engine.receive("portal", f"rej-{status_code}", "1", PDF)
     fence = jobs.claim(job, "worker", now, 60)
 
-    def reject_422(request):
-        return httpx.Response(422, json={"error": {"message": "Invalid payload"}})
+    def reject(request):
+        return httpx.Response(status_code, json={"error": {"message": f"HTTP {status_code}"}})
 
-    with httpx.Client(transport=httpx.MockTransport(reject_422)) as http:
+    with httpx.Client(transport=httpx.MockTransport(reject)) as http:
         admission = ReviewerAdmission(ledger, f"portal:ws:{job}", "ws", "rev@example.test", "portal", role="reviewer")
         outcome = engine.submit(job, "worker", fence, PDF, bridge_for(http), admission=admission)
 
-    # Job stays uncertain (no blind auto-retry) with explicit rejected_before_billing marker,
-    # while ledger reservation & execution slot are cleanly released!
+    # Post-dispatch HTTP 4xx/429 without verified zero-billing proof MUST fail closed:
+    # job quarantined (no blind auto-retry) AND ledger retains uncertain hold & slot across restart!
     assert outcome["quarantined"] is True
+    assert "rejected_before_billing" not in outcome
     assert jobs.trace_summary(job)["state"] == "uncertain"
-    assert jobs.processing_outcome(job)["rejected_before_billing"] is True
     snap = ledger.protection_snapshot()
-    assert snap["global"]["active_slots"] == 0
-    assert snap["global"]["outstanding_reservations_minor"] == 0
-    assert snap["global"]["unresolved_commitments_minor"] == 0
+    assert snap["global"]["active_slots"] == 1
+    assert snap["global"]["uncertain_slots"] == 1
+    assert snap["global"]["uncertain_commitments_minor"] == 700
+    ledger.recover_workspace("ws", jobs, role="reviewer")
+    assert ledger.protection_snapshot()["global"]["uncertain_slots"] == 1
+
+
+def test_local_pre_dispatch_rejection_releases_reservation_and_billed_http_error_settles_cost(tmp_path):
+    now = wat(2026, 12, 9, 10, 0, 0)
+    settings = RuntimeSettings(live_inference=True)
+    ledger = UsageLedger(tmp_path / "usage.sqlite", settings, lambda: now)
+    jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
+    engine = ProcessingEngine(jobs, lambda: now)
+
+    # Case 1: Proven local pre-dispatch rejection (zero HTTP request sent) releases reservation safely.
+    j1, _ = engine.receive("portal", "pre-dispatch", "1", PDF)
+    f1 = jobs.claim(j1, "worker", now, 60)
+    http_calls = []
+
+    class PreDispatchRejectBridge:
+        model = "gemini-3.5-flash-lite"
+
+        def complete(self, document, media_type):
+            raise BridgeError("unsupported_or_empty_document")
+
+    adm1 = ReviewerAdmission(ledger, f"portal:ws:{j1}", "ws", "rev@example.test", "portal", role="reviewer")
+    out1 = engine.submit(j1, "worker", f1, PDF, PreDispatchRejectBridge(), admission=adm1)
+    assert out1["quarantined"] is True
+    assert out1["rejected_before_billing"] is True
+    assert http_calls == []
+    assert ledger.protection_snapshot()["global"]["active_slots"] == 0
+    assert ledger.protection_snapshot()["evidence"]["released_attempts"] == 1
+
+    # Case 2: Post-dispatch HTTP error WITH explicit provider cost_ngn settles reported charge & quarantines job.
+    j2, _ = engine.receive("portal", "billed-422", "1", PDF + b" ")
+    f2 = jobs.claim(j2, "worker", now, 60)
+
+    def billed_422(request):
+        return httpx.Response(422, json={
+            "id": "req-billed-err",
+            "model": "gemini-3.5-flash-lite",
+            "usage": {"prompt_tokens": 200, "completion_tokens": 0, "total_tokens": 200},
+            "wekoya": {"cost": "0.15", "currency": "NGN"},
+        })
+
+    with httpx.Client(transport=httpx.MockTransport(billed_422)) as http:
+        adm2 = ReviewerAdmission(ledger, f"portal:ws:{j2}", "ws", "rev@example.test", "portal", role="reviewer")
+        out2 = engine.submit(j2, "worker", f2, PDF + b" ", bridge_for(http), admission=adm2)
+    assert out2["quarantined"] is True
+    assert jobs.trace_summary(j2)["state"] == "uncertain"
+    snap2 = ledger.protection_snapshot()
+    assert snap2["global"]["active_slots"] == 0
+    assert snap2["global"]["daily_reported_minor"] == 15
 
 
 def test_uncertain_network_timeout_retains_hold_and_never_auto_resubmits(tmp_path):
@@ -602,21 +653,78 @@ def test_worker_restart_recovery_for_both_admin_and_reviewer_workspaces(tmp_path
     assert snap["evidence"]["released_attempts"] == 2
 
 
-def test_native_batch_pre_creation_rejection_releases_reservations_and_crash_intent_recovers(tmp_path):
+def test_crash_between_extraction_persistence_and_settlement_recovers_idempotently(tmp_path):
+    now = wat(2026, 12, 9, 10, 0, 0)
+    settings = portal_settings(live_inference=True)
+    root = tmp_path / "portal"
+    app = create_portal(root, settings=settings, clock=lambda: now)
+    rev_acct = [a for a in app.state.accounts.workspaces() if a["role"] == "reviewer"][0]
+    ws_dir = root / rev_acct["workspace"]
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    jobs = InvoiceJobRepository(ws_dir / "jobs.sqlite")
+    j1, _ = jobs.register_document("portal", "crash-settle", "1", PDF, filename="crash.pdf")
+    attempt = f"portal:{rev_acct['workspace']}:{j1}"
+    app.state.usage.reserve(
+        attempt=attempt, workspace=rev_acct["workspace"], account=rev_acct["email"],
+        job=j1, model="gemini-3.5-flash-lite", source="portal", mode="direct", role="reviewer",
+    )
+    fence = jobs.claim(j1, "dead-worker", now, 60)
+    assert jobs.start_submission(j1, "dead-worker", fence, now)
+    # Persist extraction & receipt, then simulate crash BEFORE usage.record_response() executes!
+    receipt = {
+        "request_id": "req-crash-after-reply",
+        "model": "gemini-3.5-flash-lite",
+        "cost_ngn": "1.75",
+        "latency_ms": 2200,
+        "usage": {"prompt_tokens": 800, "completion_tokens": 340, "total_tokens": 1140},
+        "extraction": VALID_EXTRACTION,
+    }
+    assert jobs.record_extraction(
+        j1, "dead-worker", fence, now, VALID_EXTRACTION,
+        request_id="req-crash-after-reply", cost_ngn="1.75",
+        outcome={"receipt": receipt, "decision": {"folder": "03_Processed", "reason_codes": []},
+                 "billing_attempt": attempt, "completed_at": now},
+    )
+    # Before recovery: ledger still holds 'reserved' slot and ₦7 reservation.
+    assert app.state.usage.protection_snapshot()["global"]["reserved_slots"] == 1
+    # Restart worker recovery twice -> settles ₦1.75 exactly once, releases slot, routes job!
+    queue = PortalQueue(root, settings, lambda: now)
+    queue.recover()
+    queue.recover()
+    assert jobs.trace_summary(j1)["state"] == "routed"
+    snap = app.state.usage.protection_snapshot()
+    assert snap["global"]["active_slots"] == 0
+    assert snap["global"]["daily_reported_minor"] == 175
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 402, 403, 422, 429])
+def test_native_batch_post_http_4xx_and_429_fail_closed_preserving_uncertain_holds(tmp_path, status_code):
+    now = wat(2026, 12, 9, 10, 0, 0)
+    settings = RuntimeSettings(live_inference=True, batch_enabled=True)
+    ledger = UsageLedger(tmp_path / "usage.sqlite", settings, lambda: now)
+    jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
+    j1, _ = jobs.register_document("portal", f"b-{status_code}", "1", PDF)
+    account = {"workspace": "ws-a", "email": "admin@example.test", "role": "admin"}
+
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(status_code, json={"error": "rejected"}))) as http:
+        batches = NativeBatches(tmp_path / "batches.sqlite", bridge_for(http), ledger, lambda: now)
+        assert batches.submit(account, jobs, [(j1, PDF)]) is None
+        # Restarted poll must NEVER release or resubmit uncertain post-POST batch failure!
+        assert batches.poll({"ws-a": jobs}) == 0
+
+    assert jobs.trace_summary(j1)["state"] == "uncertain"
+    assert "rejected_before_billing" not in jobs.processing_outcome(j1)
+    snap = ledger.protection_snapshot()
+    assert snap["global"]["active_slots"] == 1
+    assert snap["global"]["uncertain_slots"] == 1
+    assert snap["global"]["uncertain_commitments_minor"] == 700
+
+
+def test_native_batch_pre_post_intent_crash_releases_claimed_and_holds_submitting(tmp_path):
     now = wat(2026, 12, 9, 10, 0, 0)
     settings = RuntimeSettings(live_inference=True, batch_enabled=True, global_max_concurrent=2, admin_max_concurrent=2)
     ledger = UsageLedger(tmp_path / "usage.sqlite", settings, lambda: now)
     jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
-    j1, _ = jobs.register_document("portal", "b1", "1", PDF)
-    account = {"workspace": "ws-a", "email": "admin@example.test", "role": "admin"}
-
-    # Pre-creation HTTP 400 rejection releases reservation cleanly and quarantines job.
-    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(400, json={"error": "bad batch"}))) as http:
-        batches = NativeBatches(tmp_path / "batches.sqlite", bridge_for(http), ledger, lambda: now)
-        assert batches.submit(account, jobs, [(j1, PDF)]) is None
-    assert jobs.trace_summary(j1)["state"] == "uncertain"
-    assert jobs.processing_outcome(j1)["rejected_before_billing"] is True
-    assert ledger.protection_snapshot()["global"]["active_slots"] == 0
 
     # Simulate worker crash during 'intent': j2 is still 'claimed' (pre-POST -> release), j3 already entered 'submitting' (post-intent -> hold uncertain).
     j2, _ = jobs.register_document("portal", "b2", "1", PDF + b" ")
@@ -645,7 +753,84 @@ def test_native_batch_pre_creation_rejection_releases_reservations_and_crash_int
     snap = ledger.protection_snapshot()
     assert snap["global"]["reserved_slots"] == 0
     assert snap["global"]["uncertain_slots"] == 1
-    assert snap["evidence"]["released_attempts"] == 2
+    assert snap["evidence"]["released_attempts"] == 1
+
+
+def test_in_place_startup_migration_preserves_pre_safeguard_ledger_and_jobs_rows(tmp_path):
+    import sqlite3
+    now = wat(2026, 12, 10, 10, 0, 0)
+    usage_path = tmp_path / "usage.sqlite"
+    jobs_path = tmp_path / "jobs.sqlite"
+
+    # Build a pre-f83c8b6 production-shaped usage.sqlite (NO settled_at column, NO usage_attempts_admission index).
+    with sqlite3.connect(usage_path) as db:
+        db.executescript("""
+            CREATE TABLE demo_control (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL CHECK(paused IN (0,1)));
+            INSERT INTO demo_control VALUES (1, 0);
+            CREATE TABLE usage_attempts (
+                attempt TEXT PRIMARY KEY, workspace TEXT NOT NULL, account TEXT NOT NULL, job INTEGER NOT NULL,
+                model TEXT NOT NULL, source TEXT NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('direct','batch')),
+                day TEXT NOT NULL, created_at INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('reserved','uncertain','reported','reconciled','released','unpriced')),
+                estimate INTEGER NOT NULL, reported INTEGER, reconciled INTEGER,
+                request_id TEXT UNIQUE, batch_id TEXT,
+                input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER, latency_ms INTEGER,
+                role TEXT NOT NULL DEFAULT 'reviewer', response_model TEXT, estimated_cost INTEGER
+            );
+            CREATE UNIQUE INDEX live_invoice_attempt ON usage_attempts(workspace,job) WHERE state!='released';
+            CREATE TABLE batch_charge_audit (
+                batch_id TEXT PRIMARY KEY, attempt TEXT NOT NULL UNIQUE REFERENCES usage_attempts(attempt),
+                request_id TEXT NOT NULL, reported_minor INTEGER NOT NULL, recorded_at INTEGER NOT NULL,
+                source TEXT NOT NULL CHECK(source IN ('batch_status','historical_batch_status'))
+            );
+        """)
+        # Seed historical reported (₦5.50 admin + ₦3.20 reviewer = ₦8.70), 1 reserved (₦7), 1 uncertain (₦7), 1 unpriced.
+        db.execute(
+            "INSERT INTO usage_attempts(attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,reported,request_id,total_tokens,role) "
+            "VALUES ('admin:ws-a:1','ws-a','admin@example.test',1,'gemini-3.5-flash-lite','drive','direct','2026-12-10',?,'reported',700,550,'req-h1',4490,'admin')",
+            (now,),
+        )
+        db.execute(
+            "INSERT INTO usage_attempts(attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,reported,request_id,total_tokens,role) "
+            "VALUES ('portal:ws-r:1','ws-r','rev@example.test',1,'gemini-3.5-flash-lite','portal','direct','2026-12-10',?,'reported',700,320,'req-h2',2249,'reviewer')",
+            (now,),
+        )
+        db.execute(
+            "INSERT INTO usage_attempts(attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,role) "
+            "VALUES ('admin:ws-a:2','ws-a','admin@example.test',2,'gemini-3.5-flash-lite','portal','direct','2026-12-10',?,'reserved',700,'admin')",
+            (now,),
+        )
+        db.execute(
+            "INSERT INTO usage_attempts(attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,role) "
+            "VALUES ('portal:ws-r:2','ws-r','rev@example.test',2,'gemini-3.5-flash-lite','portal','direct','2026-12-10',?,'uncertain',700,'reviewer')",
+            (now,),
+        )
+
+    # Open with new UsageLedger twice (idempotent additive migration) -> all 4 rows preserved verbatim!
+    settings = RuntimeSettings(live_inference=True, batch_enabled=True)
+    ledger = UsageLedger(usage_path, settings, lambda: now)
+    ledger = UsageLedger(usage_path, settings, lambda: now)
+    with ledger.connect() as db:
+        cols = {row["name"] for row in db.execute("PRAGMA table_info(usage_attempts)")}
+        indexes = {row["name"] for row in db.execute("PRAGMA index_list(usage_attempts)")}
+        assert "settled_at" in cols
+        assert "usage_attempts_admission" in indexes
+    snap = ledger.protection_snapshot()
+    assert snap["global"]["daily_reported_minor"] == 870
+    assert snap["global"]["outstanding_reservations_minor"] == 700
+    assert snap["global"]["uncertain_commitments_minor"] == 700
+    assert snap["global"]["active_slots"] == 2
+    assert ledger.expenditure()["totals"]["total_tokens"] == 6739
+
+    # Also verify pre-f83c8b6 jobs.sqlite migrates job_deferrals cleanly without touching existing jobs.
+    repo = InvoiceJobRepository(jobs_path)
+    j_existing, _ = repo.register_document("portal", "pre-mig", "1", PDF)
+    with sqlite3.connect(jobs_path) as db:
+        db.execute("DROP TABLE job_deferrals")
+    migrated = InvoiceJobRepository(jobs_path)
+    assert migrated.trace_summary(j_existing)["state"] == "queued"
+    assert migrated.deferral(j_existing) is None
+
 
 
 def test_concurrent_repeated_settlement_is_idempotent_with_zero_double_counting(tmp_path):

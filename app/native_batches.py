@@ -175,9 +175,11 @@ class NativeBatches:
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             status_code = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
             code = "INSUFFICIENT_CREDITS" if status_code == 402 else "UNCERTAIN_API_SUBMISSION"
-            pre_execution_rejected = status_code in {400, 401, 402, 403, 422, 429}
-            self._quarantine(jobs, local, items, code=code, pre_execution_rejected=pre_execution_rejected)
-            self._mark(local, "rejected" if pre_execution_rejected else "uncertain")
+            # Once POST /batches has been dispatched, an HTTP status code or absent billing
+            # metadata does not conclusively establish zero provider billing. Fail closed,
+            # quarantine all batch items, and retain ledger commitments as 'uncertain'.
+            self._quarantine(jobs, local, items, code=code, pre_execution_rejected=False)
+            self._mark(local, "uncertain")
             return None
         with closing(self.connect()) as db, db:
             db.execute("UPDATE native_batches SET remote_id=?,state='active' WHERE local_id=?", (remote, local))

@@ -82,22 +82,14 @@ class ProcessingEngine:
                 self.jobs.trace(execution, "failure", job=job_id, status="failed", code=code,
                                 duration=error.latency_ms, once=True)
                 receipt_meta = error.receipt or {}
-                has_billing = (receipt_meta.get("cost_ngn") is not None
-                               or bool(receipt_meta.get("usage")))
-                pre_execution_rejected = (
-                    error.kind == "unsupported_or_empty_document"
-                    or (
-                        not has_billing
-                        and (
-                            error.kind in {"authentication_failed", "access_denied",
-                                           "insufficient_balance", "rate_limited"}
-                            or (error.kind == "http_error" and error.status in {400, 422})
-                        )
-                    )
-                )
+                # Only errors raised locally before HTTP dispatch (zero network request sent)
+                # prove that no billable inference occurred. Any HTTP 4xx/429/5xx response
+                # returned after POST dispatch lacks verified provider proof of zero billing
+                # unless explicit settled cost_ngn is returned, so fail closed to 'uncertain'.
+                pre_dispatch_rejected = error.kind == "unsupported_or_empty_document"
                 outcome = {"quarantined": True, "reason_codes": ["UNCERTAIN_API_SUBMISSION"],
                            "provider_error": error.kind, "latency_ms": error.latency_ms}
-                if pre_execution_rejected:
+                if pre_dispatch_rejected:
                     outcome["rejected_before_billing"] = True
                 if error.receipt and (error.receipt["request_id"] or error.receipt["cost_ngn"] is not None
                                       or error.receipt["usage"]):
@@ -107,7 +99,7 @@ class ProcessingEngine:
                 if not self.jobs.quarantine_submission(job_id, owner, fence, outcome=outcome):
                     raise RuntimeError("Submission outcome was fenced") from None
                 if admission:
-                    if pre_execution_rejected:
+                    if pre_dispatch_rejected:
                         admission.ledger.change_pending(admission.attempt, uncertain=False)
                     elif receipt_meta.get("cost_ngn") is not None:
                         admission.ledger.record_response(admission.attempt, receipt_meta)
