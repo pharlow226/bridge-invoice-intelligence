@@ -1,6 +1,6 @@
 # Bridge Invoice Intelligence
 
-Bridge Invoice Intelligence processes supplier invoices from Google Drive, Gmail, and authenticated portal uploads. It uses Bridge by Wekoya for extraction and classification, Python for deterministic financial checks, and SQLite for processing state, usage, and audit history.
+Finance teams spend considerable time opening supplier emails, downloading multi-attachment PDFs, re-keying invoice figures, checking arithmetic and VAT calculations by hand, and chasing duplicate submissions. **Bridge Invoice Intelligence** is a reusable enterprise document-processing reference implementation built on **Bridge by Wekoya**. It automates supplier invoice intake across Google Drive, Gmail attachments, and authenticated portal uploads, uses Bridge by Wekoya as the sole AI inference provider for structured extraction, applies deterministic Python `Decimal` validation before routing documents to `Processed`, `Human Review`, or `Failed`, and maintains traceable SQLite state, expenditure accounting, and audit history. The same architectural pattern could be adapted to adjacent back-office workflows (such as purchase orders, expense reconciliation, or insurance claims) with workflow-specific schemas, validation rules, and evaluations; those additional workflows are not implemented in this repository.
 
 **Project website** [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com).
 
