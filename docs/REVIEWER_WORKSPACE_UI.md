@@ -1,5 +1,7 @@
 # Reviewer workspace acceptance
 
+> **Historical stage note (10 December 2026):** This document preserves the Stage 8B reviewer UI baseline (156 tests) prior to Stage 8C workspace analytics, canonical inventory/provenance (`1e29aa3` production-verified), and workspace expenditure allowance cards with sanitized deferral notices (locally verified awaiting rollout). See [Capability Matrix](CAPABILITY_MATRIX.md), [Stage 8C Analytics API](STAGE_8C_ANALYTICS_API.md), and [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md).
+
 The reviewer and administrator use the same workspace shell, invoice details and execution drawer. Reviewer navigation adds Manual Upload, personal processing views and personal expenditure. The shared sidebar still opens Under the Hood. An invoice opens with its natural-language report, and its technical disclosure stays collapsed.
 
 | Reviewer view | Existing data | Scope and limits |

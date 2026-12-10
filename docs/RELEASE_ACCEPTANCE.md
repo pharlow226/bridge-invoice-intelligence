@@ -1,5 +1,7 @@
 # Release acceptance
 
+> **Historical checklist note (10 December 2026):** The evidence table below records earlier pre-rollout gates (at the 140-test stage) preserved for audit traceability. Google Drive, Gmail, authenticated administrator and reviewer portals, direct and native batch inference, audited ₦0.87 batch settlement, intake provenance, canonical inventory, and OCI/Coolify Compose deployment have since completed hosted production acceptance (`1e29aa3`). Global expenditure safeguards and cross-role concurrency are locally verified (234 tests) and awaiting rollout. See the authoritative [Capability Matrix](CAPABILITY_MATRIX.md) and [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md) for current release status.
+
 ## Evidence
 
 | Capability | Highest verified evidence | Open gate |

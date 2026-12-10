@@ -2,6 +2,8 @@
 
 9 December 2026. Local release candidate. Production writeback, publication and rollout require approval.
 
+> **Status update (10 December 2026):** This release and the historical ₦0.87 single-item batch charge reconciliation completed hosted production acceptance (deployed in `9398b42` and carried forward in `1e29aa3`: hosted expenditure ₦8.70 across 6 attempts, 6,739 tokens, 0 unpriced items; Wekoya account monitoring operational). The subsequent global expenditure safeguards candidate adds 6 settings (73 -> 79 Coolify assignments) and is locally verified awaiting rollout. See [Capability Matrix](CAPABILITY_MATRIX.md) and [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md).
+
 ## Batch settlement
 
 The existing native batch registry binds the provider batch to a workspace, account, role, canonical job and reserved attempt. A result-level reported charge takes precedence. The fallback requires a matching completed provider batch, a single submitted and completed item, a matching result correlation and provider request ID, and an explicit NGN amount in the status response. A batch-level amount is left unallocated when the batch contains multiple items. Invalid extraction preserves available model, request, token, latency and charge metadata without retaining malformed response content. The invoice decision remains independent of whether the response was billed.

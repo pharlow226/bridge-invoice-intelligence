@@ -1,6 +1,8 @@
 # Bridge Invoice Intelligence — master project specification
 Version 0.1 | 4 December 2026 | Planning and pilot import stage
 
+> **Historical status note (10 December 2026):** This file preserves the original Version 0.1 planning specification written on 4 December 2026 before implementation. Gmail intake, authenticated administrator and reviewer workspaces, native PDF batch inference and settlement, canonical provenance, Wekoya account monitoring, and OCI/Coolify Compose deployment are now implemented and production-verified (`1e29aa3`), and global expenditure safeguards with cross-role concurrency are locally verified awaiting rollout. For authoritative current capabilities and limitations, see the [Capability Matrix](CAPABILITY_MATRIX.md), [README](../README.md), [Architecture](ARCHITECTURE.md), and [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md).
+
 ## Purpose
 A Nigerian business receives supplier invoices in inconsistent formats. Build a small integration that converts PDFs, scans and photographs into structured financial records, using Bridge by Wekoya for document understanding and expense classification, and deterministic Python for verification. Target planning volume: 1,000 invoices/month. This is a recruitment demonstration, not a certified accounting product.
 

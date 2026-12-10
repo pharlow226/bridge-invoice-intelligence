@@ -22,14 +22,18 @@ All limits are integer-validated at startup (`app/runtime_settings.py`) and fail
 | Daily submission / upload quota | 10 | 5 | Enforced via per-role quotas | `ADMIN_DAILY_SUBMISSION_LIMIT`, `DEMO_MAX_FILES_PER_DAY` |
 | Initial reservation per item | ₦7 (`700` kobo) | ₦7 (`700` kobo) | Shared reservation accounting | `ADMIN_RESERVATION_NGN`, `DEMO_RESERVATION_NGN` |
 
-### Reservation calibration (₦7)
+### Reservation calibration (₦7) and input-size parity
 
-Verified catalogue pricing for `gemini-3.5-flash-lite` is ₦471.90 / 1M input tokens and ₦3,932.50 / 1M output tokens (`max_output_tokens = 1,500`). Observed hosted invoices cost ₦1.45–₦1.75 (direct) and ₦0.87 (native batch). Worst-case single-page direct inference at full 1,500 output tokens is ~₦6.29; typical 5-page direct inference is ~₦3.90; dense 5-page PDFs at full output tokens can reach ~₦7.83.
+All three intake channels enforce equivalent document limits (`DEMO_MAX_FILE_SIZE_MB=5` -> `5,000,000` bytes and `DEMO_MAX_PDF_PAGES=5` pages):
+- **Portal uploads (administrator and reviewer):** `app/portal.py` checks `settings.max_file_bytes` and `validate_pdf(content, settings.max_pages)`.
+- **Gmail intake (administrator):** `app/gmail_intake.py` enforces `max_bytes=settings.max_file_bytes` and `validate_pdf(pdf, settings.max_pages)`.
+- **Google Drive intake (administrator):** `app/demo_worker.py` enforces `0 < int(size) <= settings.max_file_bytes` and `validate_pdf(document, settings.max_pages)` whenever `ADMIN_INVOICE_ADMISSION=authorized` (and hash allowlist in `demo` mode).
+- **Output token ceiling:** `app/bridge_client.py` hard-caps `"max_tokens": 1500` on both direct and native batch requests.
 
-- **Administrator direct:** ₦7 (`700` kobo) covers typical and worst-case single-page runs without prematurely starving daily allowances.
-- **Reviewer direct:** ₦7 (`700` kobo) aligns cleanly with the reviewer daily cap (`5 × ₦7 = ₦35`), allowing up to 5 admitted reviewer documents per day when actual charges remain at or below ₦7.
-- **Native batch items:** ₦7 (`700` kobo) per batch item conservatively covers pending or unpriced batch commitments and releases down to the actual reported charge (e.g., ₦0.87) once settled.
-- **Documented limitation:** If an unusually dense multi-page PDF or a future provider pricing change produces an actual charge exceeding ₦7, the settled actual amount immediately replaces the reservation and reduces remaining daily and monthly allowances accordingly.
+Verified catalogue pricing for `gemini-3.5-flash-lite` is ₦471.90 / 1M input tokens and ₦3,932.50 / 1M output tokens (`1,500` output tokens = ₦5.90 max output cost). Observed hosted invoices cost ₦1.45–₦1.75 (direct) and ₦0.87 (native batch). Worst-case single-page direct inference at 1,500 output tokens is ~₦6.29; typical 5-page direct inference is ~₦3.90; dense 5-page direct PDFs at 1,500 output tokens can reach ~₦7.83 (or ~₦8.26–₦9.68 on image-heavy 5-page PDFs with unusually high input tokenization). Native batch inference (50% discount) stays comfortably below ₦7 even on dense 5-page PDFs (~₦3.92).
+
+- **Administrator & reviewer alignment:** ₦7 (`700` kobo) covers typical direct and batch runs without starving allowances and aligns cleanly with the reviewer daily cap (`5 × ₦7 = ₦35`).
+- **Overrun behavior and documented limitation:** Because ₦7 is an initial reservation rather than a provider-enforced cap, a dense 5-page PDF admitted against the final ₦7 of a daily budget can settle slightly above the daily limit (e.g., ₦7.83 -> ₦0.83 overrun on that final item). On settlement, the actual reported amount immediately replaces the ₦7 hold (no double counting), drives remaining daily allowance to `₦0.00` (`max(0, limit - committed)`), and debits the full actual amount from monthly and global allowances immediately. Operators can raise `ADMIN_RESERVATION_NGN` / `DEMO_RESERVATION_NGN` (e.g., to `10`) without code changes if dense 5-page documents become common.
 
 ### Concurrency unit
 
@@ -51,10 +55,12 @@ Admission (`UsageLedger.reserve` and `UsageLedger.reserve_batch`) acquires a SQL
 | Successful direct / priced batch reply | `extracted` -> `routed` | `reported` | Released | Replaced by actual `reported` kobo | Never |
 | Malformed extraction with provider billing evidence | `extracted` -> `05_Failed` | `reported` | Released | Replaced by actual `reported` kobo | Never |
 | Unpriced completed reply (e.g., multi-item batch without item cost) | `extracted` -> `routed` | `unpriced` | Released | Retained (`MAX(estimate, estimated_cost, fallback_reserve)`) until reconciled | Never |
-| Definite pre-execution provider rejection (HTTP 400/401/402/403/422/429 with zero cost/usage evidence, or local empty PDF) | `uncertain` (`rejected_before_billing=true`) | `released` | Released | Released (`0` kobo) | Never (requires review) |
-| Uncertain network timeout / transport drop / 5xx / ambiguous response | `uncertain` | `uncertain` | Retained | Retained (`MAX(estimate, estimated_cost, fallback_reserve)`) | Never (requires reconciliation) |
+| Proven local pre-dispatch rejection (`unsupported_or_empty_document`, zero HTTP request sent) | `uncertain` (`rejected_before_billing=true`) | `released` | Released | Released (`0` kobo) | Never (requires review) |
+| Post-dispatch HTTP error WITH explicit confirmed `cost_ngn` | `uncertain` | `reported` | Released | Replaced by actual `reported` kobo | Never (requires review) |
+| Post-dispatch HTTP `400, 401, 402, 403, 422, 429, 5xx` without explicit `cost_ngn`, or timeout / transport error (direct & native batch) | `uncertain` | `uncertain` (**fail closed**) | Retained across restarts | Retained (`MAX(estimate, estimated_cost, fallback_reserve)`) | Never (requires reconciliation) |
 | Worker crash before submission intent (`queued` direct or `claimed` batch intent) | `queued` | `released` (via `recover_workspace` / batch `poll`) | Released | Released (`0` kobo) | Resumes safely from queue |
 | Worker crash after submission intent (`submitting` -> expired `uncertain`) | `uncertain` | `uncertain` | Retained across restarts | Retained across restarts | Never |
+| Worker crash after `record_extraction` and before `record_response` | `extracted` -> `routed` on recovery | `reserved` -> `reported` on recovery (idempotent) | Released once settled | Replaced by saved `receipt` cost | Never (reuses saved extraction) |
 
 ## WAT period attribution and rollover policy
 
@@ -82,8 +88,8 @@ When admission is blocked by workspace or global limits, queued invoices are **d
 
 ## Additive schema changes (restart-safe, backward-compatible)
 
-1. `usage.sqlite` (`usage_attempts`): adds nullable column `settled_at INTEGER` and covering index `usage_attempts_admission(state, role, workspace, day)` idempotently on startup.
-2. Workspace `jobs.sqlite`: adds table `job_deferrals(job_id PRIMARY KEY, code, scope, reason, deferred_at, updated_at)` idempotently on startup. Read-only analytics queries guard table lookups via `sqlite_master`.
+1. `usage.sqlite` (`usage_attempts`): adds nullable column `settled_at INTEGER` (`ALTER TABLE ... ADD COLUMN`) and covering index `usage_attempts_admission(state, role, workspace, day)` (`CREATE INDEX IF NOT EXISTS`) idempotently inside a `BEGIN IMMEDIATE` startup transaction. Existing historical `reported`, `reconciled`, `unpriced`, `reserved`, and `uncertain` rows remain intact (`settled_at` defaults to `NULL` for historical rows, while all accounting and reporting queries use `day` and `state` and require no backfill).
+2. Workspace `jobs.sqlite`: adds table `job_deferrals(job_id PRIMARY KEY, code, scope, reason, deferred_at, updated_at)` (`CREATE TABLE IF NOT EXISTS`) idempotently on startup. Read-only analytics queries guard table lookups via `sqlite_master`.
 
 ## Environment and Compose changes
 
@@ -100,7 +106,7 @@ Both Coolify profiles grew cleanly from 73 to 79 runtime-only (`# coolify: liter
 
 ## Verification evidence (local and mocked; zero billable requests)
 
-- **Full regression suite:** `python -m pytest -q` (with `.venv/stage4a` on `PYTHONPATH`) passed **220 tests** (up from 186; +34 new tests in `tests/test_global_safeguards.py`), covering configuration validation, multi-thread and multi-process SQLite WAL admission contention, atomic batch rollback, exact daily/monthly kobo boundaries, over-reservation settlement, WAT day and month rollover, pre-execution provider rejection release, uncertain timeout holds, dual-role restart recovery, non-billable availability, anti-spam deferrals, manual-trigger bypass prevention, malformed-reply billing settlement, and reviewer isolation.
+- **Full regression suite:** `python -m pytest -q` (with `.venv/stage4a` on `PYTHONPATH`) passed **234 tests** (up from 186 baseline; +48 tests in `tests/test_global_safeguards.py`), covering configuration validation, multi-thread and multi-process SQLite WAL admission contention, atomic batch rollback, exact daily/monthly kobo boundaries, over-reservation settlement, WAT day and month rollover, fail-closed post-dispatch HTTP 400/401/402/403/422/429 handling across both direct and native batch paths, local pre-dispatch rejection release, billed HTTP error settlement, uncertain timeout holds, crash-between-response-and-settlement recovery, dual-role restart recovery, in-place startup migration on pre-release SQLite schemas, non-billable availability, anti-spam deferrals, manual-trigger bypass prevention, malformed-reply billing settlement, and reviewer isolation.
 - **Responsive browser verification:** Local Chromium via Playwright verified public homepage (`/`), administrator Overview and Bridge Expenditure (`Expenditure Protection` + `Wekoya Account`), and reviewer Overview (`Workspace expenditure allowance` + sanitized deferral notice), `My Expenditure`, `My Invoices` (`Deferred` badge), and invoice detail interpretation (`Processing deferred`) at **390 px**, **768 px**, and **1440 px** with zero console/page errors, zero horizontal overflow, verified keyboard table focus, verified HTTP 403 on admin routes for reviewers, and zero `BridgeClient.complete` calls.
 - **Live charges incurred:** `0` Wekoya inference requests, `₦0.00` charges.
 
@@ -110,4 +116,4 @@ Both Coolify profiles grew cleanly from 73 to 79 runtime-only (`# coolify: liter
 2. **Coolify environment update:** Import the updated `.env.coolify.final` (79 runtime-only assignments; sensitive secrets remain in read-only host mounts).
 3. **Rollout & health checks:** Push approved commit to `main` (triggering Coolify webhook), verify both `web` and `worker` containers reach `healthy` with zero restarts and matching `SOURCE_COMMIT`.
 4. **Read-only hosted acceptance (₦0.00):** Verify `GET /portal/admin/usage` renders `Expenditure Protection` with configured limits (`₦100` / `₦1,000` global, `₦50` / `₦500` admin, `₦35` / `₦350` reviewer, `1 / 1` concurrency capacity) and unchanged baseline spend (`₦8.70` total: `₦5.50` admin, `₦3.20` reviewer); verify reviewer `/portal/state` shows strictly workspace-scoped remaining allowance (`₦31.80` daily / `₦346.80` monthly) and receives HTTP 403 on admin endpoints; verify existing credential mounts (`portal-auth` web-only, Wekoya key worker-only).
-5. **Rollback:** Because all schema changes (`settled_at`, `usage_attempts_admission`, `job_deferrals`) are additive, rolling back to commit `1e29aa3` preserves all existing SQLite rows and requires no destructive schema downgrade. Restore pre-deploy SQLite backups only if ledger state was unexpectedly modified.
+5. **Rollback:** Because `settled_at` (nullable column), `usage_attempts_admission` (index), and `job_deferrals` (separate table) are strictly additive, rolling back application images to commit `1e29aa3` preserves all historical rows and active ledger entries without destructive schema changes. Restore pre-deploy SQLite backups only if ledger rows were unexpectedly altered.

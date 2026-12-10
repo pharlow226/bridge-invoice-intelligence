@@ -1,5 +1,7 @@
 # Reviewer portal and release controls
 
+> **Historical stage note (10 December 2026):** This document preserves Stage 6B local verification (102 tests) and initial reviewer scope freeze. Authenticated administrator and reviewer portals, isolated reviewer Drive storage, protected downloads, and continuous inference are now deployed and production-verified (`1e29aa3`), and per-workspace reviewer expenditure limits (`₦35`/`₦350`/`₦7` reserve) plus global safeguards are locally verified awaiting rollout. See [Capability Matrix](CAPABILITY_MATRIX.md), [Portal Runtime and Billing](PORTAL_RUNTIME_AND_BILLING.md), and [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md).
+
 ## Stage 6B local verification
 
 The separate portal process adds a **Try Live Demo** link to the homepage it serves. The existing production entry point remains unchanged. The local portal supports provisioned administrators and reviewers, scrypt password hashes, opaque server-side sessions, eight-hour default expiration, login throttling, same-origin writes and CSRF checks. Each account provisions a separate local workspace directory and SQLite database. The session selects the workspace for uploads, invoice data, original PDF downloads and reports. There is no self-registration.

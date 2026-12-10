@@ -1,5 +1,7 @@
 # Stage 3C Coolify deployment guide
 
+> **Historical stage note (10 December 2026):** This guide preserves the original Stage 3C credential-free single-container public website rollout. Production (`1e29aa3`) now runs the two-service Docker Compose stack (`compose.yaml`: `web` + `worker`, `Dockerfile.portal`, service-scoped read-only credential mounts, and persistent `/data` volume) on OCI via Coolify. See [Stage 9A Release Preparation](STAGE_9A_RELEASE_PREPARATION.md), [Native Batch Accounting Release](NATIVE_BATCH_ACCOUNTING_RELEASE.md), [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md), and the [Capability Matrix](CAPABILITY_MATRIX.md) for current deployment configuration.
+
 For the authenticated web and worker Compose deployment, see the [native batch accounting rollout](NATIVE_BATCH_ACCOUNTING_RELEASE.md) for the worker-only provider account switch, access requirements and gated historical writeback.
 
 The public service runs the existing FastAPI app. The image installs the base package using Python 3.12 and starts Uvicorn as UID/GID `10001:10001`. Google Drive, evaluation, and test dependencies are optional and excluded from the public image. Uvicorn serves branding pages, assets, and a process health check. It does not load application credentials, open a database, start jobs, or expose document-processing routes.

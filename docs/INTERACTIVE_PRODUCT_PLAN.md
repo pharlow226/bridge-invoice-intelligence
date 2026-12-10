@@ -1,5 +1,7 @@
 # Interactive product implementation plan
 
+> **Historical planning note (10 December 2026):** This plan records the original Stage 6A–6H design roadmap. All planned intake, portal, Gmail, scheduler, native batch, provenance, and accounting stages have since shipped and passed hosted production acceptance (`1e29aa3`), and global expenditure safeguards with cross-role concurrency are locally verified awaiting rollout. See the authoritative [Capability Matrix](CAPABILITY_MATRIX.md) and [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md).
+
 The release remains on the existing Coolify server and GitHub repository. The existing public site stays credential-free during development. The 16-field Bridge task, original evaluation fixtures and historical receipts remain the v1 extraction baseline. Release evidence distinguishes local and mocked checks, live pilot results and unverified functionality.
 
 | Stage | Work and reuse | Dependency and exit criteria |
