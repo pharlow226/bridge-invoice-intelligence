@@ -45,15 +45,15 @@ Test counts, controlled live measurements, technical limitations and deployment 
 
 ## Future improvements
 
-After the current production rollout and feature freeze, the next formal engineering milestone is **Bridge Native Evaluation, Model Optimisation and Lifecycle Management** — documented as planned future work in [docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md). None of the planned capabilities below are operational in the deployed application.
+The application is in **feature freeze** following zero-charge hosted acceptance of commit `71a80ce` at [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com). The next formal engineering milestone is **Bridge Native Evaluation, Model Optimisation and Lifecycle Management** — documented as planned future work in [docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md). None of the planned capabilities below are operational in the deployed application.
 
 | Capability | Status |
 | --- | --- |
-| Google Drive, Gmail and manual ingestion | Production-verified (`1e29aa3`) |
-| Direct PDF inference | Production-verified (`1e29aa3`) |
-| Native batch inference & reconciliation | Production-verified for administrator (`1e29aa3`) |
-| Deterministic financial validation & routing | Production-verified (`1e29aa3`) |
-| Global expenditure protection & cross-role concurrency | Locally verified (pending hosted acceptance) |
+| Google Drive, Gmail and manual ingestion | Production-verified (`71a80ce`) |
+| Direct PDF inference | Production-verified (`71a80ce`) |
+| Native batch inference & reconciliation | Production-verified for administrator (`71a80ce`) |
+| Deterministic financial validation & routing | Production-verified (`71a80ce`) |
+| Global expenditure protection & cross-role concurrency | Production-verified (`71a80ce`) |
 | Formal held-out accuracy benchmark | Planned |
 | Bridge AI Tasks / Workloads, output contracts & evaluation datasets | Planned |
 | Native model optimisation (`adapt` runs) | Planned |
@@ -81,7 +81,7 @@ On a fresh state volume, the worker binds the existing administrator Drive workf
 
 ### Continuous processing and expenditure safeguards
 
-The worker supports an authorized-source policy for administrator PDFs alongside the controlled Drive hash allowlist. It validates the original PDF and uses SHA-256 for deduplication and byte verification. Direct and native batch work across administrator and reviewer workspaces share one atomic SQLite ledger enforcing global and per-role daily/monthly expenditure limits, daily submission/upload quotas, and per-item concurrency limits. When safeguards defer inference, discovery, uploads, duplicate detection, PDF access, and routing of already-extracted jobs remain available while deferred items automatically resume when allowance or capacity returns. Cost reporting separates provider-reported charges from unpriced items. Continuous billing has been activated on the hosted demonstration (`1e29aa3`) within its configured limits; the global safeguard milestone is locally verified (234 passing pytest tests) and awaiting rollout approval. See [capability matrix](docs/CAPABILITY_MATRIX.md), [global expenditure safeguards](docs/GLOBAL_EXPENDITURE_SAFEGUARDS.md) and the [release runbook](docs/STAGE_9A_RELEASE_PREPARATION.md#continuous-administrator-processing).
+The worker supports an authorized-source policy for administrator PDFs alongside the controlled Drive hash allowlist. It validates the original PDF and uses SHA-256 for deduplication and byte verification. Direct and native batch work across administrator and reviewer workspaces share one atomic SQLite ledger enforcing global and per-role daily/monthly expenditure limits, daily submission/upload quotas, and per-item concurrency limits. When safeguards defer inference, discovery, uploads, duplicate detection, PDF access, and routing of already-extracted jobs remain available while deferred items automatically resume when allowance or capacity returns. Cost reporting separates provider-reported charges from unpriced items. Continuous billing and global expenditure safeguards have passed zero-charge hosted acceptance on `71a80ce` (`234` passing automated tests locally; `₦8.70` preserved hosted spend, `₦0.00` acceptance charges), and the application is now in **feature freeze**. See [capability matrix](docs/CAPABILITY_MATRIX.md), [global expenditure safeguards](docs/GLOBAL_EXPENDITURE_SAFEGUARDS.md) and the [release runbook](docs/STAGE_9A_RELEASE_PREPARATION.md#continuous-administrator-processing).
 
 Administrator and reviewer workspaces have a Process Now control backed by the same private worker as the five-second queue poll. Administrator requests include the shared Drive queue. Reviewer requests are scoped to the signed-in workspace and use the existing quota, expenditure safeguard, and Drive staging checks.
 
