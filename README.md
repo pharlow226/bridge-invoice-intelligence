@@ -43,6 +43,19 @@ The sample suppliers and invoices are fictional. The repository includes 13 prac
 
 Test counts, controlled live measurements, technical limitations and deployment acceptance are recorded in the [capability matrix](docs/CAPABILITY_MATRIX.md), [implementation tracker](docs/IMPLEMENTATION_TRACKER.md), [global expenditure safeguards](docs/GLOBAL_EXPENDITURE_SAFEGUARDS.md), [release acceptance checklist](docs/RELEASE_ACCEPTANCE.md) and [release preparation report](docs/STAGE_9A_RELEASE_PREPARATION.md).
 
+## Future improvements
+
+The next formal engineering milestone — **Bridge Native Evaluation, Model Optimisation and Lifecycle Management** — is documented as proposed future work and is not a blocker for the current production release or hosted acceptance:
+
+1. **Formal baseline benchmarking:** Field-level, critical-field, complete-invoice, hallucination, schema, routing, latency, token, and NGN cost benchmarking across the frozen 13 practice and 7 private held-out split (direct vs native batch; `95%` accuracy remains an unachieved target until measured).
+2. **Bridge native AI Tasks / Workloads:** Verified registration of the 16-field output contract, NDJSON evaluation cases (resolving pilot mismatch and PDF byte verification), baseline configurations, and `/runs/estimate` pre-spend checks.
+3. **Native model optimisation:** Controlled `adapt` runs comparing lower-cost candidate models against explicit critical-field quality thresholds (never promoting on price alone).
+4. **Live Names & configuration management:** Investigating versioned `cfg:<name>` deployments, zero-code model switching, output-contract validation, eligible automatic fallback, rollback, and native batch PDF compatibility.
+5. **Financial safety integration:** Verifying fallback billing, multi-attempt reservation sizing, ledger attribution, concurrency limits, and deterministic validation preservation under Live Names.
+6. **Developer enablement:** Evaluating Bridge MCP (`https://wekoya-api.wekoya.tech/mcp`) workflows and documenting reusable enterprise customer starter-kit patterns.
+
+See the complete 6-phase specification in [Bridge Native Evaluation, Model Optimisation and Lifecycle Management](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md).
+
 Licensed under the [MIT License](LICENSE). This independent project has no affiliation with or endorsement from Bridge by Wekoya.
 
 Developed by [Samuel Faloye](https://faloyesamuel.com). Contact [samuel@faloyesamuel.com](mailto:samuel@faloyesamuel.com).
