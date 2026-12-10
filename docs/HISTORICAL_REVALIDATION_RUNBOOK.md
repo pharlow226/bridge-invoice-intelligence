@@ -3,92 +3,117 @@
 **Document status:** Operator-only runbook (**10 December 2026**)  
 **Target module:** `app/historical_revalidation.py`  
 **Provider cost:** **`₦0.00`** (`0` Bridge API calls; strictly deterministic local/SQLite execution)  
-**Scope:** Revalidates canonical historical invoices across both administrator and reviewer workspaces using existing `extraction_json`, SHA-256-verified canonical PDF bytes (Option A discount supplement and `NOT_PAYABLE_MARKING` verification), and authoritative `usage.sqlite` ledger costs.
+**Scope:** Revalidates canonical historical invoices across Administrator (`drive-state.sqlite`) and Reviewer (`jobs.sqlite`) workspaces using existing `extraction_json`, SHA-256-verified canonical PDF bytes (Option A discount supplement and `NOT_PAYABLE_MARKING` verification), and read-only `usage.sqlite` ledger costs.
 
 ---
 
-## 1. Preconditions & Safety Guarantees
+## 1. Preconditions, Consistency Guarantees & Safety Boundaries
 
 Before running `--apply` against production `/data`:
 
 1. **Deploy the Financial Reliability candidate first** so the running containers include additive SQLite migrations (`extraction_supplements`, `revalidation_history`), updated portal projections, and `app/historical_revalidation.py`.
 2. **Confirm zero active or pending work:** Verify `0` non-routed jobs, `0` active native batches, `0` pending operator requests, and `0` outstanding financial commitments in `usage.sqlite`.
-3. **Take a fresh WAL-safe SQLite backup** of all databases on `/data` using SQLite's online backup API (`sqlite3.Connection.backup`), verify `PRAGMA integrity_check = ok` on every backup file, and record the backup timestamp.
-4. **Understand what `--apply` NEVER modifies:**
-   - **Zero Bridge API calls (`₦0.00`)** and zero writes to `usage.sqlite` (`usage_attempts`, `batch_charge_audit`, expenditure totals, and token totals stay byte-identical).
+3. **Take a fresh retention-compliant WAL-safe SQLite backup** of all six databases on `/data` using `sqlite3.Connection.backup()`, verify `PRAGMA integrity_check = ok`, record SHA-256 checksums, and apply `0o700` / `0o600` permissions.
+4. **Understand the exact transaction boundary (no overstated cross-DB atomicity):**
+   - **Pre-write cross-workspace preflight:** Before ANY database write occurs, `--apply` validates the reviewed plan file, its `plan_digest`, `plan_schema_version`, `validation_version`, target workspace identities, canonical invoice inventory, per-job document `sha256`, live retention `eligibility`, `expected_outcome_digest`, supplement consistency, and `routing_changes_required == 0` across **ALL** workspaces. Any mismatch rejects the entire run with exit code `2` and **zero writes**.
+   - **Per-workspace SQLite atomicity:** Within each SQLite database (`drive-state.sqlite` or a reviewer `jobs.sqlite`), ALL approved supplements, `revalidation_history` inserts, `processing_outcomes` updates, and `revalidated` events commit inside **one `BEGIN IMMEDIATE` transaction** with per-row compare-and-swap (CAS) protection. If any single job in a workspace fails CAS, the entire workspace rolls back cleanly.
+   - **Cross-database recovery protocol:** Because Administrator and Reviewer records live in separate SQLite files, no distributed two-phase commit spans both files. Instead, `--apply` reports `transaction_boundary = "per_workspace_sqlite_atomic"`, explicit `per_workspace_results`, and `overall_status` (`"applied"`, `"already_current"`, `"partially_applied"`, or `"failed"`). A partially applied run exits with code `2` (never falsely reporting success) and recovers safely and idempotently by re-running the exact same reviewed `--plan-file` and `--approve-plan-digest` after resolving the failing workspace.
+5. **What `--apply` NEVER modifies:**
+   - **Zero Bridge API calls (`₦0.00`)** and zero writes to `usage.sqlite`.
    - **Original `extraction_json` and provider `receipt`** remain immutable verbatim.
    - **Original `Processed at` timestamps** (`execution_events`, `job_transitions`, `completed_at`) are never overwritten; revalidation writes a separate `revalidated_at` timestamp into `revalidation_history`.
-   - **Original validation decision** is preserved both in `revalidation_history.previous_decision_json` and in `outcome_json["original_decision"]`.
-   - **Duplicate submissions and intake provenance** are untouched.
-   - **Retention-expired reviewer documents** (such as Reviewer Job #1, `filename = "Expired document"`, `extraction_json = NULL`) are skipped automatically (`eligibility = "skipped_retention_expired"`) and never reconstructed from administrator data.
-   - **No automatic Google Drive folder moves** occur inside the CLI; if `routing_changes_required > 0`, stop and inspect every proposed routing change before proceeding.
+   - **Original validation decision** is preserved in `revalidation_history.previous_decision_json` and `outcome_json["original_decision"]`.
+   - **Retention-expired reviewer documents** are skipped untouched (`eligibility = "skipped_retention_expired"`) and never reconstructed from administrator data.
+   - **No automatic Google Drive folder moves** occur inside the CLI; any plan with `routing_changes_required > 0` is rejected by default unless `--allow-routing-changes` is explicitly passed.
 
 ---
 
-## 2. Exact Operator Execution Sequence
+## 2. Exact Operator Execution Sequence (Verified CLI Commands)
 
-Run all commands inside the worker container (or an isolated local copy of `/data` first).
+All commands below match `app/historical_revalidation.py` verbatim and have been verified against isolated test databases. Run inside the deployed worker container (or an isolated local copy of `/data` first).
 
-### Step 1 — Mandatory Dry-Run (Default Mode; Zero Writes)
+### Step 1 — Generate the Reviewed Dry-Run Plan Artifact (Default Read-Only Mode)
 
 ```bash
-python -m app.historical_revalidation --data-dir /data --json
+docker exec -i <worker-container> python -m app.historical_revalidation \
+  --root /data/portal \
+  --drive-state-file /data/drive-state.json \
+  --plan-out /tmp/reval-plan.json
 ```
 
-Inspect the JSON summary and every per-invoice entry:
-- Verify `bridge_calls == 0` and `additional_expenditure_ngn == "0.00"`.
-- Verify `routing_changes_required == 0` (confirm no unintended Drive destination shift).
-- Verify retention-expired reviewer records appear as `eligibility: "skipped_retention_expired"` (check Reviewer Job #2 Arovia's live 24-hour retention eligibility at execution time).
-- Verify Revalo Job #3 proposes `supplement_proposed` (`source: "verified_pdf_text"`, `page: 1`, `supporting_text: "Discount 6000.00"`, `discount_total: "6000.00"`), all 6 arithmetic checks `passed`, `reconciled_cost_ledger: "0.87"`, and `proposed_destination: "04_Human_Review"`.
-- Verify Tavren Job #6 unmasks `tax_matches: "failed"` (`ARITHMETIC_MISMATCH`), while Norvessa Job #7 and Meridale Job #5 promote all 4 arithmetic checks to `passed` while staying in `04_Human_Review` (`MISSING_REQUIRED_FIELD`, `NOT_PAYABLE_MARKING`).
-- Verify `gmail_review_value_after_ngn == "457590.00"` and `gmail_unavailable_after == 0`.
+This writes `/tmp/reval-plan.json` with `0o600` permissions and prints the full plan JSON to stdout.
 
-### Step 2 — Explicit Authorized Apply
+### Step 2 — Review Plan Contents & Record `plan_digest`
 
-Only after reviewing and approving the dry-run output:
+Inspect the printed JSON (or `/tmp/reval-plan.json`):
+- Record `plan_digest` (64-character lowercase hex SHA-256).
+- Confirm `plan_schema_version == 1`, `validation_version == 2`, `bridge_calls == 0`, `additional_expenditure_ngn == "0.00"`, and `routing_changes_required == 0`.
+- Confirm `target_workspaces` and `canonical_inventory` match the live baseline.
+- Confirm retention-expired reviewer placeholders appear as `eligibility: "skipped_retention_expired"` (`0` reconstructed reviewer records).
+- Confirm Revalo Job #3 proposes `supplement_proposed` (`source: "verified_pdf_text"`, `page: 1`, `supporting_text: "Discount 6000.00"`, `discount_total: "6000.00"`), all 6 arithmetic checks `passed`, `reconciled_cost_ledger: "0.87"`, and `proposed_destination: "04_Human_Review"`.
+- Confirm Tavren Job #6 unmasks `tax_matches: "failed"` (`ARITHMETIC_MISMATCH`), Norvessa Job #7 and Meridale Job #5 promote all 4 arithmetic checks to `passed` (`04_Human_Review`), and `gmail_review_value_after_ngn == "457590.00"` (`gmail_unavailable_after == 0`).
+
+### Step 3 — Explicit Reviewed-Plan Apply (Bound to Plan + Approved Digest)
+
+`--apply` **requires both** `--plan-file` and `--approve-plan-digest` (passing `--apply` alone fails immediately with exit code `2` and zero writes):
 
 ```bash
-python -m app.historical_revalidation --data-dir /data --apply --actor operator --json
+docker exec -i <worker-container> python -m app.historical_revalidation \
+  --root /data/portal \
+  --drive-state-file /data/drive-state.json \
+  --apply \
+  --plan-file /tmp/reval-plan.json \
+  --approve-plan-digest <PLAN_DIGEST_SHA256> \
+  --actor operator
+```
+
+Confirm in the JSON output:
+- `overall_status == "applied"` (exit code `0`)
+- `actor == "operator"` and `approved_plan_digest == "<PLAN_DIGEST_SHA256>"` (both persisted inside `revalidation_history.evidence_json`)
+- `per_workspace_results` reports every workspace as `"applied"` or `"no_changes"` (zero `"failed"`)
+- `summary.applied` equals the reviewed eligible count (`7` if both reviewer documents have expired; `8` if Arovia is still within its 24h window)
+- `summary.supplements_recorded == 1` (Revalo Job #3)
+- `summary.bridge_calls == 0` and `summary.additional_expenditure_ngn == "0.00"`
+
+### Step 4 — Mandatory Idempotent Replay Verification
+
+Re-run the exact same Step 3 command immediately:
+
+```bash
+docker exec -i <worker-container> python -m app.historical_revalidation \
+  --root /data/portal \
+  --drive-state-file /data/drive-state.json \
+  --apply \
+  --plan-file /tmp/reval-plan.json \
+  --approve-plan-digest <PLAN_DIGEST_SHA256> \
+  --actor operator
 ```
 
 Confirm:
-- `applied` equals the expected eligible count (`8` if Arovia is within its 24h retention window, or `7` if Arovia has already expired naturally under retention).
-- `supplements_recorded == 1` (Revalo Job #3).
-- `bridge_calls == 0`, `additional_expenditure_ngn == "0.00"`.
-- `routing_changes_required == 0`.
+- `overall_status == "already_current"` (exit code `0`)
+- `summary.applied == 0`, `summary.supplements_recorded == 0`, `summary.would_change == 0`, `summary.bridge_calls == 0`
 
-### Step 3 — Mandatory Idempotent Replay Verification
+### Step 5 — Secure Cleanup of Temporary Plan Artifact
 
-Re-run `--apply` immediately with the exact same command:
+Remove the temporary plan JSON immediately after verification so no invoice metadata remains in `/tmp`:
 
 ```bash
-python -m app.historical_revalidation --data-dir /data --apply --actor operator --json
+docker exec -i <worker-container> rm -f /tmp/reval-plan.json
 ```
-
-Confirm:
-- `would_change == 0`
-- `applied == 0`
-- `already_current` equals the eligible count from Step 2
-- `supplements_recorded == 0`
-- `bridge_calls == 0`
-
-### Step 4 — Post-Apply Integrity & Portal Verification
-
-1. Run `PRAGMA integrity_check` across `drive-state.sqlite`, `portal/usage.sqlite`, and every reviewer `jobs.sqlite` (`ok` on every file).
-2. Confirm `usage.sqlite` attempt count (`9`), tokens (`10,084`), platform expenditure (`₦13.39`), admin expenditure (`₦10.19`), reviewer expenditure (`₦3.20`), and unpriced count (`0`) are unchanged.
-3. Verify live portal endpoints/UI:
-   - Gmail channel Review invoice value shows `₦457,590.00` (`0` unavailable).
-   - Revalo Details, Under the Hood, and CSV export show `₦0.87` reported cost, `Gross subtotal ₦61,000.00`, `Discount (Verified PDF text) −₦6,000.00`, `Net taxable amount ₦55,000.00`, all 6 arithmetic checks `Passed`, `Not payable · High priority`, original `Processed at` (`09 Dec 2026, 03:05 AM WAT`), and separate `Revalidated at`.
-   - Tavren Details shows `+₦1,500.00` VAT discrepancy and deduplicated Bridge observations.
-   - Norvessa & Meridale show all 4 arithmetic checks `Passed`, `₦` currency symbols, normalized `10 Dec 2026` dates, and deduplicated observations.
-   - Rivermark remains `03_Processed` (`payment_restriction = null`, `6` genuine duplicates, unchanged `Processed at`).
-   - Zaveli preserves `+₦2,140.00` VAT discrepancy and `04/12/2026` verbatim.
-   - Reviewer workspace preserves strict isolation (`HTTP 403` on admin routes) and expired Reviewer Job #1 remains redacted.
 
 ---
 
-## 3. Concurrency Guard & Safe Rollback Guidance
+## 3. Stale-Plan Rejection, Concurrent Modification & Interruption Recovery
 
-- **Concurrency safety:** Every update runs inside a SQLite `BEGIN IMMEDIATE` transaction checking the current `outcome_json` SHA-256 digest (compare-and-swap). If a concurrent worker updated the job between read and write, the apply rejects the stale write cleanly rather than overwriting newer state.
-- **Logical rollback without restoring old databases blindly:** Because `revalidation_history` records `previous_decision_json` verbatim and `extraction_json` is never modified, an operator can audit or revert a specific job's decision without losing newer jobs or `usage.sqlite` financial history.
-- **Full volume rollback caution:** Never blindly restore a pre-deployment SQLite snapshot if **any** new billable inference, native batch submission, or reservation occurred after backup — doing so could erase active `usage.sqlite` commitments or create duplicate provider submissions. Stop the worker first, inspect `usage.sqlite` commitments, and reconcile before restoring any database file.
+- **Stale plan or retention change between dry-run and apply:** If any job is added/removed, any `sha256` or `outcome_json` changes, any unreviewed supplement appears, or a reviewer document expires between Step 1 and Step 3, preflight rejects the run with exit code `2`, `"overall_status": "rejected"`, explicit `reasons`, and **zero database writes**. Generate and review a fresh dry-run plan before re-applying.
+- **Tampered plan file or wrong digest:** Any edit to `/tmp/reval-plan.json` or mismatch in `--approve-plan-digest` fails immediately with exit code `2` before touching any database.
+- **Concurrent write during apply:** Each workspace executes inside one `BEGIN IMMEDIATE` transaction checking `expected_sha256` and `expected_outcome_digest` per row; any concurrent write rolls back that workspace transaction cleanly.
+- **Recovery after cross-workspace interruption:** If Workspace 1 committed and Workspace 2 failed (`overall_status == "partially_applied"`, exit code `2`), inspect `per_workspace_results`, resolve the cause on Workspace 2, and re-run the **exact same Step 3 command** with the same `--plan-file` and `--approve-plan-digest`. Workspace 1's already-committed rows match `idempotency_key` (`already_current`) and Workspace 2 applies cleanly.
+
+---
+
+## 4. Safe Rollback & Backup Disposal Guidance
+
+- **Logical rollback without restoring old databases:** `revalidation_history.previous_decision_json` and `outcome_json["original_decision"]` preserve the exact pre-revalidation decision, and `extraction_json` is immutable.
+- **Full volume backup caution:** Never blindly restore a pre-deployment SQLite backup over `/data` if **any** billable inference, native batch submission, or reservation occurred after backup; always stop the worker first, inspect `usage.sqlite` commitments, and reconcile before considering any restore.
+- **Retention-compliant backup disposal:** Any superseded pre-deployment backup taken prior to a reviewer document's 24-hour expiry (e.g., `<pre-expiry-backup-dir>`) must be securely removed (`shred -u` / `rm -rf`) once replaced by a verified retention-compliant backup or after deployment stabilization, rather than retained indefinitely with expired reviewer extractions.

@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import sqlite3
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -33,7 +34,15 @@ from app.financial_normalization import (
     parse_percentage,
 )
 from app.financial_validation import check_printed_arithmetic, evaluate_financial_validation
-from app.historical_revalidation import revalidate_all
+from app.historical_revalidation import (
+    PLAN_SCHEMA_VERSION,
+    PlanValidationError,
+    apply_reviewed_plan,
+    build_revalidation_plan,
+    compute_plan_digest,
+    main as revalidation_cli_main,
+    revalidate_all,
+)
 from app.invoice_contract import (
     CATEGORIES,
     InvoiceExtraction,
@@ -44,6 +53,7 @@ from app.invoice_contract import (
     validate_extraction,
 )
 from app.invoice_interpretation import interpret_invoice
+from app.portal_accounts import PortalAccounts
 from app.invoice_policy import PROCESSED, REVIEW, VALIDATION_VERSION, decide
 from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
@@ -727,7 +737,13 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
     assert admin_repo.latest_discount_supplement(jid) is None
 
     # 2. Apply persists Option A supplement + versioned revalidation_history while preserving original evidence
-    applied = revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=True, settings=settings, clock=lambda: now)
+    # 2. Explicit apply bound to reviewed dry-run plan + approved digest
+    applied = revalidate_all(
+        root=root, drive_state_file=drive_state, shared_admin=True, apply=True,
+        plan=dry, approved_plan_digest=dry["plan_digest"], actor="test-operator",
+        settings=settings, clock=lambda: now,
+    )
+    assert applied["overall_status"] == "applied"
     assert applied["summary"]["applied"] == 1
     assert applied["summary"]["supplements_recorded"] == 1
     assert applied["summary"]["bridge_calls"] == 0
@@ -754,9 +770,16 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
     assert supp_saved["source"] == "verified_pdf_text"
     assert supp_saved["discount_total"] == "6000.00"
     assert len(admin_repo.revalidation_history(jid)) == 1
+    assert admin_repo.revalidation_history(jid)[0]["evidence"]["actor"] == "test-operator"
+    assert admin_repo.revalidation_history(jid)[0]["evidence"]["approved_plan_digest"] == dry["plan_digest"]
 
-    # 3. Replay is strictly idempotent (zero new audit rows or supplements)
-    replay = revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=True, settings=settings, clock=lambda: now + 60)
+    # 3. Replay with the same reviewed plan is strictly idempotent (zero new audit rows or supplements)
+    replay = revalidate_all(
+        root=root, drive_state_file=drive_state, shared_admin=True, apply=True,
+        plan=dry, approved_plan_digest=dry["plan_digest"], actor="test-operator",
+        settings=settings, clock=lambda: now + 60,
+    )
+    assert replay["overall_status"] == "already_current"
     assert replay["summary"]["applied"] == 0
     assert replay["summary"]["supplements_recorded"] == 0
     assert len(admin_repo.revalidation_history(jid)) == 1
@@ -778,7 +801,11 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
                                outcome={"receipt": {"extraction": revalo_ext, "request_id": "req-rev-2", "cost_ngn": "1.75", "usage": {}},
                                         "decision": orig_v1_decision})
     rev_repo.mark_routed(rj2)
-    revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=True, settings=settings, clock=lambda: now)
+    dry2 = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+    apply_reviewed_plan(
+        root=root, plan=dry2, approved_plan_digest=dry2["plan_digest"],
+        drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now,
+    )
     assert len(rev_repo.revalidation_history(rj2)) == 1
     assert rev_repo.latest_discount_supplement(rj2) is not None
     rev_repo.redact_reviewer_job(rj2, settled=True)
@@ -884,3 +911,379 @@ def test_pre_migration_database_upgrades_cleanly_and_preserves_history(tmp_path)
     assert migrated.revalidation_history(jid) == []
     assert migrated.latest_discount_supplement(jid) is None
     assert migrated.processing_outcome(jid)["decision"]["folder"] == PROCESSED
+
+
+# ---------------------------------------------------------------------------
+# 7. Pre-push safety gates: plan binding, cross-DB recovery, retention parity,
+#    native batch restriction evidence, and exact documented CLI commands
+# ---------------------------------------------------------------------------
+
+def _setup_two_workspace_env(tmp_path):
+    now = int(time.time())
+    root = tmp_path / "portal"
+    drive_state = tmp_path / "drive-state.json"
+    settings = RuntimeSettings(
+        admin_email="admin@example.com", admin_password="AdminPassword123!",
+        demo_email="reviewer@example.com", demo_password="ReviewerPassword123!",
+        session_secret="s" * 40, enabled=True, retention_hours=24,
+    )
+    app = create_portal(root, settings=settings, clock=lambda: now)
+    accounts = app.state.accounts.workspaces()
+    admin_ws = next(w["workspace"] for w in accounts if w["role"] == "admin")
+    rev_ws = next(w["workspace"] for w in accounts if w["role"] == "reviewer")
+    (root / rev_ws).mkdir(parents=True, exist_ok=True)
+
+    admin_repo = InvoiceJobRepository(drive_state.with_suffix(".sqlite"))
+    rev_repo = InvoiceJobRepository(root / rev_ws / "jobs.sqlite")
+
+    revalo_bytes = REVALO_PDF.read_bytes()
+    revalo_ext = _base_v1(
+        supplier_name="Revalo Event Hire", invoice_number="REH/26/500",
+        line_items=[
+            {"description": "Folding table hire", "quantity": "10", "unit_price": "3500.00", "amount": "35000.00"},
+            {"description": "Projector hire", "quantity": "1", "unit_price": "26000.00", "amount": "26000.00"},
+        ],
+        subtotal="61000.00", tax_rate="7.5%", tax="4125.00", total="59125.00",
+        review_required=True, review_reasons=["Invoice is marked as synthetic fixture - not payable"],
+    )
+    orig_v1_decision = {
+        "version": 1, "folder": REVIEW,
+        "arithmetic": {"lines_match": True, "subtotal_matches": True, "tax_matches": False, "total_matches": False},
+        "reason_codes": ["ARITHMETIC_MISMATCH", "MODEL_REVIEW_REQUIRED"],
+        "reasons": ["Invoice is marked as synthetic fixture - not payable"],
+        "payment_restriction": None, "review_priority": "normal",
+    }
+
+    aj, _ = admin_repo.register_document("gmail", "gm-revalo", "1", revalo_bytes, filename="revalo.pdf")
+    admin_repo.register_document("drive", "dr-revalo", "1", revalo_bytes, transfer=True)
+    admin_repo.save_administrator_drive_original(aj, revalo_bytes)
+    af = admin_repo.claim(aj, "w", now - 300, 600)
+    admin_repo.start_submission(aj, "w", af, now - 290)
+    admin_repo.record_extraction(
+        aj, "w", af, now - 280, revalo_ext, request_id="req-adm-1", cost_ngn=None,
+        outcome={"receipt": {"extraction": revalo_ext, "request_id": "req-adm-1", "cost_ngn": None, "usage": {}},
+                 "decision": orig_v1_decision, "completed_at": now - 280},
+    )
+    admin_repo.mark_routed(aj)
+
+    rj, _ = rev_repo.register_document("portal", "rev-1", "1", revalo_bytes, filename="rev-revalo.pdf")
+    rf = rev_repo.claim(rj, "w", now - 200, 600)
+    rev_repo.start_submission(rj, "w", rf, now - 190)
+    rev_repo.record_extraction(
+        rj, "w", rf, now - 180, revalo_ext, request_id="req-rev-1", cost_ngn="1.75",
+        outcome={"receipt": {"extraction": revalo_ext, "request_id": "req-rev-1", "cost_ngn": "1.75", "usage": {}},
+                 "decision": orig_v1_decision, "completed_at": now - 180},
+    )
+    rev_repo.mark_routed(rj)
+
+    return root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj
+
+
+def test_reviewed_plan_binding_rejects_missing_tampered_stale_and_routing_plans(tmp_path):
+    root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj = _setup_two_workspace_env(tmp_path)
+    plan = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+    assert plan["plan_schema_version"] == PLAN_SCHEMA_VERSION
+    assert plan["validation_version"] == VALIDATION_VERSION
+    assert len(plan["plan_digest"]) == 64
+    assert plan["plan_digest"] == compute_plan_digest(plan)
+    assert len(plan["target_workspaces"]) == 2
+    assert len(plan["canonical_inventory"]) == 2
+
+    # 1. Missing plan or missing digest rejected with zero writes
+    with pytest.raises(PlanValidationError, match="plan artifact is required"):
+        revalidate_all(root=root, drive_state_file=drive_state, shared_admin=True, apply=True, settings=settings, clock=lambda: now)
+    with pytest.raises(PlanValidationError, match="approved plan digest is required"):
+        apply_reviewed_plan(root=root, plan=plan, approved_plan_digest="", drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+
+    # 2. Tampered plan / modified digest / unsupported plan schema version rejected
+    tampered = json.loads(json.dumps(plan))
+    tampered["summary"]["eligible"] = 99
+    with pytest.raises(PlanValidationError, match="digest mismatch"):
+        apply_reviewed_plan(root=root, plan=tampered, approved_plan_digest=plan["plan_digest"], drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+    with pytest.raises(PlanValidationError, match="does not match plan_digest"):
+        apply_reviewed_plan(root=root, plan=plan, approved_plan_digest="0" * 64, drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+    bad_ver = json.loads(json.dumps(plan))
+    bad_ver["plan_schema_version"] = 99
+    bad_ver["plan_digest"] = compute_plan_digest(bad_ver)
+    with pytest.raises(PlanValidationError, match="Unsupported plan_schema_version"):
+        apply_reviewed_plan(root=root, plan=bad_ver, approved_plan_digest=bad_ver["plan_digest"], drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+
+    # 3. Unexpected routing changes rejected by default
+    routing_plan = json.loads(json.dumps(plan))
+    routing_plan["invoices"][0]["routing_change_required"] = True
+    routing_plan["summary"]["routing_changes_required"] = 1
+    routing_plan["plan_digest"] = compute_plan_digest(routing_plan)
+    with pytest.raises(PlanValidationError, match="routing changes"):
+        apply_reviewed_plan(root=root, plan=routing_plan, approved_plan_digest=routing_plan["plan_digest"], drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+
+    # 4. Workspace identity mismatch rejected
+    ws_mismatch = json.loads(json.dumps(plan))
+    ws_mismatch["target_workspaces"][0]["workspace"] = "wrong-workspace"
+    ws_mismatch["plan_digest"] = compute_plan_digest(ws_mismatch)
+    with pytest.raises(PlanValidationError, match="preflight"):
+        apply_reviewed_plan(root=root, plan=ws_mismatch, approved_plan_digest=ws_mismatch["plan_digest"], drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+
+    # 5. Changed retention eligibility (reviewer expires between dry-run and apply!) rejected with ZERO writes across BOTH DBs
+    with pytest.raises(PlanValidationError) as exc_ret:
+        apply_reviewed_plan(
+            root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
+            drive_state_file=drive_state, shared_admin=True, settings=settings,
+            clock=lambda: now + 25 * 3600,
+        )
+    assert any("retention/eligibility changed" in r for r in exc_ret.value.reasons)
+    assert admin_repo.revalidation_history(aj) == []
+    assert rev_repo.revalidation_history(rj) == []
+
+    # 6. Changed outcome digest rejected with ZERO writes
+    with sqlite3.connect(admin_repo.path) as db:
+        raw_out = db.execute("SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (aj,)).fetchone()[0]
+        modified_out = json.loads(raw_out)
+        modified_out["extra_marker"] = True
+        db.execute("UPDATE processing_outcomes SET outcome_json=? WHERE job_id=?", (json.dumps(modified_out), aj))
+    with pytest.raises(PlanValidationError) as exc_out:
+        apply_reviewed_plan(root=root, plan=plan, approved_plan_digest=plan["plan_digest"], drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+    assert any("outcome changed" in r for r in exc_out.value.reasons)
+    assert admin_repo.revalidation_history(aj) == []
+    # Restore original outcome
+    with sqlite3.connect(admin_repo.path) as db:
+        db.execute("UPDATE processing_outcomes SET outcome_json=? WHERE job_id=?", (raw_out, aj))
+
+    # 7. Changed document hash rejected with ZERO writes
+    with sqlite3.connect(admin_repo.path) as db:
+        orig_sha = db.execute("SELECT sha256 FROM invoice_jobs WHERE id=?", (aj,)).fetchone()[0]
+        db.execute("UPDATE invoice_jobs SET sha256=? WHERE id=?", ("f" * 64, aj))
+    with pytest.raises(PlanValidationError) as exc_sha:
+        apply_reviewed_plan(root=root, plan=plan, approved_plan_digest=plan["plan_digest"], drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+    assert any("Canonical invoice inventory changed" in r or "SHA-256" in r for r in exc_sha.value.reasons)
+    with sqlite3.connect(admin_repo.path) as db:
+        db.execute("UPDATE invoice_jobs SET sha256=? WHERE id=?", (orig_sha, aj))
+
+    # 8. Changed canonical inventory (new job inserted after dry-run) rejected with ZERO writes
+    admin_repo.register_document("portal", "extra-1", "1", RIVERMARK_PDF.read_bytes(), filename="extra.pdf")
+    with pytest.raises(PlanValidationError) as exc_inv:
+        apply_reviewed_plan(root=root, plan=plan, approved_plan_digest=plan["plan_digest"], drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+    assert any("Canonical invoice inventory changed" in r for r in exc_inv.value.reasons)
+    assert admin_repo.revalidation_history(aj) == []
+    assert rev_repo.revalidation_history(rj) == []
+
+
+def test_cross_database_partial_interruption_recovery_and_exact_cli_commands(tmp_path, capsys):
+    root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj = _setup_two_workspace_env(tmp_path)
+    plan = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now)
+
+    # Simulate interruption on second workspace (reviewer) after first workspace (admin) commits
+    def fail_reviewer(role, workspace, db_path):
+        if role == "reviewer":
+            raise RuntimeError("Simulated disk interruption on reviewer workspace")
+
+    partial = apply_reviewed_plan(
+        root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
+        drive_state_file=drive_state, shared_admin=True, settings=settings,
+        clock=lambda: now, _workspace_hook=fail_reviewer,
+    )
+    assert partial["overall_status"] == "partially_applied"
+    assert partial["transaction_boundary"] == "per_workspace_sqlite_atomic"
+    statuses = {r["role"]: r["status"] for r in partial["per_workspace_results"]}
+    assert statuses == {"admin": "applied", "reviewer": "failed"}
+    assert len(admin_repo.revalidation_history(aj)) == 1
+    assert len(rev_repo.revalidation_history(rj)) == 0
+
+    # Safe idempotent continuation with the EXACT same reviewed plan recovers reviewer without duplicating admin!
+    recovered = apply_reviewed_plan(
+        root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
+        drive_state_file=drive_state, shared_admin=True, settings=settings,
+        clock=lambda: now + 30,
+    )
+    assert recovered["overall_status"] == "applied"
+    rec_statuses = {r["role"]: r["status"] for r in recovered["per_workspace_results"]}
+    assert rec_statuses == {"admin": "already_current", "reviewer": "applied"}
+    assert len(admin_repo.revalidation_history(aj)) == 1
+    assert len(rev_repo.revalidation_history(rj)) == 1
+
+    # Verify exact documented CLI commands against a fresh isolated environment
+    cli_dir = tmp_path / "cli_env"
+    cli_dir.mkdir()
+    c_root, c_drive, c_settings, c_now, _, _, c_adm, c_rev, c_aj, c_rj = _setup_two_workspace_env(cli_dir)
+    plan_file = cli_dir / "reval-plan.json"
+
+    # CLI Step 1: Dry-run with --plan-out
+    rc_dry = revalidation_cli_main([
+        "--root", str(c_root), "--drive-state-file", str(c_drive), "--plan-out", str(plan_file),
+    ])
+    assert rc_dry == 0
+    assert plan_file.is_file()
+    cli_plan = json.loads(plan_file.read_text(encoding="utf-8"))
+    capsys.readouterr()
+
+    # CLI Negative: --apply without --plan-file / --approve-plan-digest fails cleanly
+    with pytest.raises(SystemExit) as exc_cli:
+        revalidation_cli_main(["--root", str(c_root), "--drive-state-file", str(c_drive), "--apply"])
+    assert exc_cli.value.code != 0
+
+    # CLI Step 3: Explicit apply with --plan-file, --approve-plan-digest, and --actor
+    rc_apply = revalidation_cli_main([
+        "--root", str(c_root), "--drive-state-file", str(c_drive),
+        "--apply", "--plan-file", str(plan_file),
+        "--approve-plan-digest", cli_plan["plan_digest"], "--actor", "release-operator",
+    ])
+    assert rc_apply == 0
+    apply_out = json.loads(capsys.readouterr().out)
+    assert apply_out["overall_status"] == "applied"
+    assert apply_out["actor"] == "release-operator"
+    assert apply_out["summary"]["applied"] == 2
+
+    # CLI Step 4: Idempotent replay returns already_current with 0 writes
+    rc_replay = revalidation_cli_main([
+        "--root", str(c_root), "--drive-state-file", str(c_drive),
+        "--apply", "--plan-file", str(plan_file),
+        "--approve-plan-digest", cli_plan["plan_digest"], "--actor", "release-operator",
+    ])
+    assert rc_replay == 0
+    replay_out = json.loads(capsys.readouterr().out)
+    assert replay_out["overall_status"] == "already_current"
+    assert replay_out["summary"]["applied"] == 0
+
+
+def test_non_drive_reviewer_retention_parity_scrubs_supplements_and_revalidation(tmp_path):
+    now = int(time.time())
+    root = tmp_path / "portal"
+    settings = RuntimeSettings(
+        admin_email="admin@example.com", admin_password="AdminPassword123!",
+        demo_email="reviewer@example.com", demo_password="ReviewerPassword123!",
+        session_secret="s" * 40, enabled=True, retention_hours=24,
+    )
+    app = create_portal(root, settings=settings, clock=lambda: now)
+    rev_ws = next(w["workspace"] for w in app.state.accounts.workspaces() if w["role"] == "reviewer")
+    (root / rev_ws).mkdir(parents=True, exist_ok=True)
+    rev_repo = InvoiceJobRepository(root / rev_ws / "jobs.sqlite")
+
+    pdf_bytes = REVALO_PDF.read_bytes()
+    rj, _ = rev_repo.register_document("portal", "non-drive-1", "1", pdf_bytes, filename="revalo.pdf")
+    rf = rev_repo.claim(rj, "w", now - 200, 600)
+    rev_repo.start_submission(rj, "w", rf, now - 190)
+    ext = _base_v1(subtotal="61000.00", tax="4125.00", total="59125.00")
+    rev_repo.record_extraction(
+        rj, "w", rf, now - 180, ext, request_id="req-nd-1", cost_ngn="1.75",
+        outcome={"receipt": {"extraction": ext, "request_id": "req-nd-1", "cost_ngn": "1.75", "usage": {}},
+                 "decision": {"version": 1, "folder": REVIEW, "arithmetic": {"tax_matches": False}, "reason_codes": ["ARITHMETIC_MISMATCH"], "reasons": []}},
+    )
+    rev_repo.mark_routed(rj)
+    plan = build_revalidation_plan(root=root, drive_state_file=None, shared_admin=False, settings=settings, clock=lambda: now)
+    apply_reviewed_plan(root=root, plan=plan, approved_plan_digest=plan["plan_digest"], drive_state_file=None, shared_admin=False, settings=settings, clock=lambda: now)
+    assert len(rev_repo.revalidation_history(rj)) == 1
+    assert rev_repo.latest_discount_supplement(rj) is not None
+
+    # Expire via non-Drive fallback expire_portal_pdfs()
+    with sqlite3.connect(rev_repo.path) as db:
+        db.execute("UPDATE portal_documents SET created_at='2020-01-01 00:00:00' WHERE job_id=?", (rj,))
+    expired_count = rev_repo.expire_portal_pdfs("2025-01-01 00:00:00")
+    assert expired_count == 1
+    assert rev_repo.revalidation_history(rj) == []
+    assert rev_repo.latest_discount_supplement(rj) is None
+    assert rev_repo.latest_payment_restriction_evidence(rj) is None
+    assert rev_repo.processing_outcome(rj) == {"retention_expired": True}
+    with sqlite3.connect(rev_repo.path) as db:
+        assert db.execute("SELECT extraction_json FROM invoice_jobs WHERE id=?", (rj,)).fetchone()[0] is None
+        assert db.execute("SELECT filename, length(document) FROM portal_documents WHERE job_id=?", (rj,)).fetchone() == ("Expired document", 0)
+
+    # Expired reviewer record cannot be reconstructed by historical revalidation
+    post_plan = build_revalidation_plan(root=root, drive_state_file=None, shared_admin=False, settings=settings, clock=lambda: now)
+    assert post_plan["invoices"][0]["eligibility"] == "skipped_retention_expired"
+    assert post_plan["invoices"][0]["supplier"] == "Expired document"
+
+
+def test_native_batch_payment_restriction_preserved_after_cleared_pdf_and_fails_closed(tmp_path):
+    not_payable_spec = json.loads((RELIABILITY_DIR / "not-payable-synthetic.json").read_text(encoding="utf-8"))
+    not_payable_pdf = (RELIABILITY_DIR / "not-payable-synthetic.pdf").read_bytes()
+    # Model intentionally OMITS NOT PAYABLE observation and returns review_required=False!
+    model_silent_ext = dict(not_payable_spec["extraction"], review_required=False, review_reasons=[])
+    settings = RuntimeSettings(admin_email="a@example.com", demo_email="r@example.com", live_inference=True, batch_enabled=True)
+
+    for role, clear_staged in (("admin", False), ("reviewer", True)):
+        sub = tmp_path / role
+        sub.mkdir()
+        repo = InvoiceJobRepository(sub / "jobs.sqlite")
+        usage = UsageLedger(sub / "usage.sqlite", settings, lambda: 300)
+        jid, _ = repo.register_document("portal", f"{role}-np-1", "1", not_payable_pdf, filename="np.pdf", mode="batch")
+
+        def make_transport(job_num):
+            def handler(request):
+                if request.method == "POST" and request.url.path.endswith("/batches"):
+                    return httpx.Response(200, json={"id": f"batch_np_{role}"})
+                if request.method == "GET" and request.url.path.endswith(f"/batches/batch_np_{role}"):
+                    return httpx.Response(200, json={
+                        "id": f"batch_np_{role}", "status": "completed",
+                        "request_counts": {"total": 1, "completed": 1, "failed": 0},
+                        "cost": {"currency": "NGN", "amount": "0.87"},
+                    })
+                if request.method == "GET" and request.url.path.endswith(f"/batches/batch_np_{role}/results"):
+                    line = json.dumps({
+                        "custom_id": str(job_num),
+                        "response": {
+                            "status_code": 200, "request_id": f"req-np-{role}",
+                            "body": {
+                                "id": f"req-np-{role}", "model": "gemini-3.5-flash-lite",
+                                "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(model_silent_ext)}}],
+                                "usage": {"prompt_tokens": 700, "completion_tokens": 250, "total_tokens": 950},
+                            },
+                        },
+                    })
+                    return httpx.Response(200, text=line + "\n")
+                raise AssertionError(f"Unexpected {request.method} {request.url}")
+            return handler
+
+        ws_id = f"ws-{role}"
+        with httpx.Client(transport=httpx.MockTransport(make_transport(jid))) as http:
+            bridge = BridgeClient(client=http, api_key="k", base_url="https://bridge.example/v1",
+                                  model="gemini-3.5-flash-lite", prompt=PROMPT_V2 + json.dumps(CATEGORIES))
+            batches = NativeBatches(sub / "nb.sqlite", bridge, usage, lambda: 300)
+            remote = batches.submit({"workspace": ws_id, "email": f"{role}@example.com", "role": role}, repo, [(jid, not_payable_pdf)])
+            assert remote == f"batch_np_{role}"
+            if clear_staged:
+                # Simulate reviewer Drive handoff clearing staged SQLite PDF bytes BEFORE batch settlement!
+                repo.clear_staged_pdf(jid)
+                assert repo.original_pdf_bytes(jid) is None
+                assert repo.latest_payment_restriction_evidence(jid)["has_not_payable"] is True
+            assert batches.poll({ws_id: repo}) == 1
+
+        out = repo.processing_outcome(jid)
+        assert out["decision"]["folder"] == REVIEW
+        assert "NOT_PAYABLE_MARKING" in out["decision"]["reason_codes"]
+        assert out["decision"]["payment_restriction"] == "not_payable"
+        assert out["decision"]["review_priority"] == "high"
+
+    # Fail-closed check: if cleared-bytes reviewer batch item loses verified restriction evidence, must route to REVIEW!
+    fail_sub = tmp_path / "fail_closed"
+    fail_sub.mkdir()
+    f_repo = InvoiceJobRepository(fail_sub / "jobs.sqlite")
+    f_usage = UsageLedger(fail_sub / "usage.sqlite", settings, lambda: 400)
+    clean_pdf = RIVERMARK_PDF.read_bytes()
+    fj, _ = f_repo.register_document("portal", "rev-clean", "1", clean_pdf, filename="clean.pdf", mode="batch")
+
+    def fail_handler(request):
+        if request.method == "POST" and request.url.path.endswith("/batches"):
+            return httpx.Response(200, json={"id": "batch_fail_closed"})
+        if request.method == "GET" and request.url.path.endswith("/batches/batch_fail_closed"):
+            return httpx.Response(200, json={"id": "batch_fail_closed", "status": "completed", "request_counts": {"total": 1, "completed": 1, "failed": 0}, "cost": {"currency": "NGN", "amount": "0.87"}})
+        if request.method == "GET" and request.url.path.endswith("/batches/batch_fail_closed/results"):
+            line = json.dumps({
+                "custom_id": str(fj),
+                "response": {"status_code": 200, "request_id": "req-fc", "body": {"id": "req-fc", "model": "gemini-3.5-flash-lite", "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(_base_v1())}}], "usage": {"prompt_tokens": 700, "completion_tokens": 250, "total_tokens": 950}}},
+            })
+            return httpx.Response(200, text=line + "\n")
+        raise AssertionError(f"Unexpected {request.method} {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(fail_handler)) as http:
+        bridge = BridgeClient(client=http, api_key="k", base_url="https://bridge.example/v1",
+                              model="gemini-3.5-flash-lite", prompt=PROMPT_V2 + json.dumps(CATEGORIES))
+        batches = NativeBatches(fail_sub / "nb.sqlite", bridge, f_usage, lambda: 400)
+        assert batches.submit({"workspace": "ws-fc", "email": "r@example.com", "role": "reviewer"}, f_repo, [(fj, clean_pdf)]) == "batch_fail_closed"
+        f_repo.clear_staged_pdf(fj)
+        # Simulate missing/corrupted restriction evidence before settlement
+        with sqlite3.connect(f_repo.path) as db:
+            db.execute("DELETE FROM extraction_supplements WHERE job_id=?", (fj,))
+        assert batches.poll({"ws-fc": f_repo}) == 1
+
+    fc_out = f_repo.processing_outcome(fj)
+    assert fc_out["decision"]["folder"] == REVIEW
+    assert "AMBIGUOUS_FIELD" in fc_out["decision"]["reason_codes"]

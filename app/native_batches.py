@@ -14,6 +14,7 @@ import httpx
 
 from app.bridge_client import BridgeError, completion_metadata, parse_completion
 from app.execution_events import stamp
+from app.financial_normalization import extract_verified_not_payable_evidence
 from app.invoice_policy import decide, invalid_response
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
 from app.usage_ledger import AdmissionDenied, minor_units
@@ -97,6 +98,26 @@ class NativeBatches:
             digest = hashlib.sha256(document).hexdigest()
             if jobs.job_for_digest(digest) != job:
                 continue
+            # Preserve minimal hash-bound payment-restriction evidence before batch settlement
+            # (essential when reviewer staged PDF bytes are cleared after Drive handoff).
+            if hasattr(jobs, "save_supplement"):
+                evidence = extract_verified_not_payable_evidence(document)
+                jobs.save_supplement(
+                    job_id=job,
+                    workspace=workspace,
+                    sha256=digest,
+                    kind="payment_restriction",
+                    source="verified_pdf_text",
+                    page=evidence.get("page"),
+                    supporting_text=evidence["supporting_text"],
+                    verification_method=evidence["verification_method"],
+                    payload={
+                        "checked": evidence["checked"],
+                        "has_not_payable": evidence["has_not_payable"],
+                    },
+                    recorded_at=int(self.clock()),
+                    correction_version=1,
+                )
             started = stamp()
             body = self.bridge.request_body(document, "application/pdf")
             body.pop("model")
@@ -331,9 +352,20 @@ class NativeBatches:
                 reply = parse_completion(response.get("body"), headers, None)
                 receipt = asdict(reply)
                 original_bytes = jobs.original_pdf_bytes(job) if hasattr(jobs, "original_pdf_bytes") else None
-                decision = decide(reply.extraction, lambda stage, **event:
-                                  jobs.trace(execution, stage, job=job, once=True, **event),
-                                  document_bytes=original_bytes)
+                verified_restriction = (
+                    None if original_bytes is not None
+                    else (
+                        jobs.latest_payment_restriction_evidence(job)
+                        if hasattr(jobs, "latest_payment_restriction_evidence") else None
+                    )
+                )
+                decision = decide(
+                    reply.extraction,
+                    lambda stage, **event: jobs.trace(execution, stage, job=job, once=True, **event),
+                    document_bytes=original_bytes,
+                    verified_restriction=verified_restriction,
+                    require_document_evidence=(original_bytes is None),
+                )
             except BridgeError as error:
                 metadata = error.receipt or completion_metadata(response.get("body"), headers, None)
                 receipt = {"extraction": {}, **metadata}

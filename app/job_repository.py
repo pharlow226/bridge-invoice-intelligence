@@ -504,6 +504,12 @@ class InvoiceJobRepository:
             return int(cursor.lastrowid), True
 
     def latest_discount_supplement(self, job_id: int) -> dict | None:
+        return self._latest_supplement_by_kind(job_id, "discount")
+
+    def latest_payment_restriction_evidence(self, job_id: int) -> dict | None:
+        return self._latest_supplement_by_kind(job_id, "payment_restriction")
+
+    def _latest_supplement_by_kind(self, job_id: int, kind: str) -> dict | None:
         with closing(self._connect()) as db:
             db.row_factory = sqlite3.Row
             exists = db.execute(
@@ -517,9 +523,9 @@ class InvoiceJobRepository:
                           s.payload_json, s.recorded_at
                    FROM extraction_supplements s
                    JOIN invoice_jobs j ON j.id = s.job_id AND j.sha256 = s.sha256
-                   WHERE s.job_id=? AND s.kind='discount'
+                   WHERE s.job_id=? AND s.kind=?
                    ORDER BY s.correction_version DESC, s.id DESC LIMIT 1""",
-                (job_id,),
+                (job_id, kind),
             ).fetchone()
             if row is None:
                 return None
@@ -661,6 +667,178 @@ class InvoiceJobRepository:
             )
             return history_id, True
 
+    def apply_workspace_revalidation_plan(
+        self,
+        items: list[dict],
+        *,
+        revalidated_at: int,
+    ) -> dict:
+        """Apply all approved revalidation items for one workspace SQLite database in ONE BEGIN IMMEDIATE transaction.
+
+        Guarantees full intra-database atomicity: if any item fails SHA-256, retention, supplement,
+        or outcome-digest compare-and-swap validation, the entire workspace transaction rolls back
+        with zero partial writes. Already-applied items (matched by idempotency_key) are skipped
+        cleanly to support safe idempotent replay and cross-workspace interruption recovery.
+        """
+        applied = 0
+        already_current = 0
+        supplements_recorded = 0
+        applied_jobs: list[int] = []
+        skipped_current_jobs: list[int] = []
+
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            for item in items:
+                job_id = int(item["job_id"])
+                workspace = str(item["workspace"])
+                expected_sha256 = str(item["expected_sha256"])
+                expected_outcome_digest = str(item["expected_outcome_digest"])
+                validation_version = int(item["validation_version"])
+                new_decision = item["new_decision"]
+                evidence = item["evidence"]
+                idempotency_key = str(item["idempotency_key"])
+                supplement = item.get("supplement")
+
+                existing_rev = db.execute(
+                    "SELECT id FROM revalidation_history WHERE idempotency_key=?",
+                    (idempotency_key,),
+                ).fetchone()
+                if existing_rev is not None:
+                    already_current += 1
+                    skipped_current_jobs.append(job_id)
+                    continue
+
+                job_row = db.execute(
+                    "SELECT sha256, state, extraction_json FROM invoice_jobs WHERE id=?",
+                    (job_id,),
+                ).fetchone()
+                if job_row is None:
+                    raise ValueError(f"Canonical job #{job_id} not found")
+                if job_row[0] != expected_sha256:
+                    raise ValueError(f"Job #{job_id} content hash changed concurrently")
+                if job_row[2] is None:
+                    raise ValueError(f"Job #{job_id} has no retained extraction payload")
+
+                out_row = db.execute(
+                    "SELECT outcome_json FROM processing_outcomes WHERE job_id=?",
+                    (job_id,),
+                ).fetchone()
+                if out_row is None:
+                    raise ValueError(f"Job #{job_id} has no processing outcome to revalidate")
+                current_raw = out_row[0]
+                if hashlib.sha256(current_raw.encode("utf-8")).hexdigest() != expected_outcome_digest:
+                    raise ValueError(f"Job #{job_id} outcome was modified concurrently; re-run dry-run")
+                outcome = json.loads(current_raw)
+                if outcome.get("retention_expired"):
+                    raise ValueError(f"Job #{job_id} is retention-expired and cannot be revalidated")
+
+                supplement_id = None
+                if supplement is not None:
+                    supp_payload = {
+                        "discounts": supplement["discounts"],
+                        "discount_total": supplement["discount_total"],
+                    }
+                    encoded_supp = json.dumps(supp_payload, sort_keys=True, allow_nan=False)
+                    corr_ver = int(supplement.get("correction_version") or 1)
+                    existing_supp = db.execute(
+                        """SELECT id, workspace, source, payload_json FROM extraction_supplements
+                           WHERE job_id=? AND kind='discount' AND sha256=? AND correction_version=?""",
+                        (job_id, expected_sha256, corr_ver),
+                    ).fetchone()
+                    if existing_supp is not None:
+                        if (
+                            existing_supp[1] != workspace
+                            or existing_supp[2] != supplement["source"]
+                            or existing_supp[3] != encoded_supp
+                        ):
+                            raise ValueError(f"Conflicting discount supplement already exists for job #{job_id}")
+                        supplement_id = int(existing_supp[0])
+                    else:
+                        s_cur = db.execute(
+                            """INSERT INTO extraction_supplements
+                               (job_id, workspace, sha256, kind, source, page, supporting_text,
+                                verification_method, correction_version, payload_json, recorded_at)
+                               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                            (
+                                job_id,
+                                workspace,
+                                expected_sha256,
+                                "discount",
+                                supplement["source"],
+                                supplement.get("page"),
+                                supplement["supporting_text"],
+                                supplement["verification_method"],
+                                corr_ver,
+                                encoded_supp,
+                                int(revalidated_at),
+                            ),
+                        )
+                        supplement_id = int(s_cur.lastrowid)
+                        supplements_recorded += 1
+
+                previous_decision = outcome.get("decision") or {}
+                prev_dec_json = json.dumps(previous_decision, sort_keys=True, allow_nan=False)
+                new_dec_json = json.dumps(new_decision, sort_keys=True, allow_nan=False)
+                evidence_json = json.dumps(evidence, sort_keys=True, allow_nan=False)
+                cursor = db.execute(
+                    """INSERT INTO revalidation_history
+                       (job_id, workspace, sha256, validation_version, revalidated_at,
+                        previous_decision_json, new_decision_json, evidence_json,
+                        supplement_id, idempotency_key)
+                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        job_id,
+                        workspace,
+                        expected_sha256,
+                        validation_version,
+                        int(revalidated_at),
+                        prev_dec_json,
+                        new_dec_json,
+                        evidence_json,
+                        supplement_id,
+                        idempotency_key,
+                    ),
+                )
+                history_id = int(cursor.lastrowid)
+
+                updated_outcome = dict(outcome)
+                if "original_decision" not in updated_outcome:
+                    updated_outcome["original_decision"] = previous_decision
+                updated_outcome["decision"] = new_decision
+                updated_outcome["revalidation"] = {
+                    "history_id": history_id,
+                    "validation_version": validation_version,
+                    "revalidated_at": int(revalidated_at),
+                    "supplement_id": supplement_id,
+                    "idempotency_key": idempotency_key,
+                }
+                db.execute(
+                    "UPDATE processing_outcomes SET outcome_json=? WHERE job_id=?",
+                    (json.dumps(updated_outcome, allow_nan=False), job_id),
+                )
+                insert_event(
+                    db,
+                    f"revalidation:{job_id}:{idempotency_key[:16]}",
+                    "revalidated",
+                    job=job_id,
+                    source="shared",
+                    status="completed",
+                    started=int(revalidated_at) * 1000,
+                    duration=0,
+                    metadata={"destination": new_decision.get("folder")},
+                    once=True,
+                )
+                applied += 1
+                applied_jobs.append(job_id)
+
+        return {
+            "applied": applied,
+            "already_current": already_current,
+            "supplements_recorded": supplements_recorded,
+            "applied_jobs": applied_jobs,
+            "already_current_jobs": skipped_current_jobs,
+        }
+
     def clear_staged_pdf(self, job: int) -> None:
         with closing(self._connect()) as db, db:
             db.execute("PRAGMA secure_delete=ON")
@@ -687,12 +865,65 @@ class InvoiceJobRepository:
             db.execute("DELETE FROM extraction_supplements WHERE job_id=?", (job,))
 
     def expire_portal_pdfs(self, cutoff: str) -> int:
+        """Non-Drive reviewer retention cleanup enforcing full privacy parity with redact_reviewer_job()."""
         with closing(self._connect()) as db, db:
+            db.execute("PRAGMA secure_delete=ON")
+            expired_jobs = [
+                row[0] for row in db.execute(
+                    """SELECT DISTINCT p.job_id
+                       FROM portal_documents p
+                       JOIN invoice_jobs j ON j.id = p.job_id
+                       WHERE p.created_at<=?
+                         AND j.state NOT IN ('claimed','submitting')
+                         AND (
+                             length(p.document)>0
+                             OR j.extraction_json IS NOT NULL
+                             OR EXISTS (SELECT 1 FROM extraction_supplements s WHERE s.job_id=p.job_id)
+                             OR EXISTS (SELECT 1 FROM revalidation_history r WHERE r.job_id=p.job_id)
+                             OR EXISTS (
+                                 SELECT 1 FROM processing_outcomes o
+                                 WHERE o.job_id=p.job_id
+                                   AND json_extract(o.outcome_json,'$.retention_expired') IS NOT 1
+                             )
+                         )""",
+                    (cutoff,),
+                ).fetchall()
+            ]
             count = db.execute(
-                """UPDATE portal_documents SET document=X'' WHERE created_at<=? AND length(document)>0
+                """UPDATE portal_documents SET document=X'', filename='Expired document'
+                   WHERE created_at<=? AND length(document)>0
                    AND job_id IN (SELECT id FROM invoice_jobs WHERE state NOT IN ('claimed','submitting'))""",
                 (cutoff,),
             ).rowcount
+
+            for job_id in expired_jobs:
+                had_outcome = db.execute(
+                    """SELECT 1 FROM processing_outcomes WHERE job_id=?
+                       AND json_extract(outcome_json,'$.retention_expired') IS NOT 1""",
+                    (job_id,),
+                ).fetchone() is not None
+                db.execute(
+                    "UPDATE portal_documents SET document=X'', filename='Expired document' WHERE job_id=?",
+                    (job_id,),
+                )
+                db.execute("UPDATE invoice_jobs SET extraction_json=NULL WHERE id=?", (job_id,))
+                db.execute(
+                    """DELETE FROM processing_outcomes WHERE job_id=?
+                       AND json_extract(outcome_json,'$.retention_expired') IS NOT 1""",
+                    (job_id,),
+                )
+                if had_outcome:
+                    db.execute(
+                        """INSERT INTO processing_outcomes VALUES (?,?)
+                           ON CONFLICT(job_id) DO UPDATE SET outcome_json=excluded.outcome_json""",
+                        (job_id, json.dumps({"retention_expired": True})),
+                    )
+                db.execute("DELETE FROM imported_receipts WHERE job_id=?", (job_id,))
+                db.execute("DELETE FROM invoice_identity WHERE job_id=?", (job_id,))
+                db.execute("DELETE FROM execution_events WHERE job=?", (job_id,))
+                db.execute("DELETE FROM job_deferrals WHERE job_id=?", (job_id,))
+                db.execute("DELETE FROM revalidation_history WHERE job_id=?", (job_id,))
+                db.execute("DELETE FROM extraction_supplements WHERE job_id=?", (job_id,))
 
             db.execute("""DELETE FROM execution_events WHERE started_ms<=CAST(strftime('%s',?) AS INTEGER)*1000
                           AND (job IS NULL OR job IN (

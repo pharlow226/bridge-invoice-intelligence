@@ -1,8 +1,18 @@
 """Operator-only, zero-inference versioned historical invoice revalidation utility.
 
-Safe dry-run is the default. Passing --apply persists hash-bound evidence supplements
-and versioned revalidation_history audit records without modifying original AI
-extractions, provider receipts, processing timestamps, usage records, or Drive folders.
+Safe dry-run is the default and produces a versioned, machine-readable plan artifact
+with a cryptographic plan_digest. Every --apply invocation MUST bind explicitly to a
+reviewed dry-run plan (--plan-file) and its approved digest (--approve-plan-digest).
+
+Transaction boundary:
+- Preflight validates the complete reviewed plan across ALL target workspaces before any
+  database write occurs.
+- Within each workspace SQLite database (Administrator drive-state.sqlite or each Reviewer
+  jobs.sqlite), all approved supplements and revalidation updates commit atomically inside
+  one BEGIN IMMEDIATE transaction with per-row compare-and-swap (CAS) protection.
+- Across separate SQLite databases, full cross-database atomicity is NOT claimed; instead,
+  execution uses a recoverable per-workspace protocol with explicit per-workspace status,
+  non-zero exit on partial failure, and safe idempotent continuation using the same plan.
 """
 
 from __future__ import annotations
@@ -11,9 +21,9 @@ import argparse
 import hashlib
 import json
 import os
-import sqlite3
+import subprocess
+import sys
 import time
-from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -33,6 +43,16 @@ from app.portal_analytics import WorkspaceAnalytics, read_db
 from app.runtime_settings import RuntimeSettings, flag
 from app.usage_ledger import UsageLedger
 
+PLAN_SCHEMA_VERSION = 1
+
+
+class PlanValidationError(ValueError):
+    """Raised when a reviewed revalidation plan fails integrity, freshness, or safety checks."""
+
+    def __init__(self, message: str, *, reasons: list[str] | None = None):
+        super().__init__(message)
+        self.reasons = list(reasons or [message])
+
 
 def _format_wat_ms(ms: int | None, zone: ZoneInfo) -> str | None:
     if ms is None:
@@ -42,6 +62,32 @@ def _format_wat_ms(ms: int | None, zone: ZoneInfo) -> str | None:
 
 def _decision_fingerprint(decision: dict) -> str:
     return hashlib.sha256(json.dumps(decision, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()
+
+
+def _resolve_release_commit() -> str:
+    env_commit = (os.getenv("SOURCE_COMMIT") or "").strip()
+    if env_commit:
+        return env_commit[:12]
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parents[1],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+        ).strip()
+        if out:
+            return out
+    except Exception:
+        pass
+    return "unknown"
+
+
+def compute_plan_digest(plan: dict) -> str:
+    """Compute canonical SHA-256 digest of a revalidation plan excluding plan_digest itself."""
+    body = {k: v for k, v in plan.items() if k != "plan_digest"}
+    encoded = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _is_reviewer_expired(row: dict, outcome: dict | None, now: float, retention_hours: int, enforce_retention: bool) -> bool:
@@ -91,6 +137,7 @@ def _discover_workspaces(root: Path, drive_state_file: Path | None, shared_admin
             "shared": True,
             "journal": drive_state_file,
         })
+    targets.sort(key=lambda t: (t["role"], t["workspace"]))
     return targets
 
 
@@ -132,30 +179,38 @@ def _normalized_gmail_value_ngn(records: list[dict], proposed_destinations: dict
     return total, unavailable
 
 
-def revalidate_all(
+def _normalize_supplement_for_compare(supplement: dict | None) -> dict | None:
+    if not isinstance(supplement, dict):
+        return None
+    return {
+        "source": supplement.get("source"),
+        "page": supplement.get("page"),
+        "supporting_text": supplement.get("supporting_text"),
+        "verification_method": supplement.get("verification_method"),
+        "correction_version": int(supplement.get("correction_version") or 1),
+        "discounts": supplement.get("discounts"),
+        "discount_total": supplement.get("discount_total"),
+    }
+
+
+def _evaluate_environment(
     *,
     root: Path,
-    drive_state_file: Path | None = None,
-    shared_admin: bool = True,
-    apply: bool = False,
-    allow_pdf_supplements: bool = True,
-    enforce_reviewer_retention: bool = True,
-    settings: RuntimeSettings | None = None,
-    clock=time.time,
-    extra_pdf_dirs: list[Path] | None = None,
+    drive_state_file: Path | None,
+    shared_admin: bool,
+    allow_pdf_supplements: bool,
+    enforce_reviewer_retention: bool,
+    settings: RuntimeSettings,
+    clock,
+    extra_pdf_dirs: list[Path] | None,
 ) -> dict:
-    """Audit and optionally revalidate all canonical invoices across all workspaces with zero Bridge calls."""
-    settings = settings or RuntimeSettings()
+    """Read-only inspection of all workspaces producing the full deterministic revalidation plan."""
     zone = ZoneInfo(settings.timezone)
     now = clock()
-    now_int = int(now)
-
     usage_path = root / "usage.sqlite"
     usage = UsageLedger(usage_path, settings, clock) if usage_path.is_file() else None
     workspaces = _discover_workspaces(root, drive_state_file, shared_admin)
 
-    # Optional read-only hash-verified PDF lookup index for locally provided fixture copies
-    # (never trusted unless exact SHA-256 matches invoice_jobs.sha256).
     extra_pdfs_by_hash: dict[str, bytes] = {}
     for directory in extra_pdf_dirs or ():
         if directory.is_dir():
@@ -166,6 +221,16 @@ def revalidate_all(
                 except OSError:
                     continue
 
+    target_workspaces = [
+        {
+            "role": ws["role"],
+            "workspace": ws["workspace"],
+            "db_name": ws["db_path"].name,
+            "shared": bool(ws["shared"]),
+        }
+        for ws in workspaces
+    ]
+    canonical_inventory: list[dict] = []
     invoice_reports: list[dict] = []
     admin_records_raw: list[dict] = []
     admin_proposed_dest: dict[int, str | None] = {}
@@ -197,8 +262,6 @@ def revalidate_all(
             usage.workspace_job_costs(role=role, workspace=workspace, shared_admin=shared)
             if usage is not None else {}
         )
-        repo = InvoiceJobRepository(db_path) if apply else None
-
         if role == "admin":
             admin_records_raw.extend(inventory)
 
@@ -217,6 +280,12 @@ def revalidate_all(
                     "SELECT sha256, state, extraction_json, request_id, cost_ngn FROM invoice_jobs WHERE id=?",
                     (jid,),
                 ).fetchone()
+                canonical_inventory.append({
+                    "role": role,
+                    "workspace": workspace,
+                    "job_id": jid,
+                    "sha256": job_meta["sha256"],
+                })
                 out_row = ro_db.execute(
                     "SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (jid,),
                 ).fetchone()
@@ -234,7 +303,6 @@ def revalidate_all(
                 )
                 orig_receipt_cost = ((outcome or {}).get("receipt") or {}).get("cost_ngn")
 
-                # Respect reviewer retention strictly: never reconstruct or mutate expired reviewer records.
                 if role == "reviewer" and _is_reviewer_expired(
                     row, outcome, now, settings.retention_hours, enforce_reviewer_retention,
                 ):
@@ -244,6 +312,7 @@ def revalidate_all(
                         "role": role,
                         "job_id": jid,
                         "sha256": job_meta["sha256"],
+                        "expected_outcome_digest": expected_outcome_digest,
                         "supplier": "Expired document",
                         "invoice_ref": None,
                         "original_intake": row["source"],
@@ -258,8 +327,11 @@ def revalidate_all(
                         "normalized_value": None,
                         "original_cost_details": orig_receipt_cost,
                         "reconciled_cost_ledger": reconciled_cost,
-                        "evidence": "24-hour reviewer retention policy; original PDF and extraction redacted.",
+                        "evidence": {"retention_expired": True},
                         "supplement_proposed": None,
+                        "proposed_decision": None,
+                        "proposed_decision_digest": None,
+                        "idempotency_key": None,
                         "additional_ai_required": False,
                         "changed": False,
                         "applied": False,
@@ -273,6 +345,7 @@ def revalidate_all(
                         "role": role,
                         "job_id": jid,
                         "sha256": job_meta["sha256"],
+                        "expected_outcome_digest": expected_outcome_digest,
                         "supplier": row.get("supplier_name"),
                         "invoice_ref": row.get("invoice_number"),
                         "original_intake": row["source"],
@@ -287,8 +360,11 @@ def revalidate_all(
                         "normalized_value": row.get("normalized_amount"),
                         "original_cost_details": orig_receipt_cost,
                         "reconciled_cost_ledger": reconciled_cost,
-                        "evidence": "No retained extraction payload available.",
+                        "evidence": {"no_extraction": True},
                         "supplement_proposed": None,
+                        "proposed_decision": None,
+                        "proposed_decision_digest": None,
+                        "idempotency_key": None,
                         "additional_ai_required": False,
                         "changed": False,
                         "applied": False,
@@ -300,7 +376,6 @@ def revalidate_all(
                 previous_decision = outcome.get("decision") or {}
                 baseline_decision = outcome.get("original_decision") or previous_decision
 
-                # Locate SHA-256-verified original PDF bytes (workspace-scoped only!).
                 pdf_bytes: bytes | None = None
                 if role == "admin":
                     adm_orig = ro_db.execute(
@@ -318,7 +393,6 @@ def revalidate_all(
                 if pdf_bytes is None and job_meta["sha256"] in extra_pdfs_by_hash:
                     pdf_bytes = extra_pdfs_by_hash[job_meta["sha256"]]
 
-                # Load any existing persisted discount supplement or extract Option A verified PDF supplement.
                 existing_supplement = None
                 supp_table = ro_db.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='extraction_supplements'"
@@ -346,7 +420,11 @@ def revalidate_all(
 
                 proposed_supplement = existing_supplement
                 new_supplement_to_save = None
-                is_v1_extraction = extraction.get("contract_version") != 2 and "discounts" not in extraction and "discount_total" not in extraction
+                is_v1_extraction = (
+                    extraction.get("contract_version") != 2
+                    and "discounts" not in extraction
+                    and "discount_total" not in extraction
+                )
                 if (
                     proposed_supplement is None
                     and allow_pdf_supplements
@@ -365,13 +443,11 @@ def revalidate_all(
                         new_supplement_to_save = proposed_supplement
                         summary_counts["supplements_proposed"] += 1
 
-                # Re-run deterministic policy with verified PDF text + supplement (0 Bridge calls).
                 new_decision = decide(
                     extraction,
                     supplement=proposed_supplement,
                     document_bytes=pdf_bytes,
                 )
-                # Preserve any prior business-duplicate match recorded on this invoice.
                 matching_jobs = baseline_decision.get("matching_jobs") or previous_decision.get("matching_jobs")
                 if matching_jobs:
                     new_decision = add_business_duplicate(new_decision, matching_jobs)
@@ -385,11 +461,23 @@ def revalidate_all(
                 if routing_changed:
                     summary_counts["routing_changes_required"] += 1
 
-                changed = _decision_fingerprint(previous_decision) != _decision_fingerprint(new_decision) or bool(new_supplement_to_save)
+                changed = (
+                    _decision_fingerprint(previous_decision) != _decision_fingerprint(new_decision)
+                    or bool(new_supplement_to_save)
+                )
                 if changed:
                     summary_counts["would_change"] += 1
                 else:
                     summary_counts["already_current"] += 1
+
+                norm_supp = _normalize_supplement_for_compare(proposed_supplement)
+                supp_digest = hashlib.sha256(
+                    json.dumps(norm_supp or {}, sort_keys=True).encode("utf-8")
+                ).hexdigest()[:16]
+                dec_digest = _decision_fingerprint(new_decision)
+                idem_key = hashlib.sha256(
+                    f"{workspace}:{jid}:{job_meta['sha256']}:v{VALIDATION_VERSION}:{supp_digest}:{dec_digest}".encode("utf-8")
+                ).hexdigest()
 
                 evidence_payload = {
                     "sha256": job_meta["sha256"],
@@ -398,56 +486,13 @@ def revalidate_all(
                     "supplement_text": proposed_supplement["supporting_text"] if proposed_supplement else None,
                     "validation_version": VALIDATION_VERSION,
                 }
-                supp_digest = hashlib.sha256(
-                    json.dumps(proposed_supplement or {}, sort_keys=True).encode("utf-8")
-                ).hexdigest()[:16]
-                idem_key = hashlib.sha256(
-                    f"{workspace}:{jid}:{job_meta['sha256']}:v{VALIDATION_VERSION}:{supp_digest}:{_decision_fingerprint(new_decision)}".encode("utf-8")
-                ).hexdigest()
-
-                applied_flag = False
-                if apply and repo is not None:
-                    supplement_id = existing_supplement["id"] if existing_supplement else None
-                    if new_supplement_to_save is not None:
-                        supplement_id, created_supp = repo.save_supplement(
-                            job_id=jid,
-                            workspace=workspace,
-                            sha256=job_meta["sha256"],
-                            kind="discount",
-                            source="verified_pdf_text",
-                            page=new_supplement_to_save.get("page"),
-                            supporting_text=new_supplement_to_save["supporting_text"],
-                            verification_method=new_supplement_to_save["verification_method"],
-                            payload={
-                                "discounts": new_supplement_to_save["discounts"],
-                                "discount_total": new_supplement_to_save["discount_total"],
-                            },
-                            recorded_at=now_int,
-                            correction_version=1,
-                        )
-                        if created_supp:
-                            summary_counts["supplements_recorded"] += 1
-                    if changed:
-                        _, applied_flag = repo.apply_revalidation(
-                            job_id=jid,
-                            workspace=workspace,
-                            expected_sha256=job_meta["sha256"],
-                            expected_outcome_digest=expected_outcome_digest,
-                            validation_version=VALIDATION_VERSION,
-                            revalidated_at=now_int,
-                            new_decision=new_decision,
-                            evidence=evidence_payload,
-                            idempotency_key=idem_key,
-                            supplement_id=supplement_id,
-                        )
-                        if applied_flag:
-                            summary_counts["applied"] += 1
 
                 invoice_reports.append({
                     "workspace": workspace,
                     "role": role,
                     "job_id": jid,
                     "sha256": job_meta["sha256"],
+                    "expected_outcome_digest": expected_outcome_digest,
                     "supplier": extraction.get("supplier_name"),
                     "invoice_ref": extraction.get("invoice_number"),
                     "original_intake": row["source"],
@@ -470,18 +515,14 @@ def revalidate_all(
                     "original_cost_details": orig_receipt_cost,
                     "reconciled_cost_ledger": reconciled_cost,
                     "evidence": evidence_payload,
-                    "supplement_proposed": (
-                        {
-                            "source": proposed_supplement["source"],
-                            "page": proposed_supplement.get("page"),
-                            "supporting_text": proposed_supplement.get("supporting_text"),
-                            "discount_total": proposed_supplement.get("discount_total"),
-                        }
-                        if proposed_supplement else None
-                    ),
+                    "supplement_proposed": norm_supp,
+                    "supplement_is_new": bool(new_supplement_to_save),
+                    "proposed_decision": new_decision,
+                    "proposed_decision_digest": dec_digest,
+                    "idempotency_key": idem_key,
                     "additional_ai_required": False,
                     "changed": changed,
-                    "applied": applied_flag,
+                    "applied": False,
                 })
 
     gmail_before_ngn, gmail_unavail_before = _legacy_gmail_value_ngn(admin_records_raw)
@@ -500,10 +541,17 @@ def revalidate_all(
             "total_tokens": all_exp["total_tokens"],
         }
 
-    return {
-        "mode": "apply" if apply else "dry_run",
+    plan = {
+        "plan_schema_version": PLAN_SCHEMA_VERSION,
+        "mode": "dry_run",
         "validation_version": VALIDATION_VERSION,
+        "release_commit": _resolve_release_commit(),
+        "created_at_utc": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
         "executed_at_wat": datetime.fromtimestamp(now, tz=zone).strftime("%d %b %Y, %I:%M:%S %p WAT"),
+        "target_workspaces": target_workspaces,
+        "canonical_inventory": sorted(
+            canonical_inventory, key=lambda x: (x["role"], x["workspace"], x["job_id"]),
+        ),
         "summary": summary_counts,
         "financial_reconciliation": {
             **usage_summary,
@@ -515,30 +563,465 @@ def revalidate_all(
         },
         "invoices": invoice_reports,
     }
+    plan["plan_digest"] = compute_plan_digest(plan)
+    return plan
 
 
-def main() -> None:
+def build_revalidation_plan(
+    *,
+    root: Path,
+    drive_state_file: Path | None = None,
+    shared_admin: bool = True,
+    allow_pdf_supplements: bool = True,
+    enforce_reviewer_retention: bool = True,
+    settings: RuntimeSettings | None = None,
+    clock=time.time,
+    extra_pdf_dirs: list[Path] | None = None,
+) -> dict:
+    """Build a read-only, versioned revalidation plan artifact with plan_digest."""
+    return _evaluate_environment(
+        root=root,
+        drive_state_file=drive_state_file,
+        shared_admin=shared_admin,
+        allow_pdf_supplements=allow_pdf_supplements,
+        enforce_reviewer_retention=enforce_reviewer_retention,
+        settings=settings or RuntimeSettings(),
+        clock=clock,
+        extra_pdf_dirs=extra_pdf_dirs,
+    )
+
+
+def apply_reviewed_plan(
+    *,
+    root: Path,
+    plan: dict | None,
+    approved_plan_digest: str | None,
+    drive_state_file: Path | None = None,
+    shared_admin: bool = True,
+    allow_pdf_supplements: bool = True,
+    enforce_reviewer_retention: bool = True,
+    allow_routing_changes: bool = False,
+    actor: str = "operator",
+    settings: RuntimeSettings | None = None,
+    clock=time.time,
+    extra_pdf_dirs: list[Path] | None = None,
+    _workspace_hook=None,
+) -> dict:
+    """Preflight and apply a reviewed dry-run plan with strict digest, freshness, and CAS checks.
+
+    Never silently regenerates a different plan during apply. Preflights ALL workspaces before
+    any write occurs, then commits each workspace SQLite database atomically in one BEGIN IMMEDIATE
+    transaction and reports explicit per-workspace results for safe interruption recovery.
+    """
+    if not isinstance(plan, dict):
+        raise PlanValidationError("A reviewed dry-run plan artifact is required for apply.")
+    if not isinstance(approved_plan_digest, str) or not approved_plan_digest.strip():
+        raise PlanValidationError("An explicit approved plan digest is required for apply.")
+    approved_digest = approved_plan_digest.strip().lower()
+
+    if plan.get("plan_schema_version") != PLAN_SCHEMA_VERSION:
+        raise PlanValidationError(
+            f"Unsupported plan_schema_version: {plan.get('plan_schema_version')!r} (expected {PLAN_SCHEMA_VERSION})"
+        )
+    if plan.get("validation_version") != VALIDATION_VERSION:
+        raise PlanValidationError(
+            f"Plan validation_version {plan.get('validation_version')!r} does not match engine version {VALIDATION_VERSION}"
+        )
+
+    recorded_digest = str(plan.get("plan_digest") or "").strip().lower()
+    computed_digest = compute_plan_digest(plan)
+    if not recorded_digest or computed_digest != recorded_digest:
+        raise PlanValidationError(
+            "Reviewed plan artifact digest mismatch (plan file was modified or corrupted)."
+        )
+    if approved_digest != recorded_digest:
+        raise PlanValidationError(
+            f"Approved plan digest {approved_digest} does not match plan_digest {recorded_digest}."
+        )
+
+    plan_invoices = plan.get("invoices")
+    if not isinstance(plan_invoices, list):
+        raise PlanValidationError("Reviewed plan is missing invoice entries.")
+
+    if not allow_routing_changes:
+        routing_changes = [
+            f"{item.get('role')}:{item.get('workspace')}#{item.get('job_id')}"
+            for item in plan_invoices
+            if item.get("routing_change_required")
+        ]
+        if routing_changes or int((plan.get("summary") or {}).get("routing_changes_required") or 0) > 0:
+            raise PlanValidationError(
+                "Reviewed plan contains routing changes; explicit approval is required before applying.",
+                reasons=[f"Unexpected routing changes: {', '.join(routing_changes) or 'summary>0'}"],
+            )
+
+    settings = settings or RuntimeSettings()
+    zone = ZoneInfo(settings.timezone)
+    now = clock()
+    now_int = int(now)
+
+    # Full read-only preflight across ALL workspaces before any write occurs.
+    live = _evaluate_environment(
+        root=root,
+        drive_state_file=drive_state_file,
+        shared_admin=shared_admin,
+        allow_pdf_supplements=allow_pdf_supplements,
+        enforce_reviewer_retention=enforce_reviewer_retention,
+        settings=settings,
+        clock=clock,
+        extra_pdf_dirs=extra_pdf_dirs,
+    )
+
+    preflight_errors: list[str] = []
+    if live["target_workspaces"] != plan.get("target_workspaces"):
+        preflight_errors.append(
+            f"Target workspace mismatch: expected {plan.get('target_workspaces')}, observed {live['target_workspaces']}"
+        )
+    if live["canonical_inventory"] != plan.get("canonical_inventory"):
+        preflight_errors.append(
+            "Canonical invoice inventory changed since dry-run (jobs added, removed, or document hashes changed)."
+        )
+
+    workspaces_by_key = {
+        (ws["role"], ws["workspace"]): ws
+        for ws in _discover_workspaces(root, drive_state_file, shared_admin)
+    }
+    live_by_key = {
+        (item["role"], item["workspace"], item["job_id"]): item
+        for item in live["invoices"]
+    }
+    plan_by_key = {
+        (item["role"], item["workspace"], item["job_id"]): item
+        for item in plan_invoices
+    }
+
+    if set(live_by_key) != set(plan_by_key):
+        preflight_errors.append("Invoice set mismatch between reviewed plan and live workspaces.")
+
+    per_ws_plan_items: dict[tuple[str, str], list[dict]] = {
+        (ws["role"], ws["workspace"]): [] for ws in live["target_workspaces"]
+    }
+
+    if not preflight_errors:
+        for key, planned in sorted(plan_by_key.items()):
+            current = live_by_key[key]
+            role, workspace, jid = key
+            ws_info = workspaces_by_key.get((role, workspace))
+            if ws_info is None:
+                preflight_errors.append(f"Workspace {role}:{workspace} unavailable on disk.")
+                continue
+
+            if current["sha256"] != planned["sha256"]:
+                preflight_errors.append(f"{role}:{workspace}#{jid}: document SHA-256 changed since dry-run.")
+                continue
+            if current["eligibility"] != planned["eligibility"]:
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: retention/eligibility changed "
+                    f"({planned['eligibility']} -> {current['eligibility']})."
+                )
+                continue
+
+            if planned["eligibility"] != "eligible" or not planned.get("changed"):
+                continue
+
+            idem_key = planned.get("idempotency_key")
+            already_applied = False
+            if idem_key:
+                with read_db(ws_info["db_path"]) as ro_db:
+                    if ro_db is not None:
+                        has_table = ro_db.execute(
+                            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='revalidation_history'"
+                        ).fetchone()
+                        if has_table:
+                            already_applied = (
+                                ro_db.execute(
+                                    "SELECT 1 FROM revalidation_history WHERE idempotency_key=?",
+                                    (idem_key,),
+                                ).fetchone()
+                                is not None
+                            )
+
+            if already_applied:
+                # Safe idempotent replay / interruption recovery: verify live state matches target decision.
+                if current["proposed_decision_digest"] != planned["proposed_decision_digest"]:
+                    preflight_errors.append(
+                        f"{role}:{workspace}#{jid}: already-applied record drifted from reviewed plan target."
+                    )
+                    continue
+                if _normalize_supplement_for_compare(current.get("supplement_proposed")) != _normalize_supplement_for_compare(planned.get("supplement_proposed")):
+                    preflight_errors.append(
+                        f"{role}:{workspace}#{jid}: supplement evidence drifted from reviewed plan."
+                    )
+                    continue
+                per_ws_plan_items[(role, workspace)].append({
+                    "job_id": jid,
+                    "workspace": workspace,
+                    "expected_sha256": planned["sha256"],
+                    "expected_outcome_digest": planned["expected_outcome_digest"],
+                    "validation_version": VALIDATION_VERSION,
+                    "new_decision": planned["proposed_decision"],
+                    "evidence": {
+                        **(planned.get("evidence") or {}),
+                        "actor": actor,
+                        "approved_plan_digest": recorded_digest,
+                    },
+                    "idempotency_key": idem_key,
+                    "supplement": planned.get("supplement_proposed"),
+                })
+                continue
+
+            # Not yet applied: outcome digest, supplement, and proposed decision MUST match reviewed plan strictly.
+            if current["expected_outcome_digest"] != planned["expected_outcome_digest"]:
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: processing outcome changed since dry-run (stale plan)."
+                )
+                continue
+            if _normalize_supplement_for_compare(current.get("supplement_proposed")) != _normalize_supplement_for_compare(planned.get("supplement_proposed")):
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: unreviewed or modified supplement detected."
+                )
+                continue
+            if current["proposed_decision_digest"] != planned["proposed_decision_digest"]:
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: proposed decision drifted from reviewed plan."
+                )
+                continue
+            if current["routing_change_required"] and not allow_routing_changes:
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: unexpected routing change detected during preflight."
+                )
+                continue
+
+            per_ws_plan_items[(role, workspace)].append({
+                "job_id": jid,
+                "workspace": workspace,
+                "expected_sha256": planned["sha256"],
+                "expected_outcome_digest": planned["expected_outcome_digest"],
+                "validation_version": VALIDATION_VERSION,
+                "new_decision": planned["proposed_decision"],
+                "evidence": {
+                    **(planned.get("evidence") or {}),
+                    "actor": actor,
+                    "approved_plan_digest": recorded_digest,
+                },
+                "idempotency_key": idem_key,
+                "supplement": planned.get("supplement_proposed"),
+            })
+
+    if preflight_errors:
+        raise PlanValidationError(
+            "Reviewed revalidation plan failed preflight checks; zero database writes were performed.",
+            reasons=preflight_errors,
+        )
+
+    # Step C: Execute one atomic BEGIN IMMEDIATE transaction per SQLite workspace database.
+    per_workspace_results: list[dict] = []
+    total_applied = 0
+    total_already_current = 0
+    total_supplements_recorded = 0
+    failed_workspaces = 0
+
+    for ws_meta in live["target_workspaces"]:
+        key = (ws_meta["role"], ws_meta["workspace"])
+        ws_info = workspaces_by_key[key]
+        ws_items = per_ws_plan_items[key]
+        if not ws_items:
+            per_workspace_results.append({
+                "role": ws_meta["role"],
+                "workspace": ws_meta["workspace"],
+                "db_name": ws_meta["db_name"],
+                "status": "no_changes",
+                "applied": 0,
+                "already_current": 0,
+                "supplements_recorded": 0,
+                "applied_jobs": [],
+                "already_current_jobs": [],
+                "error": None,
+            })
+            continue
+        try:
+            if _workspace_hook is not None:
+                _workspace_hook(ws_meta["role"], ws_meta["workspace"], ws_info["db_path"])
+            repo = InvoiceJobRepository(ws_info["db_path"])
+            ws_res = repo.apply_workspace_revalidation_plan(ws_items, revalidated_at=now_int)
+            total_applied += ws_res["applied"]
+            total_already_current += ws_res["already_current"]
+            total_supplements_recorded += ws_res["supplements_recorded"]
+            ws_status = "applied" if ws_res["applied"] > 0 else "already_current"
+            per_workspace_results.append({
+                "role": ws_meta["role"],
+                "workspace": ws_meta["workspace"],
+                "db_name": ws_meta["db_name"],
+                "status": ws_status,
+                **ws_res,
+                "error": None,
+            })
+        except Exception as exc:
+            failed_workspaces += 1
+            per_workspace_results.append({
+                "role": ws_meta["role"],
+                "workspace": ws_meta["workspace"],
+                "db_name": ws_meta["db_name"],
+                "status": "failed",
+                "applied": 0,
+                "already_current": 0,
+                "supplements_recorded": 0,
+                "applied_jobs": [],
+                "already_current_jobs": [],
+                "error": str(exc),
+            })
+
+    if failed_workspaces > 0:
+        overall_status = "partially_applied" if (total_applied > 0 or total_already_current > 0) else "failed"
+    elif total_applied > 0:
+        overall_status = "applied"
+    else:
+        overall_status = "already_current"
+
+    summary = dict(plan["summary"])
+    summary["applied"] = total_applied
+    summary["already_current"] = total_already_current
+    summary["supplements_recorded"] = total_supplements_recorded
+    summary["would_change"] = 0 if overall_status in ("applied", "already_current") else summary["would_change"]
+    summary["bridge_calls"] = 0
+    summary["additional_expenditure_ngn"] = "0.00"
+
+    return {
+        "plan_schema_version": PLAN_SCHEMA_VERSION,
+        "mode": "apply",
+        "overall_status": overall_status,
+        "transaction_boundary": "per_workspace_sqlite_atomic",
+        "cross_database_atomicity_note": (
+            "Each workspace SQLite database commits all planned changes atomically inside one "
+            "BEGIN IMMEDIATE transaction with per-row CAS protection. Separate Administrator and "
+            "Reviewer SQLite files do not share a two-phase distributed commit; if any workspace "
+            "fails, overall_status is 'partially_applied' or 'failed' and re-running the exact "
+            "same reviewed plan recovers idempotently."
+        ),
+        "actor": actor,
+        "approved_plan_digest": recorded_digest,
+        "validation_version": VALIDATION_VERSION,
+        "release_commit": _resolve_release_commit(),
+        "executed_at_wat": datetime.fromtimestamp(now, tz=zone).strftime("%d %b %Y, %I:%M:%S %p WAT"),
+        "per_workspace_results": per_workspace_results,
+        "summary": summary,
+        "financial_reconciliation": live["financial_reconciliation"],
+    }
+
+
+def revalidate_all(
+    *,
+    root: Path,
+    drive_state_file: Path | None = None,
+    shared_admin: bool = True,
+    apply: bool = False,
+    plan: dict | None = None,
+    approved_plan_digest: str | None = None,
+    allow_pdf_supplements: bool = True,
+    enforce_reviewer_retention: bool = True,
+    allow_routing_changes: bool = False,
+    actor: str = "operator",
+    settings: RuntimeSettings | None = None,
+    clock=time.time,
+    extra_pdf_dirs: list[Path] | None = None,
+) -> dict:
+    """Entry point preserving dry-run default while enforcing reviewed plan binding on apply."""
+    if not apply:
+        return build_revalidation_plan(
+            root=root,
+            drive_state_file=drive_state_file,
+            shared_admin=shared_admin,
+            allow_pdf_supplements=allow_pdf_supplements,
+            enforce_reviewer_retention=enforce_reviewer_retention,
+            settings=settings,
+            clock=clock,
+            extra_pdf_dirs=extra_pdf_dirs,
+        )
+    return apply_reviewed_plan(
+        root=root,
+        plan=plan,
+        approved_plan_digest=approved_plan_digest,
+        drive_state_file=drive_state_file,
+        shared_admin=shared_admin,
+        allow_pdf_supplements=allow_pdf_supplements,
+        enforce_reviewer_retention=enforce_reviewer_retention,
+        allow_routing_changes=allow_routing_changes,
+        actor=actor,
+        settings=settings,
+        clock=clock,
+        extra_pdf_dirs=extra_pdf_dirs,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(os.getenv("PORTAL_DATA_DIR") or "/data/portal"))
     parser.add_argument("--drive-state-file", type=Path, default=Path(os.getenv("DRIVE_STATE_FILE") or "/data/drive-state.json"))
-    parser.add_argument("--apply", action="store_true", help="Persist verified supplements and versioned revalidation records (default is read-only dry-run).")
+    parser.add_argument("--plan-out", type=Path, help="Optional path to write the dry-run plan JSON artifact (0600 permissions).")
+    parser.add_argument("--apply", action="store_true", help="Apply an explicitly reviewed dry-run plan (requires --plan-file and --approve-plan-digest).")
+    parser.add_argument("--plan-file", type=Path, help="Path to the reviewed dry-run plan JSON artifact (required with --apply).")
+    parser.add_argument("--approve-plan-digest", type=str, help="Expected 64-hex SHA-256 plan_digest of the reviewed plan (required with --apply).")
+    parser.add_argument("--actor", type=str, default="operator", help="Operator attribution label recorded in revalidation_history.evidence_json.")
+    parser.add_argument("--allow-routing-changes", action="store_true", help="Explicitly permit applying a reviewed plan that includes destination routing changes.")
     parser.add_argument("--no-pdf-supplements", action="store_true", help="Disable Option A verified PDF discount supplements.")
     parser.add_argument("--extra-pdf-dir", type=Path, action="append", default=[], help="Optional read-only directory of hash-verified PDF copies.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    if args.apply:
+        if args.plan_file is None or not args.approve_plan_digest:
+            parser.error("--apply requires both --plan-file <path> and --approve-plan-digest <sha256>.")
+        if args.plan_out is not None:
+            parser.error("--plan-out is only supported in dry-run mode.")
 
     settings = RuntimeSettings.from_env() if os.getenv("ADMIN_EMAIL") else RuntimeSettings()
     shared_admin = flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE", True)
-    report = revalidate_all(
-        root=args.root,
-        drive_state_file=args.drive_state_file,
-        shared_admin=shared_admin,
-        apply=args.apply,
-        allow_pdf_supplements=not args.no_pdf_supplements,
-        settings=settings,
-        extra_pdf_dirs=args.extra_pdf_dir,
-    )
-    print(json.dumps(report, indent=2, ensure_ascii=False))
+
+    if not args.apply:
+        plan = build_revalidation_plan(
+            root=args.root,
+            drive_state_file=args.drive_state_file,
+            shared_admin=shared_admin,
+            allow_pdf_supplements=not args.no_pdf_supplements,
+            settings=settings,
+            extra_pdf_dirs=args.extra_pdf_dir,
+        )
+        encoded = json.dumps(plan, indent=2, ensure_ascii=False)
+        if args.plan_out is not None:
+            args.plan_out.parent.mkdir(parents=True, exist_ok=True)
+            args.plan_out.write_text(encoded, encoding="utf-8")
+            try:
+                os.chmod(args.plan_out, 0o600)
+            except OSError:
+                pass
+        print(encoded)
+        return 0
+
+    try:
+        plan_data = json.loads(args.plan_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"overall_status": "rejected", "error": f"Could not read reviewed plan file: {exc}"}, indent=2), file=sys.stderr)
+        return 2
+
+    try:
+        result = apply_reviewed_plan(
+            root=args.root,
+            plan=plan_data,
+            approved_plan_digest=args.approve_plan_digest,
+            drive_state_file=args.drive_state_file,
+            shared_admin=shared_admin,
+            allow_pdf_supplements=not args.no_pdf_supplements,
+            allow_routing_changes=args.allow_routing_changes,
+            actor=args.actor,
+            settings=settings,
+            extra_pdf_dirs=args.extra_pdf_dir,
+        )
+    except PlanValidationError as exc:
+        print(json.dumps({"overall_status": "rejected", "error": str(exc), "reasons": exc.reasons}, indent=2), file=sys.stderr)
+        return 2
+
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result["overall_status"] in ("applied", "already_current") else 2
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -3,12 +3,14 @@
 import hashlib
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app.drive_client import DriveClient, FOLDER_MIME_TYPE, FOLDER_NAMES, _literal
 from app.drive_state import DriveState
 from app.execution_events import stamp
+from app.financial_normalization import extract_verified_not_payable_evidence
 
 REVIEWER_FOLDERS = tuple(name for name in FOLDER_NAMES if name != "06_Evaluation_Dataset")
 
@@ -114,6 +116,25 @@ class ReviewerDriveStorage:
                 self.journal.save()
                 jobs.trace(f"reviewer-drive:{job}", "reviewer_drive_uploaded", job=job, source="drive",
                            started=started, once=True)
+                # Preserve minimal hash-bound payment-restriction evidence before clearing staged PDF bytes.
+                if hasattr(jobs, "save_supplement"):
+                    evidence = extract_verified_not_payable_evidence(pdf)
+                    jobs.save_supplement(
+                        job_id=job,
+                        workspace=self.workspace,
+                        sha256=item["sha256"],
+                        kind="payment_restriction",
+                        source="verified_pdf_text",
+                        page=evidence.get("page"),
+                        supporting_text=evidence["supporting_text"],
+                        verification_method=evidence["verification_method"],
+                        payload={
+                            "checked": evidence["checked"],
+                            "has_not_payable": evidence["has_not_payable"],
+                        },
+                        recorded_at=int(time.time()),
+                        correction_version=1,
+                    )
             jobs.clear_staged_pdf(job)
             started = stamp()
             drive.move(entry["id"], folders[FOLDER_NAMES[0]], folders[FOLDER_NAMES[1]])

@@ -50,7 +50,16 @@ def invalid_response(schema_errors=None):
             "stated_payment_status": None, "payment_restriction": None, "review_priority": None}
 
 
-def decide(raw, observe=None, *, supplement=None, document_text=None, document_bytes=None):
+def decide(
+    raw,
+    observe=None,
+    *,
+    supplement=None,
+    document_text=None,
+    document_bytes=None,
+    verified_restriction=None,
+    require_document_evidence=False,
+):
     started = stamp()
     try:
         parsed, contract_version = validate_extraction(raw)
@@ -94,7 +103,9 @@ def decide(raw, observe=None, *, supplement=None, document_text=None, document_b
     if resolved_text is None and document_bytes:
         pages = extract_pdf_pages(document_bytes)
         resolved_text = "\n".join(pages) if pages else None
+    document_checked = False
     if resolved_text:
+        document_checked = True
         pdf_hit = detect_not_payable_evidence(resolved_text)
         if pdf_hit:
             codes.add("NOT_PAYABLE_MARKING")
@@ -102,6 +113,18 @@ def decide(raw, observe=None, *, supplement=None, document_text=None, document_b
             restriction_evidence.append({"source": "verified_pdf_text", "text": pdf_hit})
             if not any(detect_not_payable_evidence(r) for r in reasons):
                 reasons.append(f"Document carries explicit not-payable marking: {pdf_hit}")
+    elif isinstance(verified_restriction, dict) and verified_restriction.get("checked") is True:
+        document_checked = True
+        if verified_restriction.get("has_not_payable"):
+            hit_text = str(verified_restriction.get("supporting_text") or "NOT PAYABLE")
+            codes.add("NOT_PAYABLE_MARKING")
+            values["payment_restriction"].add("not_payable")
+            restriction_evidence.append({"source": "verified_pdf_text", "text": hit_text})
+            if not any(detect_not_payable_evidence(r) for r in reasons):
+                reasons.append(f"Document carries explicit not-payable marking: {hit_text}")
+    if require_document_evidence and not document_checked:
+        codes.add("AMBIGUOUS_FIELD")
+        reasons.append("Verified source document payment-restriction evidence was unavailable")
 
     semantic_exception = bool(codes)
     for field, detected in values.items():

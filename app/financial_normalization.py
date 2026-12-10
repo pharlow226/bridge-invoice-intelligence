@@ -479,3 +479,37 @@ def extract_verified_pdf_discount(
         }],
         "discount_total": entry["amount"],
     }
+
+
+def extract_verified_not_payable_evidence(document: bytes) -> dict:
+    """Extract minimal verified payment-restriction evidence from PDF bytes without retaining full content.
+
+    Returns a compact hash-bindable summary suitable for persistence before staged reviewer PDF
+    bytes are cleared during Drive handoff or native batch staging.
+    """
+    pages = extract_pdf_pages(document)
+    if not pages:
+        return {
+            "checked": False,
+            "has_not_payable": False,
+            "page": None,
+            "supporting_text": "PDF text layer unavailable for deterministic restriction check",
+            "verification_method": "pypdfium2_pdf_text_v1",
+        }
+    for page_index, text in enumerate(pages, start=1):
+        hit = detect_not_payable_evidence(text)
+        if hit:
+            return {
+                "checked": True,
+                "has_not_payable": True,
+                "page": page_index,
+                "supporting_text": hit[:240],
+                "verification_method": "pypdfium2_pdf_text_v1",
+            }
+    return {
+        "checked": True,
+        "has_not_payable": False,
+        "page": None,
+        "supporting_text": "No explicit not-payable marking detected",
+        "verification_method": "pypdfium2_pdf_text_v1",
+    }
