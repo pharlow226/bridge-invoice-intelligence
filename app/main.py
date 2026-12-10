@@ -25,6 +25,11 @@ def terms() -> FileResponse:
     return FileResponse(PUBLIC / "terms.html", media_type="text/html")
 
 
+@app.get("/license", response_class=HTMLResponse, include_in_schema=False)
+def software_license() -> FileResponse:
+    return FileResponse(PUBLIC / "license.html", media_type="text/html")
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}

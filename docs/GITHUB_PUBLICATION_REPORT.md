@@ -1,6 +1,8 @@
 # GitHub publication report
 
-The [public GitHub repository](https://github.com/pharlow226/bridge-invoice-intelligence) uses the MIT License. Its `main` branch was first published from `4a6437e`, preserving all five existing local commits.
+> **Historical stage record (December 2026):** Commits up to and including `bbbc3bc60047ec74fb36dd3a155cf4a8bbc67733` were published under the MIT License (preserved in [`LICENSES/LICENSE-MIT-HISTORICAL.txt`](../LICENSES/LICENSE-MIT-HISTORICAL.txt)). Subsequent revisions are governed by the [`Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0`](../LICENSE).
+
+The [public GitHub repository](https://github.com/pharlow226/bridge-invoice-intelligence) initially used the MIT License. Its `main` branch was first published from `4a6437e`, preserving all five existing local commits.
 
 Before pushing, the working tree was clean and the configured Git author was verified. The audit checked 74 indexed files and 87 unique blobs across the five existing commits. It found no matches for the checked credential patterns, local secret values, excluded private paths, or held-out fixture data.
 

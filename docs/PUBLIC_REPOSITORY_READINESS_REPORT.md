@@ -1,6 +1,8 @@
 # Public repository readiness
 
-The repository has an MIT license, a root README, public technical documentation under `docs/`, and synthetic practice fixtures. Dependency code and third-party assets are not bundled. The fictional invoices are marked as synthetic.
+> **Historical Stage 3 record (December 2026):** Initial commits through `bbbc3bc60047ec74fb36dd3a155cf4a8bbc67733` were published under the MIT License ([`LICENSES/LICENSE-MIT-HISTORICAL.txt`](../LICENSES/LICENSE-MIT-HISTORICAL.txt)). Subsequent revisions are source-available under the [`Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0`](../LICENSE).
+
+At Stage 3 readiness, the repository included an MIT license, a root README, public technical documentation under `docs/`, and synthetic practice fixtures. Dependency code and third-party assets are not bundled. The fictional invoices are marked as synthetic.
 
 The seven held-out documents, source data, expected answers and per-case metadata are local and excluded by Git. The public manifest exposes case IDs, formats, split and scenario descriptions. The generator has no held-out supplier names or line-item amounts and requires the private source input to regenerate those cases. Preserve these exclusions until the final evaluation is recorded.
 

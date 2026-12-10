@@ -1,7 +1,7 @@
 # Draft Release Notes — Financial Reliability & Invoice Reconciliation Release
 
 > [!WARNING]
-> **DRAFT ONLY — NOT PUBLISHED.** No Git tag has been created, no GitHub release has been published, and no code has been pushed or deployed to production yet. Live production remains on commit `f0062fe`.
+> **DRAFT ONLY — NOT PUBLISHED.** No Git tag has been created and no GitHub release has been published. Live production runs commit `bbbc3bc` with historical revalidation applied and verified (`₦0.00` additional spend); subsequent commits transition to `Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0` (`LICENSE` and `/license`) while preserving historical MIT rights through `bbbc3bc`.
 
 ---
 
@@ -31,15 +31,13 @@ This release hardens the boundary between probabilistic AI extraction and determ
 - **Persisted WAT Lifecycle Timestamps & UI Fixes (`app/portal_analytics.py`, `app/portal.html`, `app/background_worker.py`):** Sortable `Processed at (WAT)` column across Admin and Reviewer tables, full Details timestamps (`Received at`, `Processing started at`, `Processed at`, `Last seen`, separate `Revalidated at`), CSV timestamp columns, separated scheduled vs manual Gmail scan lines, WAT date+time Under the Hood trace formatting, winning-fence `timing.claim`, and deduplicated Bridge observations.
 - **Additive Schema Migrations, Retention Parity & Reviewed-Plan Historical Revalidation (`app/job_repository.py`, `app/historical_revalidation.py`):** Adds `extraction_supplements` and `revalidation_history` with full Drive (`redact_reviewer_job`) and non-Drive (`expire_portal_pdfs`) reviewer expiry scrubbing under `PRAGMA secure_delete = ON`, per-workspace atomic `BEGIN IMMEDIATE` plan execution (`apply_workspace_revalidation_plan`) with recoverable cross-workspace continuation, and mandatory `--plan-file` + `--approve-plan-digest` reviewed dry-run plan binding on `--apply`.
 
-## 5. Verification Evidence (Local & Isolated Only — `₦0.00` Additional Spend)
+## 5. Verification Evidence (`₦0.00` Additional Spend)
 
-- **Automated Regression Suite:** **`252 passed`** (`+18` tests in `tests/test_financial_reliability.py`, `0` failures, `0` live Wekoya requests), covering stale/tampered/missing/routing-change plan rejection, cross-workspace interruption recovery, exact CLI commands, non-Drive retention parity, and cleared-bytes native batch restriction fallback + fail-closed behavior. Includes 6 new isolated synthetic fixtures in `evaluation/reliability_fixtures/` while keeping the frozen 20-case `evaluation/manifest.csv` and 7 private holdouts untouched.
-- **Isolated Retention-Compliant 9-Invoice Production Snapshot Dry-Run, Apply & Replay (`0` production DB writes, `0` Bridge calls, `₦0.00`):**
-  - `canonical_total = 9` (`7` admin, `2` reviewer), `eligible = 7`, `skipped_retention_expired = 2` (both Reviewer #1 and Reviewer #2 naturally expired & redacted — `0` reconstructed reviewer docs), `supplements_proposed = 1` (Revalo Job #3 `"Discount 6000.00"`), `routing_changes_required = 0`.
-  - Wrong-digest apply rejected with `0` writes; reviewed-plan `--apply` committed `7` admin jobs + `1` supplement atomically (`overall_status = "applied"`); immediate replay reported `overall_status = "already_current"`, `applied = 0` (100% idempotent).
-  - Gmail Review aggregate rose from `₦241,090.00` (`3 unavailable`) to **`₦457,590.00`** (`0 unavailable`); Revalo resolved **`₦0.87`**; `usage.sqlite` remained byte-identical (`9` attempts, `10,084` tokens, `₦13.39`).
-- **Local Responsive Browser Verification (Chromium Playwright):** Verified Public `/`, Admin, and Reviewer views at **390, 768, and 1440 px** (`0` console/page errors, `0` horizontal overflow, reviewer HTTP `403` isolation, `0` Bridge calls).
-- **Environment & Compose Audit:** Zero environment variable or Compose changes required (all 79 Coolify assignments and 4 blank shared sensitive credential fields remain identical).
+- **Production Deployment & Historical Revalidation Apply (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`):**
+  - `bbbc3bc` deployed cleanly via Coolify webhook (`web` & `worker` healthy, `0` restarts, `6/6` SQLite DBs `ok`, `79` environment assignments unchanged).
+  - Executed the exact reviewed production plan (`plan_digest = 7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7`, `--actor operator`): `7/7` eligible administrator invoices revalidated (`1` verified Revalo `₦6,000` PDF discount supplement, `6/6` Revalo checks passing, `₦0.87` Revalo cost, Tavren `+₦1,500` VAT discrepancy, Zaveli `+₦2,140` VAT discrepancy, `0` Drive moves), both retention-expired Reviewer records skipped untouched, mandatory idempotent replay returned `overall_status = "already_current"` (`applied = 0`, `0` duplicate rows), `usage.sqlite` remained byte-identical (`9` attempts, `10,084` tokens, `₦13.39` total; Gmail Review `₦457,590.00` with `0` unavailable, not double-counted), live HTTPS APIs verified, and `/tmp/reval-plan.json` securely removed.
+- **Source-Available Licensing Transition & Public `/license` Page (Local Commit on top of `bbbc3bc`):**
+  - Transitions post-`bbbc3bc` releases to `Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0` (`LICENSE`, `pyproject.toml`, `/license`), preserves verbatim historical MIT rights through `bbbc3bc` in `LICENSES/LICENSE-MIT-HISTORICAL.txt`, documents third-party dependency licences in `LICENSES/THIRD_PARTY_NOTICES.md`, and adds consistent `Software Licence` footer links and copyright notices across `/`, `/privacy`, `/terms`, `/license`, and `/portal`.
 
 ## 6. Known Limitations & Rollback Notes
 

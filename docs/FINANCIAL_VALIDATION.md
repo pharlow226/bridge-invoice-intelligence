@@ -221,3 +221,10 @@ All `234` tests on `f0062fe` passed because historical unit fixtures and early s
 - [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md) — Atomic SQLite budget and cross-role concurrency controls preserved unchanged across all financial reliability updates.
 - [Capability Matrix](CAPABILITY_MATRIX.md) — Authoritative current verification status across local, isolated, and hosted production environments.
 - [Future Bridge Lifecycle Roadmap](FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md) — Separate post-freeze roadmap for formal held-out benchmarking, Bridge AI Tasks, native model optimisation, Live Names, and MCP.
+
+
+---
+
+## Production Verification Update (`bbbc3bc`, 10 December 2026)
+
+On `10 Dec 2026, 02:20 PM WAT`, the approved production historical revalidation plan (`7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7`, `--actor operator`) was applied to production release `bbbc3bc` with **zero additional Bridge inference (`₦0.00`)** and verified via mandatory idempotent replay (`overall_status = "already_current"`, `applied = 0`). All `7` eligible administrator invoices now reflect v2 deterministic validation (`Rivermark` 4/4 passed; `Ilavon` 2 passed / 2 uncheckable; `Revalo` 6/6 passed with `₦6,000.00` verified PDF discount supplement and `₦0.87` cost; `Zaveli` `+₦2,140.00` VAT diff; `Meridale` 4/4 passed + missing fields; `Tavren` `+₦1,500.00` VAT diff; `Norvessa` 4/4 passed + missing TIN), Gmail Human Review stands at **`₦457,590.00`** (`0` unavailable, not double-counted), `usage.sqlite` is byte-identical at **`₦13.39`**, and both retention-expired Reviewer records remain untouched. Live Bridge API v2 extraction on newly uploaded invoices remains pending a separately authorized controlled live test.

@@ -117,3 +117,13 @@ docker exec -i <worker-container> rm -f /tmp/reval-plan.json
 - **Logical rollback without restoring old databases:** `revalidation_history.previous_decision_json` and `outcome_json["original_decision"]` preserve the exact pre-revalidation decision, and `extraction_json` is immutable.
 - **Full volume backup caution:** Never blindly restore a pre-deployment SQLite backup over `/data` if **any** billable inference, native batch submission, or reservation occurred after backup; always stop the worker first, inspect `usage.sqlite` commitments, and reconcile before considering any restore.
 - **Retention-compliant backup disposal:** Any superseded pre-deployment backup taken prior to a reviewer document's 24-hour expiry (e.g., `<pre-expiry-backup-dir>`) must be securely removed (`shred -u` / `rm -rf`) once replaced by a verified retention-compliant backup or after deployment stabilization, rather than retained indefinitely with expired reviewer extractions.
+
+
+---
+
+## 5. Production Execution Record (`bbbc3bc`, 10 December 2026)
+
+- **Reviewed plan digest applied:** `7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7` (`plan_schema_version = 1`, `validation_version = 2`, `--actor operator`).
+- **Apply outcome (`10 Dec 2026, 02:20 PM WAT`):** `overall_status = "applied"`, `admin: applied = 7` (`[1, 2, 3, 4, 5, 6, 7]`, `supplements_recorded = 1` for Revalo `₦6,000.00` PDF discount), `reviewer: no_changes` (`2` naturally expired Reviewer records skipped untouched), `routing_changes_required = 0`, `bridge_calls = 0`, `additional_expenditure_ngn = "0.00"`.
+- **Mandatory idempotent replay outcome:** `overall_status = "already_current"`, `applied = 0`, `already_current = 7`, `supplements_recorded = 0`, `revalidation_history = 7` (`0` duplicates), `extraction_supplements = 1` (`0` duplicates).
+- **Post-apply verification & cleanup:** `usage.sqlite` byte-identical (`9` attempts, `10,084` tokens, `₦13.39`), `extraction_json` byte-identical across all 7 admin jobs, `6/6` SQLite DBs `PRAGMA integrity_check = ok`, live HTTPS APIs verified (Revalo `6/6` passed & `₦0.87`, Tavren `+₦1,500.00` VAT diff, Zaveli `+₦2,140.00` VAT diff, Gmail Review `₦457,590.00` with `0` unavailable, not double-counted), and `/tmp/reval-plan.json` securely removed.

@@ -32,7 +32,7 @@
 - **Extracted figures:** `4 × ₦12,500.00 = ₦50,000.00` subtotal · `7.5%` VAT = `₦3,750.00` · Total = **`₦53,750.00`**.
 - **Historical observed behaviour (`f0062fe`):** All 4 arithmetic checks pass (`lines_match`, `subtotal_matches`, `tax_matches`, `total_matches`), routed to **`03_Processed`**. Recorded **6 genuine duplicate submissions** (5 Manual Upload + 1 Gmail), 1 verified internal Drive transfer, and 5 routine scan rechecks — adding **`0` inference requests and `₦0.00` duplicate spend**.
 - **Locally verified result (isolated 9-invoice snapshot dry-run/apply/replay):** Preserved `03_Processed`, all 4 arithmetic checks `passed`, `payment_restriction=null`, `Processed at` `09 Dec 2026, 03:01 AM WAT`, `₦1.45` ledger cost, unchanged after duplicate re-uploads and idempotent replay (`0` Bridge calls).
-- **Hosted production verification:** *Pending controlled deployment and authorized historical revalidation.*
+- **Hosted production verification (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`, `₦0.00` additional spend):** **Production-verified.** All `7` eligible administrator historical invoices (`Rivermark`, `Ilavon`, `Revalo`, `Zaveli`, `Meridale`, `Tavren`, `Norvessa`) were revalidated in production using reviewed plan digest `7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7` (`revalidated_at = 1796908802`), with mandatory idempotent replay (`already_current`, `applied = 0`), `0` Drive moves, `usage.sqlite` byte-identical at `₦13.39`, Gmail Human Review `₦457,590.00` (`0` unavailable), and both expired Reviewer records untouched. Live Bridge API v2 extraction on new documents remains separately approval-gated.
 
 ---
 
@@ -43,7 +43,7 @@
 - **Deterministic calculation:** `7.5% × ₦107,000.00 = ₦8,025.00` → Extracted tax difference = **`+₦2,140.00`** (`₦10,165.00 − ₦8,025.00`); `₦107,000.00 + ₦10,165.00 = ₦117,165.00` (`total_matches = True`).
 - **Historical observed behaviour (`f0062fe`):** `lines_match`, `subtotal_matches`, and `total_matches` pass; `tax_matches` fails with `+₦2,140.00` discrepancy; automatically escalated to **`04_Human_Review`** even though the model returned `review_required = false`. (Manual inspection of the synthetic PDF `invoice-016.pdf` shows 7.5% VAT + 2% levy; the app honestly reports an extracted-data inconsistency requiring verification rather than claiming an overcharge or claiming it detected a levy.)
 - **Locally verified result (isolated 9-invoice snapshot dry-run/apply/replay):** Preserved `04_Human_Review`, `tax_matches = failed` (`+₦2,140.00`), `lines`/`subtotal`/`total` `passed`, plus PDF-backed `NOT_PAYABLE_MARKING` (`high`), `Processed at` `09 Dec 2026, 10:41 AM WAT`, ambiguous date `"04/12/2026"` preserved verbatim (`0` Bridge calls).
-- **Hosted production verification:** *Pending controlled deployment and authorized historical revalidation.*
+- **Hosted production verification (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`, `₦0.00` additional spend):** **Production-verified.** All `7` eligible administrator historical invoices (`Rivermark`, `Ilavon`, `Revalo`, `Zaveli`, `Meridale`, `Tavren`, `Norvessa`) were revalidated in production using reviewed plan digest `7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7` (`revalidated_at = 1796908802`), with mandatory idempotent replay (`already_current`, `applied = 0`), `0` Drive moves, `usage.sqlite` byte-identical at `₦13.39`, Gmail Human Review `₦457,590.00` (`0` unavailable), and both expired Reviewer records untouched. Live Bridge API v2 extraction on new documents remains separately approval-gated.
 
 ---
 
@@ -56,7 +56,7 @@
   - Total excluded from Gmail channel financial aggregate (`unavailable_values += 1`).
   - Table/Details rendered `"53,750.00"` without `₦` symbol; dates rendered unformatted (`"10 December 2026"`); Bridge observations repeated `"supplier_tax_id is missing"` and `"Missing supplier tax id"`.
 - **Locally verified result (isolated 9-invoice snapshot dry-run/apply/replay):** All 4 arithmetic checks `passed` (`₦0.00` diff); `ARITHMETIC_UNCHECKABLE` removed; `MISSING_REQUIRED_FIELD` + `NOT_PAYABLE_MARKING` (`high`) preserved (`04_Human_Review`); `₦53,750.00` included in Gmail Review value (`₦457,590.00`, `0 unavailable`); dates normalized to `10 Dec 2026` / `24 Dec 2026`; `Processed at` `10 Dec 2026, 07:39 AM WAT`; `0` Bridge calls.
-- **Hosted production verification:** *Pending controlled deployment and authorized historical revalidation.*
+- **Hosted production verification (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`, `₦0.00` additional spend):** **Production-verified.** All `7` eligible administrator historical invoices (`Rivermark`, `Ilavon`, `Revalo`, `Zaveli`, `Meridale`, `Tavren`, `Norvessa`) were revalidated in production using reviewed plan digest `7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7` (`revalidated_at = 1796908802`), with mandatory idempotent replay (`already_current`, `applied = 0`), `0` Drive moves, `usage.sqlite` byte-identical at `₦13.39`, Gmail Human Review `₦457,590.00` (`0` unavailable), and both expired Reviewer records untouched. Live Bridge API v2 extraction on new documents remains separately approval-gated.
 
 ---
 
@@ -67,7 +67,7 @@
 - **Deterministic calculation:** `7.5% × ₦80,000.00 = ₦6,000.00` → Genuine extracted VAT discrepancy = **`+₦1,500.00`** (`₦7,500.00 − ₦6,000.00`); `₦80,000.00 + ₦7,500.00 = ₦87,500.00` (`total_matches = True`).
 - **Historical observed behaviour (`f0062fe`):** Comma-formatted values triggered `ARITHMETIC_UNCHECKABLE`, **completely masking the genuine `₦1,500.00` VAT discrepancy**. Total excluded from Gmail aggregate; `₦` dropped in UI; missing TIN observation repeated twice.
 - **Locally verified result (isolated 9-invoice snapshot dry-run/apply/replay + Chromium):** `tax_matches = failed` (`+₦1,500.00` unmasked: Extracted `₦7,500.00` vs Calculated `₦6,000.00`), `lines`/`subtotal`/`total` `passed`; `ARITHMETIC_MISMATCH` + `MISSING_REQUIRED_FIELD` + `NOT_PAYABLE_MARKING` (`high`); `₦87,500.00` included in Gmail Review aggregate; Bridge observations deduplicated to one item; `Processed at` `10 Dec 2026, 07:38 AM WAT`; `0` Bridge calls.
-- **Hosted production verification:** *Pending controlled deployment and authorized historical revalidation.*
+- **Hosted production verification (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`, `₦0.00` additional spend):** **Production-verified.** All `7` eligible administrator historical invoices (`Rivermark`, `Ilavon`, `Revalo`, `Zaveli`, `Meridale`, `Tavren`, `Norvessa`) were revalidated in production using reviewed plan digest `7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7` (`revalidated_at = 1796908802`), with mandatory idempotent replay (`already_current`, `applied = 0`), `0` Drive moves, `usage.sqlite` byte-identical at `₦13.39`, Gmail Human Review `₦457,590.00` (`0` unavailable), and both expired Reviewer records untouched. Live Bridge API v2 extraction on new documents remains separately approval-gated.
 
 ---
 
@@ -77,7 +77,7 @@
 - **Original PDF & extracted figures:** `200 × 350.00 = "70,000.00"` · Subtotal **`"70,000.00"`** · VAT (`7.5%`) **`"5,250.00"`** · Total **`"75,250.00"`** · Invoice date `"10 December 2026"` · `due_date = null` · `supplier_tax_id = null` (both confirmed absent on PDF).
 - **Historical observed behaviour (`f0062fe`):** `ARITHMETIC_UNCHECKABLE`; unit price `"350.00"` showed `₦350.00` while `"70,000.00"` / `"5,250.00"` / `"75,250.00"` dropped `₦`; excluded from Gmail aggregate; Bridge observations duplicated both `"Missing supplier tax ID"` and `"Missing due date"`.
 - **Locally verified result (isolated 9-invoice snapshot dry-run/apply/replay + Chromium):** All 4 arithmetic checks `passed`; `MISSING_REQUIRED_FIELD` + `NOT_PAYABLE_MARKING` (`high`); `₦75,250.00` included in Gmail Review aggregate; Bridge observations deduplicated (`["Missing supplier tax ID", "Missing due date"]`); `10 Dec 2026` / Due date `—`; `Processed at` `10 Dec 2026, 07:38 AM WAT`; `0` Bridge calls.
-- **Hosted production verification:** *Pending controlled deployment and authorized historical revalidation.*
+- **Hosted production verification (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`, `₦0.00` additional spend):** **Production-verified.** All `7` eligible administrator historical invoices (`Rivermark`, `Ilavon`, `Revalo`, `Zaveli`, `Meridale`, `Tavren`, `Norvessa`) were revalidated in production using reviewed plan digest `7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7` (`revalidated_at = 1796908802`), with mandatory idempotent replay (`already_current`, `applied = 0`), `0` Drive moves, `usage.sqlite` byte-identical at `₦13.39`, Gmail Human Review `₦457,590.00` (`0` unavailable), and both expired Reviewer records untouched. Live Bridge API v2 extraction on new documents remains separately approval-gated.
 
 ---
 
@@ -96,7 +96,7 @@
   - **All 6 checks PASS** (`lines_match`, `subtotal_matches`, `discount_matches`, `taxable_amount_matches`, `tax_matches`, `total_matches`; `₦0.00` discrepancy). Financial breakdown displays `Gross subtotal ₦61,000.00`, `Discount (Verified PDF text) −₦6,000.00`, `Net taxable amount ₦55,000.00`, `Tax ₦4,125.00`, `Invoice total ₦59,125.00`.
   - Final destination remains **`04_Human_Review`** (`0` Drive moves) with explicit `NOT_PAYABLE_MARKING` (`payment_restriction = "not_payable"`, `review_priority = "high"`).
   - Details panel, Under the Hood summary (`₦0.87 reported`), and CSV export consistently resolve **`₦0.87`** directly from workspace/role-scoped `usage.sqlite`. `Processed at` remains `09 Dec 2026, 03:05 AM WAT` alongside separate `Revalidated at`.
-- **Hosted production verification:** *Pending controlled deployment and authorized historical revalidation.*
+- **Hosted production verification (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`, `₦0.00` additional spend):** **Production-verified.** All `7` eligible administrator historical invoices (`Rivermark`, `Ilavon`, `Revalo`, `Zaveli`, `Meridale`, `Tavren`, `Norvessa`) were revalidated in production using reviewed plan digest `7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7` (`revalidated_at = 1796908802`), with mandatory idempotent replay (`already_current`, `applied = 0`), `0` Drive moves, `usage.sqlite` byte-identical at `₦13.39`, Gmail Human Review `₦457,590.00` (`0` unavailable), and both expired Reviewer records untouched. Live Bridge API v2 extraction on new documents remains separately approval-gated.
 
 ---
 
