@@ -109,9 +109,28 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     )
 
     def expired(session, record):
-        return storage_factory is not None and session["role"] == "reviewer" and ReviewerDriveStorage.expired(
-            record, clock(), settings.retention_hours,
-        )
+        if session["role"] != "reviewer":
+            return False
+        if record.get("filename") == "Expired document" or record.get("portal_filename") == "Expired document":
+            return True
+        outcome_raw = record.get("outcome_json")
+        if isinstance(outcome_raw, str):
+            try:
+                if json.loads(outcome_raw).get("retention_expired"):
+                    return True
+            except ValueError:
+                pass
+        elif isinstance(record.get("outcome"), dict) and record["outcome"].get("retention_expired"):
+            return True
+        if record.get("first_received"):
+            return ReviewerDriveStorage.expired(record, clock(), settings.retention_hours)
+        return False
+
+    def expires_at_ms_for(session, first_received):
+        if session["role"] != "reviewer" or not first_received:
+            return None
+        received = datetime.fromisoformat(first_received).replace(tzinfo=timezone.utc)
+        return int((received + timedelta(hours=settings.retention_hours)).timestamp() * 1000)
     root.mkdir(parents=True, exist_ok=True)
     accounts = PortalAccounts(root / "accounts.sqlite", clock, session_secret=settings.session_secret,
                               session_hours=settings.session_hours)
@@ -321,7 +340,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 continue
             seen_paths.add(key)
             cutoff = None
-            if storage_factory is not None and role == "reviewer":
+            if role == "reviewer":
                 cutoff = (datetime.fromtimestamp(clock(), timezone.utc)
                           - timedelta(hours=settings.retention_hours)).strftime("%Y-%m-%d %H:%M:%S")
             counts = WorkspaceAnalytics(
@@ -361,15 +380,19 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
               source: str = "", view: str = "", sort: str = ""):
         session = identity(request)
         shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
-        records = analytics(session, include_expired=True).inventory()
+        workspace_analytics = analytics(session, include_expired=False)
+        raw_records = workspace_analytics.inventory()
+        expired_documents = workspace_analytics.expired_count() if session["role"] == "reviewer" else 0
         ledger_costs = usage.workspace_job_costs(
             role=session["role"], workspace=session["workspace"], shared_admin=shared_admin,
         )
         deferred_map = workspace_deferrals(session)
         counts = {key: 0 for key in ("queued", "claimed", "submitting", "uncertain", "extracted", "routed")}
         known_costs = []
-        for record in records:
-            is_expired = expired(session, record)
+        records = []
+        for record in raw_records:
+            if expired(session, record):
+                continue
             cost_entry = ledger_costs.get(record["job_id"])
             if cost_entry is not None:
                 if cost_entry["reported_ngn"] is not None:
@@ -379,26 +402,19 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             else:
                 record["reported_minor"] = None
                 record["estimated_minor"] = None
-            if is_expired:
-                record["filename"] = "Expired document"
-                for field in ("destination", "invoice_number", "supplier_name", "invoice_date",
-                              "due_date", "display_invoice_date", "display_due_date",
-                              "currency", "normalized_currency", "amount", "normalized_amount",
-                              "formatted_amount", "revalidated_at"):
-                    record[field] = None
-                record["duplicate_sightings"] = 0
-                record["deferral"] = None
-            else:
-                record["deferral"] = (
-                    deferred_map.get(record["job_id"]) if record["state"] == "queued" else None
-                )
-            del record["first_received"]
+            record["deferral"] = (
+                deferred_map.get(record["job_id"]) if record["state"] == "queued" else None
+            )
+            first_received = record.pop("first_received", None)
+            if session["role"] == "reviewer":
+                record["expires_at_ms"] = expires_at_ms_for(session, first_received)
             record["total"] = record.pop("amount")
             record["normalized_total"] = record.pop("normalized_amount", None)
             record["formatted_total"] = record.pop("formatted_amount", None)
             counts[record["state"]] += 1
             if record["cost_ngn"] is not None:
                 known_costs.append(Decimal(record["cost_ngn"]))
+            records.append(record)
 
         def matches_view(row):
             if view == "queue":
@@ -421,15 +437,21 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             visible.sort(key=lambda r: (r["processed_at_ms"] is None, -(r["processed_at_ms"] or 0), -r["job_id"]))
         elif sort == "processed_at_asc":
             visible.sort(key=lambda r: (r["processed_at_ms"] is None, r["processed_at_ms"] or 0, r["job_id"]))
+        usage_view = reviewer_usage_view(session) if session["role"] == "reviewer" else None
+        if usage_view is not None:
+            usage_view["active_documents"] = len(records)
+            usage_view["expired_documents"] = expired_documents
         return {"role": session["role"], "csrf": session["csrf"], "counts": counts,
                 "reported_total_ngn": str(sum(known_costs)) if known_costs else None,
                 "duplicate_sightings": sum(row["duplicate_sightings"] for row in records),
+                "active_documents": len(records),
+                "expired_documents": expired_documents,
                 "total": len(visible), "records": visible[max(0, offset):max(0, offset) + 25],
                 "limits": configuration(session),
-                "usage": reviewer_usage_view(session) if session["role"] == "reviewer" else None}
+                "usage": usage_view}
 
     def check_trace_retention(repo, session, job=None, rows=()):
-        if not storage_factory or session["role"] != "reviewer":
+        if session["role"] != "reviewer":
             return
         if job is not None:
             item = next((d for d in repo.portal_documents() if d["job_id"] == job), None)
@@ -505,7 +527,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         path = (Path(os.environ["DRIVE_STATE_FILE"]).with_suffix(".sqlite") if shared
                 else root / session["workspace"] / "jobs.sqlite")
         cutoff = None
-        if not include_expired and storage_factory is not None and session["role"] == "reviewer":
+        if not include_expired and session["role"] == "reviewer":
             cutoff = (datetime.fromtimestamp(clock(), timezone.utc)
                       - timedelta(hours=settings.retention_hours)).strftime("%Y-%m-%d %H:%M:%S")
         return WorkspaceAnalytics(path, shared=shared, cutoff=cutoff,
@@ -676,7 +698,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         document["download_available"] = bool(document.pop("original_available", 0)) if doc_id.startswith(
             "drive-job:") else True
         document.pop("sha256", None)
-        document.pop("first_received", None)
+        first_received = document.pop("first_received", None)
         document["outcome"] = json.loads(document.pop("outcome_json") or "null")
         outcome = document["outcome"]
         if outcome and outcome.pop("provider_error", None):
@@ -704,6 +726,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         )
         revalidation_meta = (outcome or {}).get("revalidation")
         timestamps = analytics(session).job_timestamps(document["job_id"])
+        if session["role"] == "reviewer":
+            timestamps["expires_at_ms"] = expires_at_ms_for(session, first_received)
         document["timestamps"] = timestamps
         document["interpretation"] = interpret_invoice(
             outcome, document["state"], document.get("mode"),
@@ -749,19 +773,22 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def pdf(request: Request, doc_id: str, preview: bool = False):
         session = identity(request)
         repository = jobs(session)
-        if storage_factory and session["role"] == "reviewer":
+        if session["role"] == "reviewer":
             item = next((d for d in repository.portal_documents() if d["document_id"] == doc_id), None)
             if item is None or expired(session, item):
                 raise HTTPException(404, "Invoice not found.")
-            try:
-                content = storage_factory(root, session["workspace"]).download(item)
-            except Exception:
-                raise HTTPException(503, "Reviewer storage temporarily unavailable.") from None
+            if storage_factory:
+                try:
+                    content = storage_factory(root, session["workspace"]).download(item)
+                except Exception:
+                    raise HTTPException(503, "Reviewer storage temporarily unavailable.") from None
+            else:
+                content = repository.portal_pdf(doc_id)
         else:
             content = repository.portal_pdf(doc_id)
             if content is None and session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
                 content = repository.administrator_drive_original(doc_id)
-        if content is None:
+        if not content:
             raise HTTPException(404, "Invoice not found.")
         disposition = "inline" if preview else "attachment"
         return Response(content, media_type="application/pdf", headers={
@@ -871,7 +898,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def report(request: Request):
         session = identity(request)
         shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
-        records = analytics(session, include_expired=True).inventory()
+        records = [row for row in analytics(session, include_expired=False).inventory()
+                   if not expired(session, row)]
         ledger_costs = usage.workspace_job_costs(
             role=session["role"], workspace=session["workspace"], shared_admin=shared_admin,
         )
@@ -893,8 +921,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                          "Revalidated at (WAT)", "Original source",
                          "Duplicate submissions", "Internal Drive transfers", "Routine scan rechecks"))
         for row in records:
-            is_expired = expired(session, row)
-            name = "Expired document" if is_expired else row["filename"]
+            name = row["filename"]
             if name.lstrip().startswith(("=", "+", "-", "@")):
                 name = "'" + name
             cost_entry = ledger_costs.get(row["job_id"])
@@ -905,7 +932,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             writer.writerow((
                 name, row["job_id"], row["state"], cost_value, row["created_at"],
                 fmt_wat_ms(row.get("processed_at_ms")),
-                "" if is_expired else fmt_wat_sec(row.get("revalidated_at")),
+                fmt_wat_sec(row.get("revalidated_at")),
                 row["source"], row["duplicate_sightings"], row["internal_transfers"], row["scan_rechecks"],
             ))
         return Response(buffer.getvalue(), media_type="text/csv",
@@ -952,7 +979,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
             raise HTTPException(409, {"code": "INTEGRATION_UNAVAILABLE",
                                       "message": "This integration is unavailable on the private worker."})
         if action in {"portal", REVIEWER_PROCESS}:
-            records = [row for row in analytics(session, include_expired=True).inventory()
+            records = [row for row in analytics(session, include_expired=False).inventory()
                        if row["mode"] == "direct" and not expired(session, row)]
             if not any(row["state"] == "queued" for row in records):
                 active = next((row for row in records if row["state"] in {"claimed", "submitting"}), None)

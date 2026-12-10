@@ -553,6 +553,7 @@ function renderInvoice(data){
     ["Processing started at",compactWatTimestamp(ts.processing_started_at_ms,{withZone:true})||"—"],
     ["Processed at",compactWatTimestamp(ts.processed_at_ms,{withZone:true})||"—"],
     ["Last seen",compactWatTimestamp(ts.last_seen_at_ms,{withZone:true})||"—"],
+    ...(ts.expires_at_ms!=null?[["Expires at",compactWatTimestamp(ts.expires_at_ms,{withZone:true})]]:[]),
     ...(ts.revalidated_at!=null?[["Revalidated at",compactWatTimestamp(ts.revalidated_at*1000,{withZone:true})+(view.revalidation?.validation_version?" (v"+view.revalidation.validation_version+")":"")]]:[]),
     ["Category",invoice.category],
     ["Currency",currencyCode],
@@ -699,6 +700,7 @@ function showReviewerView(view){
   if(!panel.hidden)renderReviewerPanel();
   else reviewerPanelKey="";
 }
+const REVIEWER_EMPTY_STATE="No active invoices. Uploaded invoices are available for 24 hours. Expired documents are automatically removed from your workspace.";
 function reviewerAllowanceCards(usage,limits){
   if(!usage)return [];
   return [
@@ -730,7 +732,13 @@ function renderReviewerPanel(){
     const allowanceBlock=element("div","");allowanceBlock.className="dashboard-block";
     allowanceBlock.append(element("h3","Workspace expenditure allowance"));
     const budgetCards=element("div","");budgetCards.className="analytics-grid";
-    renderMetrics(budgetCards,reviewerAllowanceCards(u,reviewerState.limits));
+    const activeCount=totals?.unique??u.active_documents??0;
+    const expiredCount=totals?.expired_documents??u.expired_documents??0;
+    renderMetrics(budgetCards,[
+      ...reviewerAllowanceCards(u,reviewerState.limits),
+      ["Active invoices",activeCount,"Available for 24 hours from upload."],
+      ["Expired invoices",expiredCount,"Removed from workspace; expenditure and allowances preserved."],
+    ]);
     allowanceBlock.append(budgetCards);
     if(u.deferral?.message){
       const note=element("p",u.deferral.message);note.className="deferral-notice";note.setAttribute("role","status");
@@ -793,6 +801,9 @@ function recordSource(record){
 }
 function renderChannelHistory(){
   const rows=[...find("records").querySelectorAll("[data-record-source]")];
+  const reviewerHasNoActive=workspaceRole==="reviewer"&&(reviewerState?.active_documents??reviewerState?.total??0)===0;
+  find("reviewerListEmpty").textContent=reviewerHasNoActive?REVIEWER_EMPTY_STATE:"No matching documents on this page.";
+  find("channelEmpty").textContent=reviewerHasNoActive?REVIEWER_EMPTY_STATE:"No attributed invoices on this page.";
   find("reviewerListEmpty").hidden=!reviewerScopes[reviewerView]||rows.some(row=>!row.hidden);
   find("channelEmpty").hidden=!selectedChannel||rows.some(row=>!row.hidden);
   if(selectedChannel)renderChannelAnalytics();
@@ -847,12 +858,15 @@ async function refreshAnalytics(generation,background){
   analyticsSnapshot=snapshot;analyticsLoadedAt=Date.now();
   const {totals,channels}=snapshot;
   renderMetrics(find("invoiceMetrics"),[
-    ["Processed invoice value",valueLabel(totals,"processed")],["Total invoices",totals.unique],["Queued",totals.queued],
+    ["Processed invoice value",valueLabel(totals,"processed")],
+    [workspaceRole==="reviewer"?"Active invoices":"Total invoices",totals.unique],
+    ...(workspaceRole==="reviewer"?[["Expired invoices",totals.expired_documents??0,"Removed after 24-hour retention; expenditure preserved."]]:[]),
+    ["Queued",totals.queued],
     ["Duplicate sightings",totals.duplicate_sightings],["Routine scan rechecks",totals.scan_rechecks],["Internal Drive transfers",totals.internal_transfers],
     ...(workspaceRole==="reviewer"?[
-      ["Wekoya Processing Cost",naira(totals.usage.reported_minor),"Recorded AI charges for your workspace."],
+      ["Historical processing cost",naira(totals.usage.reported_minor),"Recorded AI charges for your workspace (preserved after expiry)."],
       ["Tokens Consumed",totals.usage.total_tokens,"For your workspace."],
-      ["Inference attempts",totals.usage.direct_items+totals.usage.batch_items],
+      ["Historical inference attempts",totals.usage.direct_items+totals.usage.batch_items],
     ]:[]),
   ]);
   renderUsageBreakdown(find("overviewExpenditure"),"Bridge expenditure · all recorded usage",snapshot.usage_breakdown);
@@ -872,7 +886,7 @@ async function refreshAnalytics(generation,background){
       record.amount!=null?formatMoney(record.amount,record.currency):null,reviewerStatus(record)
     ].filter(Boolean).join(" · ")));return row;
   }));
-  if(!recent.records.length)find("reviewerRecent").append(element("li","No recorded invoices."));
+  if(!recent.records.length)find("reviewerRecent").append(element("li",workspaceRole==="reviewer"?REVIEWER_EMPTY_STATE:"No recorded invoices."));
   if(selectedChannel)renderChannelAnalytics();
   if(!find("reviewerPanel").hidden)renderReviewerPanel();
 }
@@ -1469,7 +1483,11 @@ async function load({background=false}={}){
     renderChannelTab();
     if(!state.records.length&&!selectedChannel&&!reviewerScopes[reviewerView]){
       const cell=find("records").insertRow().insertCell();
-      cell.colSpan=10;cell.textContent="No invoices match.";
+      cell.colSpan=10;
+      const filterForm=find("filter");
+      const fd=filterForm?new FormData(filterForm):null;
+      const hasFilters=Boolean(fd&&((fd.get("q")||"").toString().trim()||fd.get("status")||fd.get("destination")));
+      cell.textContent=(workspaceRole==="reviewer"&&!hasFilters&&state.active_documents===0)?REVIEWER_EMPTY_STATE:"No invoices match.";
     }
   }
   find("previous").disabled=offset===0;find("next").disabled=offset+25>=state.total;

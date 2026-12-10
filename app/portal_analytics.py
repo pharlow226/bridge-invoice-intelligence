@@ -99,7 +99,11 @@ WITH portal_seen AS (
     LEFT JOIN imported_receipts r ON r.job_id=j.id
     LEFT JOIN demo_work w ON w.job_id=j.id
     WHERE (seen.job_id IS NOT NULL OR drive.job_id IS NOT NULL)
-      AND (:cutoff IS NULL OR seen.first_received > :cutoff)
+      AND (:cutoff IS NULL OR (
+            seen.first_received > :cutoff
+        AND COALESCE(d.filename, '') != 'Expired document'
+        AND COALESCE(json_extract(p.outcome_json, '$.retention_expired'), 0) != 1
+      ))
 ), invoices AS (
     SELECT job_id,state,mode,
            CASE WHEN original_source='portal' THEN portal_filename
@@ -288,6 +292,29 @@ class WorkspaceAnalytics:
             by_reason[row["code"]] += 1
         return {"total": len(rows), "by_reason": dict(sorted(by_reason.items()))}
 
+    def expired_count(self) -> int:
+        """Non-sensitive aggregate count of retention-expired reviewer canonical records."""
+        if self.scope["cutoff"] is None:
+            return 0
+        with read_db(self.path) as db:
+            if db is None:
+                return 0
+            row = db.execute("""
+                WITH portal_seen AS (
+                    SELECT job_id, MIN(rowid) AS first_row, MIN(created_at) AS first_received
+                    FROM portal_documents GROUP BY job_id
+                )
+                SELECT COUNT(*) AS cnt
+                FROM invoice_jobs j
+                JOIN portal_seen seen ON seen.job_id=j.id
+                LEFT JOIN portal_documents d ON d.rowid=seen.first_row
+                LEFT JOIN processing_outcomes p ON p.job_id=j.id
+                WHERE seen.first_received <= :cutoff
+                   OR COALESCE(d.filename, '') = 'Expired document'
+                   OR COALESCE(json_extract(p.outcome_json, '$.retention_expired'), 0) = 1
+            """, {"cutoff": self.scope["cutoff"]}).fetchone()
+            return int(row["cnt"]) if row else 0
+
     def inventory(self):
         """Canonical rows for the portal and CSV, including retained expiry placeholders."""
         with read_db(self.path) as db:
@@ -406,6 +433,7 @@ class WorkspaceAnalytics:
             metrics["usage"] = usage_totals(usage_rows if source == "all" else [
                 row for row in usage_rows if (row["source"] if row["source"] in SOURCES else "unattributed") == source
             ])
+        totals["expired_documents"] = self.expired_count()
         return {"totals": totals, "channels": channels}
 
     def invoices(self, limit, offset, q, source, status, destination, sort=""):

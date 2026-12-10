@@ -1,7 +1,7 @@
 # Draft Release Notes — Financial Reliability & Invoice Reconciliation Release
 
 > [!WARNING]
-> **DRAFT ONLY — NOT PUBLISHED.** No Git tag has been created and no GitHub release has been published. Live production runs commit `bbbc3bc` with historical revalidation applied and verified (`₦0.00` additional spend); subsequent commits transition to `Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0` (`LICENSE` and `/license`) while preserving historical MIT rights through `bbbc3bc`.
+> **DRAFT ONLY — NOT PUBLISHED.** No Git tag has been created and no GitHub release has been published. Live production runs commit `bbbc3bc` with historical revalidation applied and verified (`₦0.00` additional spend); the sequenced local candidate commits (`9acb639` transitions to `Source-Available Evaluation Licence v1.0` + `/license`, followed by the **Reviewer Workspace Expired Document Visibility & Retention UX** commit under the new licence, **`256` passing tests**) await deployment authorization.
 
 ---
 
@@ -36,8 +36,11 @@ This release hardens the boundary between probabilistic AI extraction and determ
 - **Production Deployment & Historical Revalidation Apply (`bbbc3bc`, `10 Dec 2026, 02:20 PM WAT`):**
   - `bbbc3bc` deployed cleanly via Coolify webhook (`web` & `worker` healthy, `0` restarts, `6/6` SQLite DBs `ok`, `79` environment assignments unchanged).
   - Executed the exact reviewed production plan (`plan_digest = 7323474e4d68b652e2a3a507d0af513a42fa4b4c15849a7b31fcc183741b99d7`, `--actor operator`): `7/7` eligible administrator invoices revalidated (`1` verified Revalo `₦6,000` PDF discount supplement, `6/6` Revalo checks passing, `₦0.87` Revalo cost, Tavren `+₦1,500` VAT discrepancy, Zaveli `+₦2,140` VAT discrepancy, `0` Drive moves), both retention-expired Reviewer records skipped untouched, mandatory idempotent replay returned `overall_status = "already_current"` (`applied = 0`, `0` duplicate rows), `usage.sqlite` remained byte-identical (`9` attempts, `10,084` tokens, `₦13.39` total; Gmail Review `₦457,590.00` with `0` unavailable, not double-counted), live HTTPS APIs verified, and `/tmp/reval-plan.json` securely removed.
-- **Source-Available Licensing Transition & Public `/license` Page (Local Commit on top of `bbbc3bc`):**
+- **Source-Available Licensing Transition & Public `/license` Page (Local Commit `9acb639` directly on top of `bbbc3bc`):**
   - Transitions post-`bbbc3bc` releases to `Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0` (`LICENSE`, `pyproject.toml`, `/license`), preserves verbatim historical MIT rights through `bbbc3bc` in `LICENSES/LICENSE-MIT-HISTORICAL.txt`, documents third-party dependency licences in `LICENSES/THIRD_PARTY_NOTICES.md`, and adds consistent `Software Licence` footer links and copyright notices across `/`, `/privacy`, `/terms`, `/license`, and `/portal`.
+- **Follow-up Local Candidate (strictly under `Source-Available Evaluation Licence v1.0`) — Reviewer Workspace Expired Document Visibility & Retention UX (`256 passed`):**
+  - Excludes retention-expired Reviewer records at the backend query/API level across `/portal/state`, analytics, queues, search/sort/pagination, and `/portal/report` CSV exports; returns `HTTP 404` on direct `/portal/documents/{id}`, `/pdf`, and `/traces/{ref}`; shows clear 24-hour empty state (`"No active invoices. Uploaded invoices are available for 24 hours. Expired documents are automatically removed from your workspace."`) and active `Expires at (WAT)` timestamps while preserving `usage.sqlite` historical expenditure (`₦3.20`, `2` attempts), allowances, and non-sensitive `expired_documents` counts.
+  - Verified locally with **`256 passed`** pytest tests and local Chromium responsive checks across `/`, `/privacy`, `/terms`, `/license`, and `/portal` at **390, 768, and 1440 px** (`0` console/page errors, `0` horizontal overflow).
 
 ## 6. Known Limitations & Rollback Notes
 
