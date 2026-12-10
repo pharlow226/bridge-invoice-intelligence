@@ -262,7 +262,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>From <input name="start" type="date"></label><label>Through <input name="end" type="date"></label><button>Filter usage</button>
 </form><div id="reviewerPanelBody"></div></section>
 <section id="overview" tabindex="-1">
-<div class="row"><h2>Overview</h2><a id="reviewerUploadAction" class="button" href="#channelPanel">Upload invoices</a></div>
+<h2>Overview</h2>
 <div id="invoiceMetrics" class="analytics-grid"></div>
 <div id="overviewExpenditure" hidden></div>
 <div id="dailyAllowance" class="dashboard-block" hidden><h3>Daily document allowance</h3><p id="allowanceValues"></p><progress id="allowanceProgress" aria-label="Daily documents used"></progress><p id="allowanceReset"></p></div>
@@ -706,12 +706,6 @@ function syncPages(){
 find("reviewerReviewAction").onclick=event=>{
   event.preventDefault();
   workspaceNav.querySelector('[data-reviewer-view="attention"]').click();
-};
-find("reviewerUploadAction").onclick=event=>{
-  event.preventDefault();
-  find("ingestionLinks").hidden=false;
-  find("ingestionNav").setAttribute("aria-expanded","true");
-  find("ingestionLinks").querySelector('[data-channel-link="portal"]').click();
 };
 function recordSource(record){
   return record.source||(String(record.document_id).startsWith("drive-job:")?"":"portal");
