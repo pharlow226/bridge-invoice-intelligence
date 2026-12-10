@@ -45,16 +45,33 @@ Test counts, controlled live measurements, technical limitations and deployment 
 
 ## Future improvements
 
-The next formal engineering milestone — **Bridge Native Evaluation, Model Optimisation and Lifecycle Management** — is documented as proposed future work and is not a blocker for the current production release or hosted acceptance:
+After the current production rollout and feature freeze, the next formal engineering milestone is **Bridge Native Evaluation, Model Optimisation and Lifecycle Management** — documented as planned future work in [docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md). None of the planned capabilities below are operational in the deployed application.
 
-1. **Formal baseline benchmarking:** Field-level, critical-field, complete-invoice, hallucination, schema, routing, latency, token, and NGN cost benchmarking across the frozen 13 practice and 7 private held-out split (direct vs native batch; `95%` accuracy remains an unachieved target until measured).
-2. **Bridge native AI Tasks / Workloads:** Verified registration of the 16-field output contract, NDJSON evaluation cases (resolving pilot mismatch and PDF byte verification), baseline configurations, and `/runs/estimate` pre-spend checks.
-3. **Native model optimisation:** Controlled `adapt` runs comparing lower-cost candidate models against explicit critical-field quality thresholds (never promoting on price alone).
-4. **Live Names & configuration management:** Investigating versioned `cfg:<name>` deployments, zero-code model switching, output-contract validation, eligible automatic fallback, rollback, and native batch PDF compatibility.
-5. **Financial safety integration:** Verifying fallback billing, multi-attempt reservation sizing, ledger attribution, concurrency limits, and deterministic validation preservation under Live Names.
-6. **Developer enablement:** Evaluating Bridge MCP (`https://wekoya-api.wekoya.tech/mcp`) workflows and documenting reusable enterprise customer starter-kit patterns.
+| Capability | Status |
+| --- | --- |
+| Google Drive, Gmail and manual ingestion | Production-verified (`1e29aa3`) |
+| Direct PDF inference | Production-verified (`1e29aa3`) |
+| Native batch inference & reconciliation | Production-verified for administrator (`1e29aa3`) |
+| Deterministic financial validation & routing | Production-verified (`1e29aa3`) |
+| Global expenditure protection & cross-role concurrency | Locally verified (pending hosted acceptance) |
+| Formal held-out accuracy benchmark | Planned |
+| Bridge AI Tasks / Workloads, output contracts & evaluation datasets | Planned |
+| Native model optimisation (`adapt` runs) | Planned |
+| Live Names (`cfg:<name>`) & configuration management | Planned |
+| Automatic model fallback | Planned |
+| Live Name native batch PDF compatibility | Planned |
+| Financial safety integration for optimised/fallback configs | Planned |
+| Bridge MCP developer enablement | Planned |
+| Reusable customer deployment templates | Planned |
 
-See the complete 6-phase specification in [Bridge Native Evaluation, Model Optimisation and Lifecycle Management](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md).
+Planned roadmap phases ([docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md)):
+
+1. **Formal baseline benchmarking:** Field-level, critical-field, complete-invoice, hallucination, schema, validation/routing, latency, token, and NGN cost benchmarking across the frozen 13 practice and 7 private held-out split (direct vs native batch; `95%` accuracy remains an unachieved target until measured).
+2. **Bridge native AI Tasks / Workloads:** Verified registration of the 16-field output contract, NDJSON evaluation datasets (resolving pilot mismatch and PDF byte integrity), versioned baseline configurations, and `/runs/estimate` pre-spend checks.
+3. **Native model optimisation:** Controlled `adapt` runs evaluating lower-cost models and prompt configurations against explicit critical-field quality thresholds (never selecting on price alone).
+4. **Live Names & configuration management:** Investigating versioned `cfg:<name>` deployments, zero-code model switching, output-contract validation, eligible automatic model fallback, rollback, and native batch PDF compatibility.
+5. **Financial safety integration:** Extending existing SQLite expenditure safeguards to optimised configurations, multiple provider attempts, fallback billing, reservation sizing, and direct/batch reconciliation.
+6. **Developer enablement:** Exploring Bridge MCP (`https://wekoya-api.wekoya.tech/mcp`) workflows and packaging reusable customer deployment templates.
 
 Licensed under the [MIT License](LICENSE). This independent project has no affiliation with or endorsement from Bridge by Wekoya.
 

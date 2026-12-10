@@ -31,6 +31,10 @@ def test_public_branding_pages(route, heading):
         assert "Engineering capabilities" in response.text
         assert "Direct Google Drive uploads, Gmail PDF attachments and authenticated portal uploads" in response.text
         assert "release acceptance checklist" in response.text
+        assert "Beyond Invoice Extraction" in response.text
+        assert "Planned Development" in response.text
+        assert "These capabilities are planned future improvements and are not currently available in the deployed application." in response.text
+        assert 'href="https://github.com/pharlow226/bridge-invoice-intelligence/blob/main/docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md"' in response.text
     elif route == "/privacy":
         assert "Continuous Gmail collection is controlled by deployment settings" in response.text
     else:
