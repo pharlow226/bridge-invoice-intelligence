@@ -198,6 +198,30 @@ class WorkspaceAnalytics:
                     event["intake_category"] = categories[event["id"]]
         return events
 
+    def deferrals(self):
+        """Read-only map of currently queued job deferrals, safe on pre-migration databases."""
+        with read_db(self.path) as db:
+            if db is None:
+                return {}
+            exists = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_deferrals'"
+            ).fetchone()
+            if not exists:
+                return {}
+            rows = db.execute(JOBS + """
+                SELECT d.job_id,d.code,d.scope,d.reason,d.deferred_at,d.updated_at
+                FROM job_deferrals d JOIN invoices i ON i.job_id=d.job_id
+                WHERE i.state='queued'
+            """, self.scope).fetchall()
+            return {row["job_id"]: dict(row) for row in rows}
+
+    def deferred_counts(self):
+        rows = self.deferrals()
+        by_reason = defaultdict(int)
+        for row in rows.values():
+            by_reason[row["code"]] += 1
+        return {"total": len(rows), "by_reason": dict(sorted(by_reason.items()))}
+
     def inventory(self):
         """Canonical rows for the portal and CSV, including retained expiry placeholders."""
         with read_db(self.path) as db:

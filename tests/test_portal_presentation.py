@@ -36,6 +36,10 @@ def test_workspace_navigation_and_technical_disclosures_start_safely():
     assert controls["selectedFiles"][1]["aria-label"] == "Selected documents"
     assert "hidden" in controls["executionLogs"][1]
     assert controls["channelTabs"][1]["role"] == "tablist"
+    assert "hidden" in controls["reviewerBudget"][1]
+    assert "hidden" in controls["reviewerDeferral"][1]
+    assert controls["reviewerDeferral"][1]["role"] == "status"
+    assert controls["expenditureProtection"][1]["aria-labelledby"] == "expenditureProtectionHeading"
     for disclosure in ("invoiceTechnical", "traceTechnical"):
         tag, attributes = controls[disclosure]
         assert tag == "details"

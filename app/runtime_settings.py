@@ -16,10 +16,16 @@ def flag(env, key, default=False):
 
 
 def integer(env, key, default, low, high):
-    try:
-        value = int(env.get(key) or default)
-    except ValueError:
-        raise ValueError(f"{key} must be an integer") from None
+    raw = env.get(key)
+    if isinstance(raw, str):
+        raw = raw.strip()
+    if raw is None or raw == "":
+        value = default
+    else:
+        try:
+            value = int(raw)
+        except (ValueError, TypeError):
+            raise ValueError(f"{key} must be an integer") from None
     if not low <= value <= high:
         raise ValueError(f"{key} outside supported range")
     return value
@@ -49,12 +55,36 @@ class RuntimeSettings:
     batch_poll_minutes: int = 5
     retry_minutes: int = 30
     admin_admission: str = "demo"
+    global_daily_kobo: int = 10000
+    global_monthly_kobo: int = 100000
+    global_max_concurrent: int = 1
     admin_daily_kobo: int = 5000
     admin_monthly_kobo: int = 50000
     admin_daily_submissions: int = 10
     admin_max_concurrent: int = 1
     admin_reserve_kobo: int = 700
+    demo_daily_kobo: int = 3500
+    demo_monthly_kobo: int = 35000
+    demo_reserve_kobo: int = 700
     daily_report_cron: str = "55 23 * * *"
+
+    def __post_init__(self):
+        for name in (
+            "global_daily_kobo", "global_monthly_kobo", "global_max_concurrent",
+            "admin_daily_kobo", "admin_monthly_kobo", "admin_daily_submissions",
+            "admin_max_concurrent", "admin_reserve_kobo",
+            "demo_daily_kobo", "demo_monthly_kobo", "demo_reserve_kobo",
+            "daily_files", "max_concurrent",
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if self.global_monthly_kobo < self.global_daily_kobo:
+            raise ValueError("global_monthly_kobo cannot be less than global_daily_kobo")
+        if self.admin_monthly_kobo < self.admin_daily_kobo:
+            raise ValueError("admin_monthly_kobo cannot be less than admin_daily_kobo")
+        if self.demo_monthly_kobo < self.demo_daily_kobo:
+            raise ValueError("demo_monthly_kobo cannot be less than demo_daily_kobo")
 
     def with_portal_auth(self, path):
         """Load web-only credentials without falling back to shared environment values."""
@@ -87,16 +117,28 @@ class RuntimeSettings:
         admission = env.get("ADMIN_INVOICE_ADMISSION") or "demo"
         if admission not in {"demo", "authorized"}:
             raise ValueError("ADMIN_INVOICE_ADMISSION must be demo or authorized")
+        global_daily = integer(env, "GLOBAL_DAILY_BUDGET_NGN", 100, 1, 100000)
+        global_monthly = integer(env, "GLOBAL_MONTHLY_BUDGET_NGN", 1000, global_daily, 1000000)
+        global_concurrent = integer(env, "GLOBAL_MAX_CONCURRENT_JOBS", 1, 1, 100)
         daily = integer(env, "ADMIN_DAILY_BUDGET_NGN", 50, 1, 100000)
         monthly = integer(env, "ADMIN_MONTHLY_BUDGET_NGN", 500, daily, 1000000)
-        reserve = integer(env, "ADMIN_RESERVATION_NGN", 7, 1, daily)
+        reserve = integer(env, "ADMIN_RESERVATION_NGN", 7, 1, min(daily, global_daily))
+        demo_daily = integer(env, "DEMO_DAILY_BUDGET_NGN", 35, 1, 100000)
+        demo_monthly = integer(env, "DEMO_MONTHLY_BUDGET_NGN", 350, demo_daily, 1000000)
+        demo_reserve = integer(env, "DEMO_RESERVATION_NGN", 7, 1, min(demo_daily, global_daily))
         return cls(
             admin_admission=admission,
+            global_daily_kobo=global_daily * 100,
+            global_monthly_kobo=global_monthly * 100,
+            global_max_concurrent=global_concurrent,
             admin_daily_kobo=daily * 100,
             admin_monthly_kobo=monthly * 100,
             admin_daily_submissions=integer(env, "ADMIN_DAILY_SUBMISSION_LIMIT", 10, 1, 10000),
             admin_max_concurrent=integer(env, "ADMIN_MAX_CONCURRENT_JOBS", 1, 1, 100),
             admin_reserve_kobo=reserve * 100,
+            demo_daily_kobo=demo_daily * 100,
+            demo_monthly_kobo=demo_monthly * 100,
+            demo_reserve_kobo=demo_reserve * 100,
             admin_email=env.get("ADMIN_EMAIL") or cls.admin_email,
             admin_password=env.get("ADMIN_PASSWORD", ""),
             demo_email=env.get("DEMO_EMAIL") or cls.demo_email,

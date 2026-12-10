@@ -102,6 +102,14 @@ CREATE TABLE IF NOT EXISTS demo_events (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(job_id, file_id, event)
 );
+CREATE TABLE IF NOT EXISTS job_deferrals (
+    job_id INTEGER PRIMARY KEY REFERENCES invoice_jobs(id),
+    code TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    deferred_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 """
 
 
@@ -126,9 +134,59 @@ class InvoiceJobRepository:
                                            (job_id, *identity))
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=5)
+        connection = sqlite3.connect(self.path, timeout=30)
+        connection.execute("PRAGMA busy_timeout=30000")
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
+
+    def record_deferral(self, job_id: int, *, code: str, scope: str, reason: str, now: int,
+                        mode: str = "direct", trace_code: str | None = None) -> bool:
+        """Persist the latest deferral reason without emitting repeated identical events."""
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            state = db.execute("SELECT state FROM invoice_jobs WHERE id=?", (job_id,)).fetchone()
+            if state is None or state[0] != "queued":
+                return False
+            existing = db.execute(
+                "SELECT code,scope,reason FROM job_deferrals WHERE job_id=?", (job_id,),
+            ).fetchone()
+            if existing == (code, scope, reason):
+                return False
+            db.execute(
+                """INSERT INTO job_deferrals (job_id,code,scope,reason,deferred_at,updated_at)
+                   VALUES (?,?,?,?,?,?)
+                   ON CONFLICT(job_id) DO UPDATE SET code=excluded.code, scope=excluded.scope,
+                       reason=excluded.reason, updated_at=excluded.updated_at""",
+                (job_id, code, scope, reason, int(now), int(now)),
+            )
+            insert_event(
+                db, f"deferred:{job_id}:{code}", "deferred", job=job_id, status="queued",
+                code=trace_code or code, metadata={"mode": mode}, once=False,
+            )
+            return True
+
+    def clear_deferral(self, job_id: int) -> None:
+        self._update("DELETE FROM job_deferrals WHERE job_id=?", (job_id,))
+
+    def deferral(self, job_id: int) -> dict | None:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute(
+                """SELECT d.job_id,d.code,d.scope,d.reason,d.deferred_at,d.updated_at
+                   FROM job_deferrals d JOIN invoice_jobs j ON j.id=d.job_id
+                   WHERE d.job_id=? AND j.state='queued'""",
+                (job_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def deferred_jobs(self) -> list[dict]:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute(
+                """SELECT d.job_id,d.code,d.scope,d.reason,d.deferred_at,d.updated_at
+                   FROM job_deferrals d JOIN invoice_jobs j ON j.id=d.job_id
+                   WHERE j.state='queued' ORDER BY d.deferred_at ASC, d.job_id ASC"""
+            )]
 
     def trace(self, execution, stage, **event):
         with closing(self._connect()) as db, db:
@@ -371,6 +429,7 @@ class InvoiceJobRepository:
             db.execute("DELETE FROM imported_receipts WHERE job_id=?", (job,))
             db.execute("DELETE FROM invoice_identity WHERE job_id=?", (job,))
             db.execute("DELETE FROM execution_events WHERE job=?", (job,))
+            db.execute("DELETE FROM job_deferrals WHERE job_id=?", (job,))
 
     def expire_portal_pdfs(self, cutoff: str) -> int:
         with closing(self._connect()) as db, db:
@@ -413,6 +472,7 @@ class InvoiceJobRepository:
                 (job_id, owner, fence, now, digest),
             ).rowcount
             if updated:
+                db.execute("DELETE FROM job_deferrals WHERE job_id=?", (job_id,))
                 db.execute(
                     """INSERT INTO demo_events (job_id,file_id,event)
                        SELECT job_id,file_id,'submission_intent' FROM demo_work WHERE job_id = ?""",
@@ -483,6 +543,8 @@ class InvoiceJobRepository:
                    WHERE id = ? AND owner = ? AND fence = ? AND state = 'submitting' AND lease_until > ?""",
                 (payload, request_id, cost_ngn, job_id, owner, fence, now),
             ).rowcount
+            if updated:
+                db.execute("DELETE FROM job_deferrals WHERE job_id=?", (job_id,))
             if updated and outcome is not None:
                 if identity:
                     matches = db.execute(
@@ -521,6 +583,8 @@ class InvoiceJobRepository:
                    WHERE id = ? AND owner = ? AND fence = ? AND state = 'submitting'""",
                 (job_id, owner, fence),
             ).rowcount
+            if updated:
+                db.execute("DELETE FROM job_deferrals WHERE job_id=?", (job_id,))
             if updated and outcome is not None:
                 db.execute("INSERT INTO processing_outcomes VALUES (?,?)", (job_id, json.dumps(outcome)))
             return updated == 1
@@ -554,6 +618,7 @@ class InvoiceJobRepository:
             ).fetchone()
             if row is None:
                 return False
+            db.execute("DELETE FROM job_deferrals WHERE job_id=?", (job_id,))
             insert_event(db, f"job:{job_id}:{row[0]}", "completed", job=job_id, once=True)
             return True
 

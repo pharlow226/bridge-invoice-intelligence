@@ -41,7 +41,7 @@ from app.processing_engine import ProcessingEngine
 from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag
 from app.scan_history import ScanHistory
-from app.usage_ledger import UsageLedger
+from app.usage_ledger import UsageLedger, sanitize_deferral
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_ORIGIN = "http://127.0.0.1:8766"
@@ -254,21 +254,97 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
 
     def configuration(session):
         runtime = worker_status()
-        return {"files": settings.max_files, "size": settings.max_file_bytes, "pages": settings.max_pages,
-                "daily": settings.daily_files, "concurrent": settings.max_concurrent,
-                "retention_hours": settings.retention_hours, "timezone": settings.timezone,
-                "worker_online": bool(runtime.get("online")),
-                "scheduler_enabled": bool(runtime.get("scheduler_enabled")),
-                "batch_enabled": bool(settings.batch_enabled and runtime.get("scheduler_enabled")
-                                      and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")),
-                "live_inference": bool(settings.live_inference and not usage.summary()["paused"]
-                                       and runtime["ready"])}
+        base = {
+            "files": settings.max_files, "size": settings.max_file_bytes, "pages": settings.max_pages,
+            "daily": settings.daily_files, "concurrent": settings.max_concurrent,
+            "retention_hours": settings.retention_hours, "timezone": settings.timezone,
+            "worker_online": bool(runtime.get("online")),
+            "scheduler_enabled": bool(runtime.get("scheduler_enabled")),
+            "batch_enabled": bool(settings.batch_enabled and runtime.get("scheduler_enabled")
+                                  and runtime.get("operations", {}).get("batch_submit", {}).get("enabled")),
+            "live_inference": bool(settings.live_inference and not usage.summary()["paused"]
+                                   and runtime["ready"]),
+        }
+        if session["role"] == "reviewer":
+            base.update({
+                "daily_budget_minor": settings.demo_daily_kobo,
+                "monthly_budget_minor": settings.demo_monthly_kobo,
+                "reservation_minor": settings.demo_reserve_kobo,
+            })
+        elif session["role"] == "admin":
+            base.update({
+                "admin_daily_budget_minor": settings.admin_daily_kobo,
+                "admin_monthly_budget_minor": settings.admin_monthly_kobo,
+                "admin_daily_submissions": settings.admin_daily_submissions,
+                "admin_max_concurrent": settings.admin_max_concurrent,
+                "admin_reservation_minor": settings.admin_reserve_kobo,
+                "global_daily_budget_minor": settings.global_daily_kobo,
+                "global_monthly_budget_minor": settings.global_monthly_kobo,
+                "global_max_concurrent": settings.global_max_concurrent,
+            })
+        return base
+
+    def workspace_deferrals(session):
+        raw = analytics(session, include_expired=False).deferrals()
+        return {job_id: sanitize_deferral(row, session["role"]) for job_id, row in raw.items()}
+
+    def reviewer_usage_view(session):
+        summary = usage.summary(session["email"], workspace=session["workspace"])
+        deferred = workspace_deferrals(session)
+        summary["deferred_jobs"] = len(deferred)
+        if deferred:
+            summary["deferral"] = next(iter(deferred.values()))
+        else:
+            denial = usage.check_admission(
+                workspace=session["workspace"], role="reviewer", mode="direct",
+            )
+            summary["deferral"] = (
+                denial.public_for("reviewer")
+                if denial is not None and denial.code != "INFERENCE_DISABLED"
+                else None
+            )
+        return summary
+
+    def admin_deferred_summary():
+        total = 0
+        admin_count = 0
+        reviewer_count = 0
+        by_reason = {}
+        seen_paths = set()
+        for account in accounts.workspaces():
+            role = account["role"]
+            shared = role == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
+            path = (Path(os.environ["DRIVE_STATE_FILE"]).with_suffix(".sqlite") if shared
+                    else root / account["workspace"] / "jobs.sqlite")
+            key = (role, str(path))
+            if key in seen_paths:
+                continue
+            seen_paths.add(key)
+            cutoff = None
+            if storage_factory is not None and role == "reviewer":
+                cutoff = (datetime.fromtimestamp(clock(), timezone.utc)
+                          - timedelta(hours=settings.retention_hours)).strftime("%Y-%m-%d %H:%M:%S")
+            counts = WorkspaceAnalytics(
+                path, shared=shared, cutoff=cutoff,
+                journal=Path(os.environ["DRIVE_STATE_FILE"]) if shared else None,
+            ).deferred_counts()
+            total += counts["total"]
+            if role == "admin":
+                admin_count += counts["total"]
+            else:
+                reviewer_count += counts["total"]
+            for reason_code, count in counts["by_reason"].items():
+                by_reason[reason_code] = by_reason.get(reason_code, 0) + count
+        return {
+            "total": total, "admin": admin_count, "reviewer": reviewer_count,
+            "by_reason": dict(sorted(by_reason.items())),
+        }
 
     @portal.get("/portal/config")
     def runtime_configuration(request: Request):
         session = identity(request)
         return {"limits": configuration(session),
-                "usage": usage.summary(session["email"]) if session["role"] == "reviewer" else None}
+                "usage": reviewer_usage_view(session) if session["role"] == "reviewer" else None}
 
     def dashboard_documents(session, repository):
         records = repository.portal_documents()
@@ -285,15 +361,22 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
               source: str = "", view: str = ""):
         session = identity(request)
         records = analytics(session, include_expired=True).inventory()
+        deferred_map = workspace_deferrals(session)
         counts = {key: 0 for key in ("queued", "claimed", "submitting", "uncertain", "extracted", "routed")}
         known_costs = []
         for record in records:
-            if expired(session, record):
+            is_expired = expired(session, record)
+            if is_expired:
                 record["filename"] = "Expired document"
                 for field in ("destination", "invoice_number", "supplier_name", "invoice_date",
                               "due_date", "currency", "amount"):
                     record[field] = None
                 record["duplicate_sightings"] = 0
+                record["deferral"] = None
+            else:
+                record["deferral"] = (
+                    deferred_map.get(record["job_id"]) if record["state"] == "queued" else None
+                )
             del record["first_received"]
             record["total"] = record.pop("amount")
             counts[record["state"]] += 1
@@ -322,7 +405,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "duplicate_sightings": sum(row["duplicate_sightings"] for row in records),
                 "total": len(visible), "records": visible[max(0, offset):max(0, offset) + 25],
                 "limits": configuration(session),
-                "usage": usage.summary(session["email"]) if session["role"] == "reviewer" else None}
+                "usage": reviewer_usage_view(session) if session["role"] == "reviewer" else None}
 
     def check_trace_retention(repo, session, job=None, rows=()):
         if not storage_factory or session["role"] != "reviewer":
@@ -563,7 +646,12 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         if outcome and outcome.pop("provider_error", None):
             outcome["message"] = ("Processing could not finish. Check back later or contact the administrator. "
                                   "The original submission will not be retried automatically.")
-        document["interpretation"] = interpret_invoice(outcome, document["state"], document.get("mode"))
+        deferral = (sanitize_deferral(repository.deferral(document["job_id"]), session["role"])
+                    if document["state"] == "queued" else None)
+        document["deferral"] = deferral
+        document["interpretation"] = interpret_invoice(
+            outcome, document["state"], document.get("mode"), deferral=deferral,
+        )
         history = analytics(session).intake_history(document["job_id"])
         view = document["interpretation"]
         view["intake_history"] = history
@@ -732,9 +820,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def operations(request: Request):
         session = identity(request, admin=True)
         runtime = worker_status()
+        summary = usage.summary()
         return {"runtime": runtime, "requests": requests.recent(session["workspace"]),
                 "manual_enabled": flag(os.environ, "MANUAL_TRIGGER_ENABLED"),
-                "actions": ACTIONS, "active_jobs": usage.summary()["active"], "timezone": settings.timezone}
+                "actions": ACTIONS, "active_jobs": summary["active"],
+                "global_active_jobs": summary["global_active"],
+                "global_max_concurrent": settings.global_max_concurrent,
+                "timezone": settings.timezone}
 
     @portal.post("/portal/admin/operations/{action}", status_code=202)
     def request_operation(request: Request, action: str):
@@ -786,7 +878,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         except ValueError:
             raise HTTPException(422, "Invalid expenditure period.") from None
         return {"control": {"paused": usage.summary()["paused"]}, "currency": "NGN", **expenditure,
-                "usage_breakdown": usage_breakdown(expenditure["expenditure"])}
+                "usage_breakdown": usage_breakdown(expenditure["expenditure"]),
+                "protection": usage.protection_snapshot(deferred=admin_deferred_summary())}
 
     @portal.get("/portal/admin/wekoya-account")
     def wekoya_account(request: Request):

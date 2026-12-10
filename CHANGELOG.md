@@ -4,6 +4,7 @@
 
 ### 2026-12-10
 
+- Implement atomic global and per-role expenditure safeguards (`₦100`/`₦1,000` global, `₦50`/`₦500` administrator, `₦35`/`₦350` reviewer, `₦7` per-item reservation) and cross-role concurrency protection (`1` global concurrent invoice inference item) across direct and native batch inference in `usage.sqlite`. Add deferred-job tracking (`job_deferrals`) with anti-spam events, pre-execution rejection reservation release, dual-role restart recovery, WAT rollover commitment protection, administrator **Expenditure Protection** UI, strictly workspace-scoped reviewer expenditure allowances with sanitized `PLATFORM_CAPACITY` deferrals, updated Compose and 79-assignment Coolify profiles, and 34 new regression/concurrency tests (220 total passing locally, zero live requests).
 - Distinguish internal Drive transfers, genuine duplicate submissions and routine rechecks across intake reporting. Show per-file duplicate outcomes and preserve canonical job links in mixed uploads.
 - Record hosted acceptance of the expenditure release and the verified 87-kobo reconciliation.
 

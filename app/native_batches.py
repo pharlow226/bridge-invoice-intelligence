@@ -56,26 +56,44 @@ class NativeBatches:
         self.url = bridge.url.removesuffix("/chat/completions") + "/batches"
         self.headers = {"Authorization": "Bearer " + bridge.api_key}
         with closing(self.connect()) as db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
 
     def connect(self):
-        db = sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path, timeout=30)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA busy_timeout=30000")
         return db
 
+    def _record_deferral(self, jobs, job_id, denial, role):
+        jobs.record_deferral(
+            job_id, code=denial.reason_code, scope=denial.scope, reason=str(denial),
+            now=int(self.clock()), mode="batch", trace_code=denial.trace_code_for(role),
+        )
+
     def submit(self, account, jobs, candidates):
-        """Reserve per item and save the entire submission intent before the POST."""
+        """Atomically reserve the full batch commitment and save intent before POST."""
         if not candidates:
             return None
+        role = account["role"]
+        workspace = account["workspace"]
         local = uuid4().hex
-        requested = []
-        items = {}
-        digests = {}
+        prepared = []
+        seen = set()
         size = 0
+        preflight = self.usage.check_admission(workspace=workspace, role=role, mode="batch", count=1)
+        if preflight is not None:
+            for job, _ in islice(candidates, 2000):
+                if job not in seen:
+                    seen.add(job)
+                    self._record_deferral(jobs, job, preflight, role)
+            return None
+
         for job, document in islice(candidates, 2000):
             key = str(job)
-            if key in items:
+            if key in seen:
                 continue
+            seen.add(key)
             digest = hashlib.sha256(document).hexdigest()
             if jobs.job_for_digest(digest) != job:
                 continue
@@ -97,31 +115,50 @@ class NativeBatches:
                        metadata={"mode": "batch", "queue_wait_ms":
                                  max(0, stamp() - queued_at) if queued_at is not None else None})
             jobs.trace(execution, "batch_prepare", job=job, started=started, once=True)
-            attempt = f"{local}:{job}" if account["role"] == "reviewer" else None
-            if account["role"] == "admin":
-                attempt = f"admin:{account['workspace']}:{job}:{local}"
-            if attempt:
-                try:
-                    self.usage.reserve(attempt=attempt, workspace=account["workspace"], account=account["email"],
-                                       job=job, model=self.bridge.model,
-                                       source=jobs.first_source(job) or "portal", mode="batch")
-                except AdmissionDenied as error:
-                    jobs.trace(execution, "quota", job=job, code=error.code, status="skipped", once=True)
-                    jobs.release_claim(job, local, fence)
-                    break
-                jobs.trace(execution, "quota", job=job, once=True)
-            items[key] = {"fence": fence, "attempt": attempt}
-            digests[key] = digest
-            requested.append(request)
-        if not requested:
+            attempt = (f"admin:{workspace}:{job}:{local}" if role == "admin" else f"{local}:{job}")
+            prepared.append({
+                "key": key, "job": job, "fence": fence, "attempt": attempt,
+                "source": jobs.first_source(job) or "portal", "digest": digest,
+                "request": request, "execution": execution,
+            })
+        if not prepared:
             return None
+
+        try:
+            admitted, deferred, deferred_denial, duplicates = self.usage.reserve_batch(
+                prepared, role=role, workspace=workspace, account=account["email"],
+                model=self.bridge.model, mode="batch", allow_partial=True,
+            )
+        except AdmissionDenied as error:
+            for entry in prepared:
+                jobs.release_claim(entry["job"], local, entry["fence"])
+                if error.code != "DUPLICATE_ATTEMPT":
+                    self._record_deferral(jobs, entry["job"], error, role)
+            return None
+
+        for entry in duplicates:
+            jobs.release_claim(entry["job"], local, entry["fence"])
+        for entry in deferred:
+            jobs.release_claim(entry["job"], local, entry["fence"])
+            if deferred_denial is not None:
+                self._record_deferral(jobs, entry["job"], deferred_denial, role)
+
+        items = {}
+        digests = {}
+        requested = []
+        for entry in admitted:
+            jobs.trace(entry["execution"], "quota", job=entry["job"], once=True)
+            items[entry["key"]] = {"fence": entry["fence"], "attempt": entry["attempt"]}
+            digests[entry["key"]] = entry["digest"]
+            requested.append(entry["request"])
+
         with closing(self.connect()) as db, db:
             db.execute("INSERT INTO native_batches VALUES (?,NULL,?,?,?,'intent',?)",
-                       (local, account["workspace"], account["email"], account["role"], json.dumps(items)))
+                       (local, workspace, account["email"], role, json.dumps(items)))
         for key, binding in items.items():
             if not jobs.start_submission(int(key), local, binding["fence"], int(self.clock()), digest=digests[key]):
-                for job, pending in items.items():
-                    if jobs.cancel_unsent_batch_item(int(job), local, pending["fence"]) and pending["attempt"]:
+                for job_key, pending in items.items():
+                    if jobs.cancel_unsent_batch_item(int(job_key), local, pending["fence"]) and pending["attempt"]:
                         self.usage.change_pending(pending["attempt"], uncertain=False)
                 self._mark(local, "cancelled")
                 return None
@@ -136,10 +173,11 @@ class NativeBatches:
             if not isinstance(remote, str) or not REMOTE_ID.fullmatch(remote):
                 raise ValueError("Unrecognized batch identifier")
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
-            code = ("INSUFFICIENT_CREDITS" if isinstance(error, httpx.HTTPStatusError)
-                    and error.response.status_code == 402 else "UNCERTAIN_API_SUBMISSION")
-            self._quarantine(jobs, local, items, code=code)
-            self._mark(local, "uncertain")
+            status_code = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+            code = "INSUFFICIENT_CREDITS" if status_code == 402 else "UNCERTAIN_API_SUBMISSION"
+            pre_execution_rejected = status_code in {400, 401, 402, 403, 422, 429}
+            self._quarantine(jobs, local, items, code=code, pre_execution_rejected=pre_execution_rejected)
+            self._mark(local, "rejected" if pre_execution_rejected else "uncertain")
             return None
         with closing(self.connect()) as db, db:
             db.execute("UPDATE native_batches SET remote_id=?,state='active' WHERE local_id=?", (remote, local))
@@ -192,8 +230,21 @@ class NativeBatches:
         for batch in interrupted:
             jobs = workspace_jobs.get(batch["workspace"])
             if jobs is not None:
-                self._quarantine(jobs, batch["local_id"], json.loads(batch["jobs_json"]))
-                self._mark(batch["local_id"], "uncertain")
+                saved = json.loads(batch["jobs_json"])
+                unsent = {}
+                ambiguous = {}
+                for job_key, binding in saved.items():
+                    summary = jobs.trace_summary(int(job_key))
+                    if summary and summary["state"] == "claimed":
+                        unsent[job_key] = binding
+                    else:
+                        ambiguous[job_key] = binding
+                for job_key, binding in unsent.items():
+                    if jobs.cancel_unsent_batch_item(int(job_key), batch["local_id"], binding["fence"]) and binding["attempt"]:
+                        self.usage.change_pending(binding["attempt"], uncertain=False)
+                if ambiguous:
+                    self._quarantine(jobs, batch["local_id"], ambiguous)
+                self._mark(batch["local_id"], "cancelled" if unsent and not ambiguous else "uncertain")
         completed = 0
         for batch in batches:
             jobs = workspace_jobs.get(batch["workspace"])
@@ -209,19 +260,22 @@ class NativeBatches:
             if not terminal:
                 continue
             results = self.bridge.client.get(url + "/results", headers=self.headers, timeout=60, follow_redirects=False)
-            results.raise_for_status()
             saved = json.loads(batch["jobs_json"])
             items = {}
-            for line in results.text.splitlines():
-                if not line.strip():
-                    continue
-                item = json.loads(line, parse_float=Decimal)
-                if not isinstance(item, dict):
-                    raise ValueError("Invalid native batch result")
-                key = item["custom_id"]
-                if key not in saved or (key in items and item != items[key]):
-                    raise ValueError("Native batch result identity did not match the persisted intent")
-                items[key] = item
+            if results.status_code == 404 and status.get("status") != "completed":
+                pass
+            else:
+                results.raise_for_status()
+                for line in results.text.splitlines():
+                    if not line.strip():
+                        continue
+                    item = json.loads(line, parse_float=Decimal)
+                    if not isinstance(item, dict):
+                        raise ValueError("Invalid native batch result")
+                    key = item["custom_id"]
+                    if key not in saved or (key in items and item != items[key]):
+                        raise ValueError("Native batch result identity did not match the persisted intent")
+                    items[key] = item
             amount = single_item_charge(status, batch["remote_id"]) if len(saved) == 1 else None
             for key, binding in saved.items():
                 self._settle(batch, jobs, int(key), binding, items.get(key), route=route, batch_charge=amount)
@@ -229,10 +283,12 @@ class NativeBatches:
             completed += 1
         return completed
 
-    def _quarantine(self, jobs, local, items, *, code="UNCERTAIN_API_SUBMISSION"):
+    def _quarantine(self, jobs, local, items, *, code="UNCERTAIN_API_SUBMISSION", pre_execution_rejected=False):
         for job, binding in items.items():
             outcome = {"quarantined": True, "reason_codes": ["UNCERTAIN_API_SUBMISSION"],
-                       "provider_error": "batch_acceptance_unknown"}
+                       "provider_error": "batch_rejected" if pre_execution_rejected else "batch_acceptance_unknown"}
+            if pre_execution_rejected:
+                outcome["rejected_before_billing"] = True
             attempt = binding["attempt"]
             if attempt:
                 outcome["billing_attempt"] = attempt
@@ -240,12 +296,13 @@ class NativeBatches:
                        code=code, once=True)
             jobs.quarantine_submission(int(job), local, binding["fence"], outcome=outcome)
             if attempt:
-                self.usage.change_pending(attempt, uncertain=True)
+                self.usage.change_pending(attempt, uncertain=not pre_execution_rejected)
 
     def _settle(self, batch, jobs, job, binding, item, *, route=None, batch_charge=None):
         engine = ProcessingEngine(jobs, lambda: int(self.clock()))
         attempt = binding["attempt"]
-        admission = (ReviewerAdmission(self.usage, attempt, batch["workspace"], batch["account"], "portal")
+        admission = (ReviewerAdmission(self.usage, attempt, batch["workspace"], batch["account"], "portal",
+                                       role=batch["role"])
                      if attempt else None)
         response = item.get("response") if item else None
         response = response if isinstance(response, dict) else {}

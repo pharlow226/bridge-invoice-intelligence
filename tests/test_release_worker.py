@@ -124,7 +124,7 @@ def test_gmail_provenance_resume_and_dedup(tmp_path):
 
 def test_native_batch_restarts_and_handles_partial_results(tmp_path):
     clock = lambda: 100
-    settings = RuntimeSettings(live_inference=True, batch_enabled=True, max_concurrent=2)
+    settings = RuntimeSettings(live_inference=True, batch_enabled=True, max_concurrent=2, global_max_concurrent=2)
     usage = UsageLedger(tmp_path / "usage.sqlite", settings, clock)
     jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
     first, _ = jobs.register_document("portal", "a", "1", PDF)
@@ -200,7 +200,7 @@ def test_direct_and_batch_use_same_daily_quota(tmp_path):
         ledger.reserve(attempt=f"id-{job}", workspace="demo", account="account",
                        job=job, source="portal", model="demo", mode=mode)
     reserve(1, "direct")
-    ledger.record_response("id-1", {"request_id": "id", "cost_ngn": "1234.56"})
+    ledger.record_response("id-1", {"request_id": "id", "cost_ngn": "1.50"})
     try:
         reserve(2, "batch")
     except AdmissionDenied as denied:

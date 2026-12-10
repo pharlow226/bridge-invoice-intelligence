@@ -153,12 +153,19 @@ class DemoRun:
         with self.journal.locked() as state:
             return len(self._collect(self._folders(state), scheduled_at, eligible_file_ids, enqueue_mode=mode))
 
+    def _record_deferral(self, job_id, denial, *, mode="direct"):
+        public = denial.public_for("admin")
+        self.jobs.record_deferral(
+            job_id, code=public["code"], scope=public["scope"], reason=public["message"],
+            now=int(self.clock()), mode=mode, trace_code=denial.trace_code_for("admin"),
+        )
+
     def drain(self, bridge):
         with self.journal.locked() as state:
             folders = self._folders(state)
             self.jobs.recover_expired(self.clock())
             if self.usage is not None:
-                self.usage.recover_admin(self.admin_workspace, self.jobs)
+                self.usage.recover_workspace(self.admin_workspace, self.jobs, role="admin")
             processed = 0
             failed = False
             for row in self.jobs.demo_snapshot()["jobs"]:
@@ -171,6 +178,14 @@ class DemoRun:
                         self._record_usage(job, outcome)
                         self._route(folders, job, row["file_id"], row["sha256"], outcome["decision"]["folder"])
                     elif row["state"] == "queued":
+                        if self.usage is not None:
+                            denial = self.usage.check_admission(
+                                workspace=self.admin_workspace, role="admin", mode="direct", job=job,
+                            )
+                            if denial is not None:
+                                if denial.code != "DUPLICATE_ATTEMPT":
+                                    self._record_deferral(job, denial, mode="direct")
+                                continue
                         processed += bool(self._process(
                             folders, row["file_id"], row["sha256"], uuid4().hex, bridge,
                             portal_upload=self.jobs.first_source(job) == "portal",
@@ -186,9 +201,20 @@ class DemoRun:
     def batch_candidates(self):
         with self.journal.locked() as state:
             folders = self._folders(state)
-            for row in self.jobs.demo_snapshot()["jobs"]:
-                if row["mode"] != "batch" or row["state"] != "queued" or not row["file_id"]:
-                    continue
+            queued = [row for row in self.jobs.demo_snapshot()["jobs"]
+                      if row["mode"] == "batch" and row["state"] == "queued" and row["file_id"]]
+            if not queued:
+                return
+            if self.usage is not None:
+                denial = self.usage.check_admission(
+                    workspace=self.admin_workspace, role="admin", mode="batch",
+                )
+                if denial is not None:
+                    for row in queued:
+                        if denial.code != "DUPLICATE_ATTEMPT":
+                            self._record_deferral(row["id"], denial, mode="batch")
+                    return
+            for row in queued:
                 file_id = row["file_id"]
                 try:
                     _, _, digest = self._document(file_id, (folders[INBOX], folders[PROCESSING]))
@@ -269,12 +295,15 @@ class DemoRun:
         if self.usage is not None:
             workspace = self.admin_workspace
             admission = ReviewerAdmission(self.usage, f"admin:{workspace}:{job_id}:{owner}", workspace,
-                                          self.admin_account, self.jobs.first_source(job_id) or "drive")
+                                          self.admin_account, self.jobs.first_source(job_id) or "drive",
+                                          role="admin")
         try:
             outcome = self.engine.submit(job_id, owner, fence, document, bridge, admission=admission)
-        except AdmissionDenied:
+        except AdmissionDenied as error:
             self.jobs.release_claim(job_id, owner, fence)
-            return
+            if error.code != "DUPLICATE_ATTEMPT":
+                self._record_deferral(job_id, error, mode="direct")
+            return False
         if outcome.get("quarantined"):
             self.jobs.demo_event(job_id, file_id, "bridge_" + outcome["provider_error"])
             return

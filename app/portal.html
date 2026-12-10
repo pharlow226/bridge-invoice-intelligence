@@ -90,9 +90,10 @@ main:not(:has(#workspace:not([hidden]))) #workspaceTitle {text-align:center;marg
 .invoice-facts div {padding:9px 10px}
 dt {color:var(--muted);font-size:.8rem} dd {margin:0;font-weight:650}
 .table-wrap {overflow-x:auto}
-#overviewExpenditure,#usageCards {margin-bottom:14px}
-#overviewExpenditure caption,#usageCards caption {text-align:left}
-#overviewExpenditure tr>:nth-child(n+2),#usageCards tr>:nth-child(n+2) {text-align:right;font-variant-numeric:tabular-nums}
+#overviewExpenditure,#usageCards,#protectionTable {margin-bottom:14px}
+#overviewExpenditure caption,#usageCards caption,#protectionTable caption {text-align:left}
+#overviewExpenditure tr>:nth-child(n+2),#usageCards tr>:nth-child(n+2),#protectionTable tr>:nth-child(n+2) {text-align:right;font-variant-numeric:tabular-nums}
+.deferral-notice {background:#fffbeb;border:1px solid #f5d48d;border-radius:var(--radius);padding:10px 12px;color:#754b06;font-size:.9rem;margin:8px 0}
 table {border-collapse:collapse;width:100%}
 td,th {text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
 th {background:var(--canvas);font-weight:650;font-size:.82rem}
@@ -265,6 +266,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <div id="invoiceMetrics" class="analytics-grid"></div>
 <div id="overviewExpenditure" hidden></div>
 <div id="dailyAllowance" class="dashboard-block" hidden><h3>Daily document allowance</h3><p id="allowanceValues"></p><progress id="allowanceProgress" aria-label="Daily documents used"></progress><p id="allowanceReset"></p></div>
+<div id="reviewerBudget" class="dashboard-block" hidden><h3>Workspace expenditure allowance</h3><div id="reviewerBudgetMetrics" class="analytics-grid"></div><p id="reviewerDeferral" class="deferral-notice" role="status" hidden></p><p id="reviewerBudgetReset" class="muted"></p></div>
 <div class="dashboard-grid"><div class="dashboard-block"><h3>Processing outcomes</h3><p class="muted">Recorded outcomes for invoices available in this workspace</p><div id="pageOutcomeMetrics" class="analytics-grid"></div></div>
 <div class="dashboard-block"><h3>Ingestion activity</h3><p class="muted">Unique invoices by original intake channel</p><div id="ingestionMetrics" class="analytics-grid"></div></div></div>
 <div id="reviewerOverview" class="dashboard-block"><h3>Recent invoice activity</h3><ul id="reviewerRecent" class="recent-invoices"></ul><a id="reviewerReviewAction" href="#invoicePanel">View invoices needing attention</a></div>
@@ -320,6 +322,14 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>From <input name="start" type="date"></label><label>Through <input name="end" type="date"></label>
 <button>Filter expenditure</button>
 </form><div id="usageCards"></div><p id="usageSummary"></p><h3>By processing mode</h3><ul id="channels"></ul><h3>By model, channel and role</h3><ul id="expenditure"></ul>
+<section id="expenditureProtection" class="dashboard-block" aria-labelledby="expenditureProtectionHeading">
+<h3 id="expenditureProtectionHeading">Expenditure Protection</h3>
+<p id="protectionScope" class="muted"></p>
+<div id="protectionMetrics" class="analytics-grid"></div>
+<div id="protectionTable"></div>
+<p id="protectionEvidence" class="muted"></p>
+<p id="protectionNote" class="muted"></p>
+</section>
 <section id="wekoyaAccount" class="dashboard-block" aria-labelledby="wekoyaAccountHeading">
 <h3 id="wekoyaAccountHeading">Wekoya Account</h3>
 <p id="wekoyaAccountStatus" role="status"></p><p id="wekoyaAccountPeriod"></p>
@@ -479,7 +489,7 @@ function renderInvoice(data){
   const view=data.interpretation, invoice=view.invoice, result=find("businessDetails");
   find("detailTitle").textContent=invoiceLabel({...invoice,filename:data.filename});
   find("invoiceTechnical").open=false;
-  const status=element("p",view.status);status.className="report-status";status.dataset.tone=view.status==="Processed"?"good":view.status==="Needs review"?"review":view.status==="Processing failed"?"failed":"neutral";
+  const status=element("p",view.status);status.className="report-status";status.dataset.tone=view.status==="Processed"?"good":(view.status==="Needs review"||view.status==="Processing deferred")?"review":view.status==="Processing failed"?"failed":"neutral";
   result.replaceChildren(status);
   if(view.invoice_amount){
     const amount=element("p",formatMoney(invoice.total,invoice.currency));amount.className="report-amount";
@@ -590,6 +600,7 @@ function ledgerMetrics(rows){
 }
 function reviewerStatus(record){
   if(record.destination)return destinations[record.destination]||states[record.state];
+  if(record.state==="queued"&&record.deferral)return "Deferred";
   if(record.mode==="batch"){
     return {queued:"Waiting for scheduled processing",claimed:"Preparing scheduled submission",
       submitting:"Scheduled submission in progress",extracted:"Processing results"}[record.state]||states[record.state];
@@ -607,20 +618,46 @@ function showReviewerView(view){
   if(!panel.hidden)renderReviewerPanel();
   else reviewerPanelKey="";
 }
+function reviewerAllowanceCards(usage,limits){
+  if(!usage)return [];
+  return [
+    ["Daily expenditure remaining",naira(usage.daily_remaining_minor),"Of "+naira(usage.daily_budget_minor)+" daily workspace allowance."],
+    ["Monthly expenditure remaining",naira(usage.monthly_remaining_minor),"Of "+naira(usage.monthly_budget_minor)+" monthly workspace allowance."],
+    ["Reported today / month",naira(usage.daily_reported_minor)+" / "+naira(usage.monthly_reported_minor),"Actual workspace charges in current WAT period."],
+    ["Outstanding reservations",naira(usage.outstanding_reservations_minor),
+      usage.unresolved_commitments_minor?"Unresolved commitments: "+naira(usage.unresolved_commitments_minor):"Pending active inference holds."],
+    ["Remaining upload quota",usage.remaining_documents+" / "+(limits?.daily??0),
+      (usage.active||0)+" active · "+(usage.deferred_jobs||0)+" deferred"],
+  ];
+}
 function renderReviewerPanel(){
   if(!reviewerState)return;
-  const totals=analyticsSnapshot?.totals;
-  const key=JSON.stringify([reviewerView,totals,reviewerLedger]);
+  const totals=analyticsSnapshot?.totals, u=reviewerState.usage;
+  const key=JSON.stringify([reviewerView,totals,reviewerLedger,u]);
   if(key===reviewerPanelKey)return;
   reviewerPanelKey=key;
   const body=find("reviewerPanelBody"), cards=element("div","");
   cards.className="analytics-grid";
   find("reviewerPanelTitle").textContent=reviewerLabels[reviewerView];
-  body.replaceChildren(cards);
+  body.replaceChildren();
   if(reviewerView==="analytics"){
+    body.append(cards);
     renderMetrics(cards,businessMetrics(totals));
     return;
   }
+  if(u){
+    const allowanceBlock=element("div","");allowanceBlock.className="dashboard-block";
+    allowanceBlock.append(element("h3","Workspace expenditure allowance"));
+    const budgetCards=element("div","");budgetCards.className="analytics-grid";
+    renderMetrics(budgetCards,reviewerAllowanceCards(u,reviewerState.limits));
+    allowanceBlock.append(budgetCards);
+    if(u.deferral?.message){
+      const note=element("p",u.deferral.message);note.className="deferral-notice";note.setAttribute("role","status");
+      allowanceBlock.append(note);
+    }
+    body.append(allowanceBlock);
+  }
+  body.append(cards);
   renderMetrics(cards,ledgerMetrics(reviewerLedger));
   appendHistoryTable(body,"Recorded usage by model and mode",["Model","Mode","Items","Tokens","Wekoya Processing Cost","Estimated Processing Cost","Awaiting Cost Confirmation"],
     reviewerLedger.map(row=>[row.model,row.mode,row.known_requests,row.total_tokens?.toLocaleString("en-NG"),naira(row.reported_minor),
@@ -1013,6 +1050,11 @@ function clearPrivateView(){
   find("pageOutcomeMetrics").replaceChildren();
   find("ingestionMetrics").replaceChildren();
   find("usageCards").replaceChildren();
+  find("protectionScope").textContent=find("protectionEvidence").textContent=find("protectionNote").textContent="";
+  find("protectionMetrics").replaceChildren();find("protectionTable").replaceChildren();
+  find("reviewerBudget").hidden=true;find("reviewerBudgetMetrics").replaceChildren();
+  find("reviewerDeferral").hidden=true;find("reviewerDeferral").textContent="";
+  find("reviewerBudgetReset").textContent="";
   accountLoadedAt=0;
   find("wekoyaAccountStatus").textContent=find("wekoyaAccountPeriod").textContent="";
   find("wekoyaAccountMetrics").replaceChildren();
@@ -1039,6 +1081,53 @@ function formatMoney(value,currency){
   return new Intl.NumberFormat("en-NG",options).format(value);
 }
 const naira=minor=>minor==null?"Unavailable":formatMoney(minor/100,"NGN");
+function renderExpenditureProtection(protection){
+  const metrics=find("protectionMetrics"), table=find("protectionTable");
+  table.replaceChildren();metrics.replaceChildren();
+  if(!protection){
+    find("protectionScope").textContent=find("protectionEvidence").textContent=find("protectionNote").textContent="";
+    return;
+  }
+  const g=protection.global, admin=protection.roles.admin, reviewer=protection.roles.reviewer;
+  const def=protection.deferred||{total:0,admin:0,reviewer:0,by_reason:{}};
+  const ev=protection.evidence||{};
+  const resetText=protection.day_resets_at?runtimeTime(Date.parse(protection.day_resets_at)/1000,protection.timezone):"Unavailable";
+  find("protectionScope").textContent=`WAT period ${protection.day} (month ${protection.month}) · Daily reset ${resetText} · Concurrency measured per invoice inference item.`;
+  renderMetrics(metrics,[
+    ["Global daily limit",naira(g.daily_limit_minor),"Remaining admission allowance: "+naira(g.daily_remaining_minor)],
+    ["Global monthly limit",naira(g.monthly_limit_minor),"Remaining admission allowance: "+naira(g.monthly_remaining_minor)],
+    ["Global concurrency",`${g.active_slots} / ${g.max_concurrent}`,`${g.reserved_slots} reserved · ${g.uncertain_slots} uncertain`],
+    ["Deferred jobs",def.total,`Administrator ${def.admin} · Reviewer ${def.reviewer}`],
+  ]);
+  appendHistoryTable(table,"Application expenditure safeguards · current WAT period",
+    ["Scope","Daily limit","Monthly limit","Reported today","Reported month","Outstanding reservations","Unresolved commitments","Remaining today","Remaining month"],
+    [
+      ["Global platform",naira(g.daily_limit_minor),naira(g.monthly_limit_minor),
+        naira(g.daily_reported_minor),naira(g.monthly_reported_minor),
+        naira(g.outstanding_reservations_minor),naira(g.unresolved_commitments_minor),
+        naira(g.daily_remaining_minor),naira(g.monthly_remaining_minor)],
+      [`Administrator (${admin.submissions_today}/${admin.daily_submission_limit} today)`,
+        naira(admin.daily_limit_minor),naira(admin.monthly_limit_minor),
+        naira(admin.daily_reported_minor),naira(admin.monthly_reported_minor),
+        naira(admin.outstanding_reservations_minor),naira(admin.unresolved_commitments_minor),
+        naira(admin.effective_daily_remaining_minor),naira(admin.effective_monthly_remaining_minor)],
+      [`Reviewer (${reviewer.submissions_today} today · ${reviewer.daily_upload_limit}/workspace)`,
+        naira(reviewer.daily_limit_minor),naira(reviewer.monthly_limit_minor),
+        naira(reviewer.daily_reported_minor),naira(reviewer.monthly_reported_minor),
+        naira(reviewer.outstanding_reservations_minor),naira(reviewer.unresolved_commitments_minor),
+        naira(reviewer.effective_daily_remaining_minor),naira(reviewer.effective_monthly_remaining_minor)],
+    ]);
+  const reasons=Object.entries(def.by_reason||{}).map(([code,count])=>code.replaceAll("_"," ").toLowerCase()+": "+count).join(", ");
+  find("protectionEvidence").textContent=[
+    `Settlement evidence: ${ev.settled_attempts??0} settled (${ev.priced_attempts??0} priced, ${ev.unpriced_attempts??0} unpriced)`,
+    `Active reservations: ${ev.reserved_attempts??0}`,
+    `Uncertain holds: ${ev.uncertain_attempts??0}`,
+    `Released holds: ${ev.released_attempts??0}`,
+    `Audited batch settlements: ${ev.batch_audit_records??0}`,
+    reasons?"Deferred reasons: "+reasons:"",
+  ].filter(Boolean).join(" · ");
+  find("protectionNote").textContent=protection.policy_note||"";
+}
 async function loadWekoyaAccount(){
   if(Date.now()-accountLoadedAt<60000)return;
   const generation=viewGeneration;
@@ -1075,6 +1164,7 @@ async function loadUsage(){
   find("usageSummary").textContent=`Average reported cost per priced document: ${naira(t.average_reported_minor)} · Average latency: ${latency} · Input tokens: ${availability(platform.input_tokens?.toLocaleString("en-NG"))} · Output tokens: ${availability(platform.output_tokens?.toLocaleString("en-NG"))}`;
   usageRows=data.expenditure;
   renderUsageBreakdown(find("usageCards"),"Bridge expenditure · selected filters",data.usage_breakdown);
+  renderExpenditureProtection(data.protection);
   const batch=usageRows.filter(row=>row.mode==="batch"), direct=usageRows.filter(row=>row.mode==="direct");
   find("channels").replaceChildren(...[["Direct",direct],["Native batch",batch]].map(([label,rows])=>
     element("li",label+" · "+(ledgerAggregate(rows,"known_requests")??0)+" items · Reported "+
@@ -1098,7 +1188,7 @@ async function loadOperations(){
   renderChannelTab();
   const runtime=data.runtime;
   const time=seconds=>runtimeTime(seconds,data.timezone);
-  find("settings").textContent=`${runtime.online?"Worker online":"Worker offline"} · Scheduler ${runtime.scheduler_enabled?"enabled":"disabled or unavailable"} · Last heartbeat: ${time(runtime.heartbeat)} · Active reviewer attempts: ${data.active_jobs}`;
+  find("settings").textContent=`${runtime.online?"Worker online":"Worker offline"} · Scheduler ${runtime.scheduler_enabled?"enabled":"disabled or unavailable"} · Last heartbeat: ${time(runtime.heartbeat)} · Global active inference slots: ${data.global_active_jobs??0}/${data.global_max_concurrent??1} · Active reviewer attempts: ${data.active_jobs}`;
   find("integrationAvailability").replaceChildren(...[["drive","Google Drive"],["gmail","Gmail"]].map(([key,label])=>{
     const enabled=runtime.operations?.[key]?.enabled;
     return element("li",label+" · "+(!runtime.online||enabled==null?"Availability unconfirmed":enabled?"Enabled":"Disabled"));
@@ -1221,26 +1311,38 @@ async function load({background=false}={}){
     ?"Eligible uploads wait in the queue until a slot is available."
     :"Live inference is temporarily unavailable. Uploads stay queued and existing results remain accessible.";
   const reset=state.usage?.resets_at?runtimeTime(Date.parse(state.usage.resets_at)/1000,state.limits.timezone):"Unavailable";
+  const monthReset=state.usage?.month_resets_at?runtimeTime(Date.parse(state.usage.month_resets_at)/1000,state.limits.timezone):"Unavailable";
   find("dailyAllowance").hidden=!state.usage;
+  find("reviewerBudget").hidden=!state.usage;
   if(state.usage){
     find("allowanceValues").textContent=state.usage.documents_today+" used · "+state.usage.remaining_documents+" remaining";
     find("allowanceProgress").max=state.limits.daily||1;
     find("allowanceProgress").value=state.usage.documents_today;
     find("allowanceReset").textContent="Resets "+reset;
+    renderMetrics(find("reviewerBudgetMetrics"),reviewerAllowanceCards(state.usage,state.limits));
+    const deferralNote=find("reviewerDeferral");
+    deferralNote.hidden=!state.usage.deferral?.message;
+    deferralNote.textContent=state.usage.deferral?.message||"";
+    find("reviewerBudgetReset").textContent=`Daily reset: ${reset} · Monthly reset: ${monthReset}`;
   }
-  const quota = state.usage?.remaining_documents === 0
+  const quota = state.usage?.deferral?.message
+    ? " " + state.usage.deferral.message
+    : state.usage?.remaining_documents === 0
     ? " Daily allowance reached. Existing results remain available and queued items can proceed after reset." : "";
   find("allowance").textContent=service+quota;
   find("uploadAllowance").textContent=state.usage
-    ?state.usage.remaining_documents+" of "+state.limits.daily+" documents remaining today. Reset: "+reset+".":"";
+    ? `${state.usage.remaining_documents} of ${state.limits.daily} documents remaining today · Daily expenditure remaining: ${naira(state.usage.daily_remaining_minor)} · Reset: ${reset}.`:"";
   if(!find("reviewerPanel").hidden)renderReviewerPanel();
   if(!background||recordsChanged) {
     find("records").replaceChildren(...state.records.map(record=>{
     const row=element("tr","");
     row.dataset.recordSource=recordSource(record);
-    const badge=element("span",workspaceRole==="reviewer"?reviewerStatus(record):destinations[record.destination]||states[record.state]);badge.className="state-badge";
+    const label=workspaceRole==="reviewer"?reviewerStatus(record)
+      :destinations[record.destination]||(record.state==="queued"&&record.deferral?"Deferred":states[record.state]);
+    const badge=element("span",label);badge.className="state-badge";
+    if(record.state==="queued"&&record.deferral?.message)badge.title=record.deferral.message;
     badge.dataset.tone=record.destination==="03_Processed"?"good":record.destination==="05_Failed"?"failed"
-      :record.destination==="04_Human_Review"||record.state==="uncertain"?"review"
+      :record.destination==="04_Human_Review"||record.state==="uncertain"||(record.state==="queued"&&record.deferral)?"review"
       :["claimed","submitting","extracted"].includes(record.state)?"active":"neutral";
     for(const value of [record.supplier_name,record.invoice_number||record.filename,
       sources[recordSource(record)],displayInvoiceDate(record.invoice_date),displayInvoiceDate(record.due_date),formatMoney(record.total,record.currency),{batch:"Scheduled",direct:"Immediate"}[record.mode]])
@@ -1415,8 +1517,11 @@ function renderSummary(summary){
 }
 const explanations={
   DAILY_LIMIT:"Daily allowance reached. Processing can resume after the reset.",
-  BUDGET_LIMIT:"The administrator processing budget is reserved or spent for this period.",
+  BUDGET_LIMIT:"The workspace processing expenditure allowance is reserved or spent for this period.",
+  GLOBAL_BUDGET_LIMIT:"The platform-wide expenditure safeguard has been reached for this period.",
   CONCURRENCY_LIMIT:"Waiting for a processing slot.",
+  GLOBAL_CONCURRENCY_LIMIT:"Waiting for the shared platform-wide inference slot.",
+  PLATFORM_CAPACITY:"Processing is temporarily deferred until platform capacity is available.",
   INFERENCE_DISABLED:"Live inference is paused. Existing results remain available.",
   UPLOAD_LIMIT:"Choose fewer files and try again.", SIZE_LIMIT:"Choose a smaller PDF.",
   PAGE_LIMIT:"Choose a PDF within the page limit.", INVALID_PDF:"Choose a readable PDF.",
@@ -1437,7 +1542,7 @@ const businessStages={
   validation_started:"Document verification",file_validated:"Document verification",
   fingerprint:"Document identity checked",duplicate_check:"Document identity checked",duplicate:"Duplicate submission",
   stored:"Original stored",reviewer_drive_uploaded:"Original stored",drive_move_processing:"Original stored",
-  queue:"Waiting to process",claim:"Processing started",bridge_prepared:"Reading invoice with Bridge",
+  queue:"Waiting to process",deferred:"Processing deferred",claim:"Processing started",bridge_prepared:"Reading invoice with Bridge",
   bridge_start:"Reading invoice with Bridge",bridge_reply:"Reading invoice with Bridge",
   schema:"Checking invoice information",finance:"Checking invoice information",exceptions:"Checking invoice information",
   decision:"Saving the processing decision",persisted:"Saving the processing decision",routing:"Filing the invoice",

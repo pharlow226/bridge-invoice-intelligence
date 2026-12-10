@@ -33,7 +33,7 @@ def completion(*, item_cost=None):
 
 @pytest.mark.parametrize("scenario", ["single", "multiple", "item-priced", "failed-item", "historical"])
 def test_batch_status_attribution_and_restart(tmp_path, monkeypatch, scenario):
-    settings = RuntimeSettings(batch_enabled=True, admin_max_concurrent=2)
+    settings = RuntimeSettings(batch_enabled=True, admin_max_concurrent=2, global_max_concurrent=2)
     ledger = UsageLedger(tmp_path / "usage.sqlite", settings, lambda: 100)
     jobs = InvoiceJobRepository(tmp_path / "jobs.sqlite")
     documents = [PDF, PDF + b" "] if scenario == "multiple" else [PDF]

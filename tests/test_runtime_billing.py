@@ -23,8 +23,8 @@ def ledger(tmp_path):
     return UsageLedger(tmp_path / "usage.sqlite", settings, lambda: now[0]), now
 
 
-def reserve(ledger, n, mode="direct", account="reviewer"):
-    ledger.reserve(attempt=f"attempt-{n}", workspace="local", account=account, job=n, mode=mode,
+def reserve(ledger, n, mode="direct", account="reviewer", workspace="local"):
+    ledger.reserve(attempt=f"attempt-{n}", workspace=workspace, account=account, job=n, mode=mode,
                    source="portal", model="model")
 
 
@@ -69,12 +69,17 @@ def test_uncertain_holds_survive_restart_and_pause(ledger):
     reserve(reopened, 2, "batch")
 
 
-def test_high_expenditure_does_not_lock_admission(ledger):
-    ledger, now = ledger
+def test_expenditure_limits_enforce_workspace_and_global_budgets(ledger):
+    ledger, _ = ledger
     reserve(ledger, 1)
-    ledger.record_response("attempt-1", {"cost_ngn": "900", "request_id": "expensive"})
-    reserve(ledger, 2, "batch", account="other")
-    assert ledger.summary()["reported"] == 90000
+    ledger.record_response("attempt-1", {"cost_ngn": "105", "request_id": "expensive"})
+    with pytest.raises(AdmissionDenied) as denied:
+        reserve(ledger, 2, "batch", account="other", workspace="other-ws")
+    assert denied.value.code == "BUDGET_LIMIT"
+    assert denied.value.scope == "global"
+    assert denied.value.reason_code == "GLOBAL_DAILY_BUDGET_LIMIT"
+    assert denied.value.trace_code_for("admin") == "GLOBAL_BUDGET_LIMIT"
+    assert ledger.summary()["reported"] == 10500
 
 
 def test_per_account_document_limits_and_unknown_cost(ledger):
@@ -85,7 +90,7 @@ def test_per_account_document_limits_and_unknown_cost(ledger):
     assert ledger.summary("reviewer")["remaining_documents"] == 0
     with pytest.raises(AdmissionDenied):
         reserve(ledger, 10)
-    reserve(ledger, 11, account="other")
+    reserve(ledger, 11, account="other", workspace="other-ws")
 
 
 def test_configuration_rotation_admin_role_and_kill_switch(tmp_path):

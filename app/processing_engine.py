@@ -16,6 +16,13 @@ class ReviewerAdmission:
     workspace: str
     account: str
     source: str
+    role: str | None = None
+
+    @property
+    def effective_role(self):
+        if self.role in {"admin", "reviewer"}:
+            return self.role
+        return "admin" if self.attempt.startswith("admin:") else "reviewer"
 
 
 class ProcessingEngine:
@@ -34,13 +41,18 @@ class ProcessingEngine:
         execution = f"job:{job_id}:{fence}"
         if admission:
             started = stamp()
+            role = admission.effective_role
             try:
                 admission.ledger.reserve(attempt=admission.attempt, workspace=admission.workspace,
                                          account=admission.account, job=job_id, model=bridge.model,
-                                         source=admission.source, mode="direct")
+                                         source=admission.source, mode="direct", role=role)
             except AdmissionDenied as error:
-                self.jobs.trace(execution, "quota", job=job_id, started=started, code=error.code,
-                                status="queued" if error.code == "CONCURRENCY_LIMIT" else "skipped", once=True)
+                trace_code = error.trace_code_for(role)
+                self.jobs.trace(
+                    execution, "quota", job=job_id, started=started, code=trace_code,
+                    status="queued" if error.code in {"CONCURRENCY_LIMIT", "BUDGET_LIMIT"} else "skipped",
+                    once=True,
+                )
                 raise
             self.jobs.trace(execution, "quota", job=job_id, started=started, once=True)
         if not self.jobs.start_submission(job_id, owner, fence, self.clock(), digest=digest):
@@ -69,8 +81,24 @@ class ProcessingEngine:
                         "SERVICE_UNAVAILABLE")
                 self.jobs.trace(execution, "failure", job=job_id, status="failed", code=code,
                                 duration=error.latency_ms, once=True)
+                receipt_meta = error.receipt or {}
+                has_billing = (receipt_meta.get("cost_ngn") is not None
+                               or bool(receipt_meta.get("usage")))
+                pre_execution_rejected = (
+                    error.kind == "unsupported_or_empty_document"
+                    or (
+                        not has_billing
+                        and (
+                            error.kind in {"authentication_failed", "access_denied",
+                                           "insufficient_balance", "rate_limited"}
+                            or (error.kind == "http_error" and error.status in {400, 422})
+                        )
+                    )
+                )
                 outcome = {"quarantined": True, "reason_codes": ["UNCERTAIN_API_SUBMISSION"],
                            "provider_error": error.kind, "latency_ms": error.latency_ms}
+                if pre_execution_rejected:
+                    outcome["rejected_before_billing"] = True
                 if error.receipt and (error.receipt["request_id"] or error.receipt["cost_ngn"] is not None
                                       or error.receipt["usage"]):
                     outcome["provider_receipt"] = error.receipt
@@ -79,7 +107,12 @@ class ProcessingEngine:
                 if not self.jobs.quarantine_submission(job_id, owner, fence, outcome=outcome):
                     raise RuntimeError("Submission outcome was fenced") from None
                 if admission:
-                    admission.ledger.change_pending(admission.attempt, uncertain=True)
+                    if pre_execution_rejected:
+                        admission.ledger.change_pending(admission.attempt, uncertain=False)
+                    elif receipt_meta.get("cost_ngn") is not None:
+                        admission.ledger.record_response(admission.attempt, receipt_meta)
+                    else:
+                        admission.ledger.change_pending(admission.attempt, uncertain=True)
                 return outcome
             receipt = {"extraction": {}, "request_id": None, "cost_ngn": None, "usage": {},
                        "latency_ms": error.latency_ms, "model": None, **(error.receipt or {})}

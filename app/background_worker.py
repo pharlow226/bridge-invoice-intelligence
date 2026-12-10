@@ -211,12 +211,17 @@ class PortalQueue:
             if path.is_file():
                 yield account, InvoiceJobRepository(path)
 
+    def _record_deferral(self, jobs, job_id, denial, role, *, mode="direct"):
+        jobs.record_deferral(
+            job_id, code=denial.reason_code, scope=denial.scope, reason=str(denial),
+            now=int(self.clock()), mode=mode, trace_code=denial.trace_code_for(role),
+        )
+
     def recover(self):
         count = 0
         for account, jobs in self.jobs():
             count += jobs.recover_expired(int(self.clock()))
-            if account["role"] == "admin":
-                self.usage.recover_admin(account["workspace"], jobs)
+            self.usage.recover_workspace(account["workspace"], jobs, role=account["role"])
             for job in jobs.demo_snapshot()["jobs"]:
                 if job["file_id"] or job["state"] not in {"extracted", "uncertain"} or not job["outcome_json"]:
                     continue
@@ -228,7 +233,9 @@ class PortalQueue:
                     if "receipt" in outcome:
                         self.usage.record_response(attempt, outcome["receipt"], batch_id=outcome.get("batch_id"))
                     else:
-                        self.usage.change_pending(attempt, uncertain=True)
+                        self.usage.change_pending(
+                            attempt, uncertain=not bool(outcome.get("rejected_before_billing")),
+                        )
                 elif account["role"] == "admin" and "receipt" in outcome:
                     self.usage.record_admin_response(
                         workspace=account["workspace"], account=account["email"], job=job["id"],
@@ -279,14 +286,24 @@ class PortalQueue:
                 continue
             if account["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE"):
                 continue  # Centralized uploads go through the Drive handoff and shared queue.
+            seen_jobs = set()
             for item in reversed(jobs.portal_documents()):
-                if item["state"] != "queued" or item["mode"] != "direct":
+                job_id = item["job_id"]
+                if job_id in seen_jobs or item["state"] != "queued" or item["mode"] != "direct":
                     continue
+                seen_jobs.add(job_id)
                 storage = self.storage(account)
                 if storage and storage.expired(item, self.clock(), self.settings.retention_hours):
                     continue
                 document = None if storage else jobs.portal_pdf(item["document_id"])
                 if document is None and not storage:
+                    continue
+                denial = self.usage.check_admission(
+                    workspace=account["workspace"], role=account["role"], mode="direct", job=job_id,
+                )
+                if denial is not None:
+                    if denial.code != "DUPLICATE_ATTEMPT":
+                        self._record_deferral(jobs, job_id, denial, account["role"], mode="direct")
                     continue
                 existing = TRIGGER.get() or {}
                 if existing.get("trigger") == "manual":
@@ -324,16 +341,18 @@ class PortalQueue:
                 jobs.release_claim(job, owner, fence)
                 return None
         admission = (ReviewerAdmission(self.usage, uuid4().hex, account["workspace"],
-                                       account["email"], "portal")
+                                       account["email"], "portal", role="reviewer")
                      if account["role"] == "reviewer" else ReviewerAdmission(
                          self.usage, f"admin:{account['workspace']}:{job}:{owner}", account["workspace"],
-                         account["email"], "portal"))
+                         account["email"], "portal", role="admin"))
         try:
             outcome = ProcessingEngine(jobs, lambda: int(self.clock())).submit(
                 job, owner, fence, document, bridge, admission=admission,
             )
-        except AdmissionDenied:
+        except AdmissionDenied as error:
             jobs.release_claim(job, owner, fence)
+            if error.code != "DUPLICATE_ATTEMPT":
+                self._record_deferral(jobs, job, error, account["role"], mode="direct")
             return False
         if "receipt" in outcome:
             self.recover()
@@ -404,15 +423,32 @@ def tasks_for(root, settings, bridge):
                         if native.submit(account, jobs, candidates):
                             submitted += 1
                     continue
-                candidates = []
+                queued_rows = []
+                seen = set()
                 for row in jobs.portal_documents():
-                    if row["state"] == "queued" and row["mode"] == "batch":
-                        storage = queue.storage(account)
-                        if storage and storage.expired(row, time.time(), settings.retention_hours):
-                            continue
-                        document = storage.prepare(jobs, row) if storage else jobs.portal_pdf(row["document_id"])
-                        if document is not None:
-                            candidates.append((row["job_id"], document))
+                    if row["job_id"] in seen or row["state"] != "queued" or row["mode"] != "batch":
+                        continue
+                    seen.add(row["job_id"])
+                    storage = queue.storage(account)
+                    if storage and storage.expired(row, time.time(), settings.retention_hours):
+                        continue
+                    queued_rows.append(row)
+                if not queued_rows:
+                    continue
+                denial = queue.usage.check_admission(
+                    workspace=account["workspace"], role=account["role"], mode="batch",
+                )
+                if denial is not None:
+                    if denial.code != "DUPLICATE_ATTEMPT":
+                        for row in queued_rows:
+                            queue._record_deferral(jobs, row["job_id"], denial, account["role"], mode="batch")
+                    continue
+                candidates = []
+                for row in queued_rows:
+                    storage = queue.storage(account)
+                    document = storage.prepare(jobs, row) if storage else jobs.portal_pdf(row["document_id"])
+                    if document is not None:
+                        candidates.append((row["job_id"], document))
                 if native.submit(account, jobs, candidates):
                     submitted += 1
             return submitted

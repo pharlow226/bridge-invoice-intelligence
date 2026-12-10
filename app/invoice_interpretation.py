@@ -65,8 +65,10 @@ def money_label(currency, value):
         return f"{prefix}{value}"
 
 
-def invoice_summary(extraction, checks, status):
+def invoice_summary(extraction, checks, status, *, deferral=None):
     if not extraction:
+        if status == "Processing deferred" and deferral and deferral.get("message"):
+            return "No invoice analysis has been saved. " + deferral["message"]
         return "No invoice analysis has been saved. " + {
             "Submission needs verification": "The submission outcome is uncertain.",
             "Processing failed": "Processing stopped before an analysis was available.",
@@ -89,7 +91,7 @@ def invoice_summary(extraction, checks, status):
     return " ".join(parts) or "An extraction is saved with limited invoice information."
 
 
-def interpret_invoice(outcome, state, mode):
+def interpret_invoice(outcome, state, mode, *, deferral=None):
     outcome = outcome or {}
     receipt = outcome.get("receipt") or {}
     extraction = receipt.get("extraction") or {}
@@ -116,6 +118,11 @@ def interpret_invoice(outcome, state, mode):
     elif destination:
         status = "Decision saved, routing pending"
         next_actions = ["Check back for the final document destination."]
+    elif state == "queued" and deferral:
+        status = "Processing deferred"
+        next_actions = [
+            "No action is required. The invoice is preserved in the queue and will resume automatically when allowance or capacity becomes available."
+        ]
     else:
         status = "Waiting for a result"
         next_actions = ["Check the execution history for the most recent update."]
@@ -127,11 +134,12 @@ def interpret_invoice(outcome, state, mode):
     reported, estimated = reported_or_estimated(receipt, "batch" if outcome.get("batch_id") else mode)
     return {
         "status": status, "next_actions": next_actions, "destination": destination if state == "routed" else None,
-        "summary": invoice_summary(extraction, checks, status),
+        "summary": invoice_summary(extraction, checks, status, deferral=deferral),
         "invoice_amount": money_label(extraction.get("currency"), extraction["total"]) if extraction.get("total") is not None else None,
         "invoice": extraction, "financial_checks": checks,
         "comparisons": comparisons,
         "backend_findings": decision.get("reasons") or [],
         "reason_codes": codes,
         "reported_minor": reported, "estimated_minor": estimated,
+        "deferral": deferral if state == "queued" and deferral else None,
     }

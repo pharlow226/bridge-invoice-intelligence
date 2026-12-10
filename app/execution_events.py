@@ -42,7 +42,8 @@ LABELS = {
     "fingerprint": "SHA-256 fingerprint generated", "duplicate": "Existing document matched; no new job created",
     "duplicate_check": "Workspace content identity checked",
     "stored": "Original document stored", "queue": "Job registered in the queue",
-    "claim": "Worker obtained an atomic claim", "quota": "Reviewer document quota checked",
+    "deferred": "Processing deferred until allowance or capacity is available",
+    "claim": "Worker obtained an atomic claim", "quota": "Processing limits and budget checked",
     "bridge_prepared": "Bridge request prepared", "bridge_start": "Direct Bridge inference started",
     "bridge_reply": "Bridge replied", "schema": "Structured response checked",
     "finance": "Printed arithmetic checked", "exceptions": "Exception rules evaluated",
@@ -59,7 +60,8 @@ SOURCE = {"portal", "drive", "gmail", "shared"}
 STATUSES = {"completed", "running", "queued", "skipped", "failed", "awaiting"}
 CODES = {
     "UPLOAD_LIMIT", "SIZE_LIMIT", "PAGE_LIMIT", "INVALID_PDF", "INVALID_UPLOAD", "DAILY_LIMIT",
-    "CONCURRENCY_LIMIT", "BUDGET_LIMIT", "INFERENCE_DISABLED", "DUPLICATE_ATTEMPT", "DUPLICATE_CONTENT",
+    "CONCURRENCY_LIMIT", "GLOBAL_CONCURRENCY_LIMIT", "BUDGET_LIMIT", "GLOBAL_BUDGET_LIMIT",
+    "PLATFORM_CAPACITY", "INFERENCE_DISABLED", "DUPLICATE_ATTEMPT", "DUPLICATE_CONTENT",
     "DUPLICATE_INVOICE_NUMBER", "INSUFFICIENT_CREDITS", "SERVICE_UNAVAILABLE",
     "UNSUPPORTED_ATTACHMENT", "INLINE_ATTACHMENT", "SENDER_FILTER", "IRRELEVANT_PDF",
     "RELEVANCE_REVIEW", "GMAIL_ALREADY_SEEN", "MULTIPLE_INVOICES_REVIEW", "ENCRYPTED_PDF_REVIEW",

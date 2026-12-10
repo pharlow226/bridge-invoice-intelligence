@@ -1,4 +1,4 @@
-"""Atomic inference cost reservations shared across delivery modes."""
+"""Atomic global and workspace expenditure safeguards and inference ledger."""
 
 import sqlite3
 from contextlib import closing
@@ -45,15 +45,49 @@ CREATE TABLE IF NOT EXISTS batch_charge_audit (
 );
 """
 
-
-class AdmissionDenied(ValueError):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-
+PLATFORM_CAPACITY_MESSAGE = (
+    "Processing is temporarily deferred due to platform processing capacity. "
+    "Your invoice remains queued and will resume automatically when capacity is available."
+)
 
 # Verified Stage 5A direct catalogue rates in NGN per million tokens.
 DIRECT_PRICING = {"gemini-3.5-flash-lite": (Decimal("471.90"), Decimal("3932.50"))}
+
+
+class AdmissionDenied(ValueError):
+    def __init__(self, code, message, *, scope="workspace", reason_code=None):
+        super().__init__(message)
+        self.code = code
+        self.scope = scope
+        self.reason_code = reason_code or code
+
+    def public_for(self, role):
+        """Return role-safe deferral metadata without exposing global financial figures to reviewers."""
+        if role == "reviewer" and self.scope == "global":
+            return {"code": "PLATFORM_CAPACITY", "scope": "global", "message": PLATFORM_CAPACITY_MESSAGE}
+        return {"code": self.reason_code, "scope": self.scope, "message": str(self)}
+
+    def trace_code_for(self, role):
+        if role == "reviewer" and self.scope == "global":
+            return "PLATFORM_CAPACITY"
+        if self.scope == "global" and self.code == "BUDGET_LIMIT":
+            return "GLOBAL_BUDGET_LIMIT"
+        if self.scope == "global" and self.code == "CONCURRENCY_LIMIT":
+            return "GLOBAL_CONCURRENCY_LIMIT"
+        return self.code
+
+
+def sanitize_deferral(record, role):
+    """Sanitize a persisted deferral row before returning it to a reviewer."""
+    if not record:
+        return None
+    if role == "reviewer" and record.get("scope") == "global":
+        return {"code": "PLATFORM_CAPACITY", "scope": "global", "message": PLATFORM_CAPACITY_MESSAGE}
+    return {
+        "code": record["code"],
+        "scope": record.get("scope") or "workspace",
+        "message": record.get("reason") or record.get("message") or "",
+    }
 
 
 def reported_or_estimated(receipt, mode):
@@ -85,7 +119,7 @@ def estimate_minor(*, input_tokens, output_tokens, input_per_million, output_per
 
 
 class UsageLedger:
-    """Use one ledger file for administrator and reviewer inference."""
+    """Use one SQLite ledger for atomic global and workspace inference admission and accounting."""
 
     def __init__(self, path, settings, clock):
         self.path = path
@@ -99,23 +133,102 @@ class UsageLedger:
                 db.execute("BEGIN IMMEDIATE")
                 columns = {row["name"] for row in db.execute("PRAGMA table_info(usage_attempts)")}
                 for name, definition in (
-                    ("role", "TEXT NOT NULL DEFAULT 'reviewer'"), ("response_model", "TEXT"),
+                    ("role", "TEXT NOT NULL DEFAULT 'reviewer'"),
+                    ("response_model", "TEXT"),
                     ("estimated_cost", "INTEGER"),
+                    ("settled_at", "INTEGER"),
                 ):
                     if name not in columns:
                         db.execute(f"ALTER TABLE usage_attempts ADD COLUMN {name} {definition}")
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS usage_attempts_admission "
+                    "ON usage_attempts(state,role,workspace,day)"
+                )
 
     def connect(self):
-        db = sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path, timeout=30)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA busy_timeout=30000")
         return db
 
     def day(self, timestamp):
         return datetime.fromtimestamp(timestamp, self.zone).date().isoformat()
 
+    def _reset_timestamps(self, timestamp):
+        today = datetime.fromtimestamp(timestamp, self.zone).date()
+        tomorrow = today + timedelta(days=1)
+        next_month = today.replace(year=today.year + 1, month=1, day=1) if today.month == 12 else today.replace(
+            month=today.month + 1, day=1
+        )
+        return (
+            datetime.combine(tomorrow, datetime.min.time(), self.zone).isoformat(),
+            datetime.combine(next_month, datetime.min.time(), self.zone).isoformat(),
+        )
+
     def pause(self, paused):
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("UPDATE demo_control SET paused=? WHERE id=1", (int(paused),))
+
+    def _scope_metrics(self, db, today, month, *, role=None, workspace=None, account=None):
+        clauses = ["state!='released'"]
+        params = [self.settings.admin_reserve_kobo, self.settings.demo_reserve_kobo]
+        if role is not None:
+            clauses.append("role=?")
+            params.append(role)
+        if workspace is not None:
+            clauses.append("workspace=?")
+            params.append(workspace)
+        if account is not None:
+            clauses.append("account=?")
+            params.append(account)
+        where = " AND ".join(clauses)
+        row = dict(db.execute(f"""
+            WITH scoped AS (
+                SELECT day,state,role,
+                       CASE WHEN role='admin' THEN ? ELSE ? END AS fallback_reserve,
+                       estimate,reported,reconciled,estimated_cost,
+                       input_tokens,output_tokens,total_tokens,latency_ms,request_id
+                FROM usage_attempts WHERE {where}
+            ), classified AS (
+                SELECT day,state,
+                       CASE WHEN state IN ('reported','reconciled')
+                            THEN COALESCE(reconciled,reported,0) ELSE 0 END AS settled_amt,
+                       CASE WHEN state='reserved'
+                            THEN (CASE WHEN estimate>0 THEN estimate ELSE fallback_reserve END)
+                            ELSE 0 END AS reserved_amt,
+                       CASE WHEN state='uncertain'
+                            THEN MAX(estimate,COALESCE(estimated_cost,0),fallback_reserve)
+                            ELSE 0 END AS uncertain_amt,
+                       CASE WHEN state='unpriced'
+                            THEN MAX(estimate,COALESCE(estimated_cost,0),fallback_reserve)
+                            ELSE 0 END AS unpriced_amt,
+                       reported,estimated_cost,input_tokens,output_tokens,total_tokens,latency_ms,request_id
+                FROM scoped
+            )
+            SELECT COUNT(CASE WHEN day=? THEN 1 END) AS documents_today,
+                   COUNT(CASE WHEN state IN ('reserved','uncertain') THEN 1 END) AS active,
+                   COUNT(CASE WHEN state='reserved' THEN 1 END) AS reserved_slots,
+                   COUNT(CASE WHEN state='uncertain' THEN 1 END) AS uncertain_slots,
+                   COUNT(CASE WHEN state='unpriced' THEN 1 END) AS unpriced_count,
+                   COALESCE(SUM(CASE WHEN day=? THEN settled_amt END),0) AS daily_reported_minor,
+                   COALESCE(SUM(CASE WHEN substr(day,1,7)=? THEN settled_amt END),0) AS monthly_reported_minor,
+                   COALESCE(SUM(reserved_amt),0) AS outstanding_reservations_minor,
+                   COALESCE(SUM(uncertain_amt),0) AS uncertain_commitments_minor,
+                   COALESCE(SUM(unpriced_amt),0) AS unpriced_commitments_minor,
+                   SUM(reported) AS reported,SUM(estimated_cost) AS estimated,
+                   SUM(input_tokens) AS input_tokens,SUM(output_tokens) AS output_tokens,
+                   SUM(total_tokens) AS total_tokens,AVG(latency_ms) AS average_latency_ms,
+                   COUNT(request_id) AS known_requests
+            FROM classified
+        """, (*params, today, today, month)).fetchone())
+        row["unresolved_commitments_minor"] = (
+            row["uncertain_commitments_minor"] + row["unpriced_commitments_minor"]
+        )
+        held = row["outstanding_reservations_minor"] + row["unresolved_commitments_minor"]
+        row["daily_committed_minor"] = row["daily_reported_minor"] + held
+        row["monthly_committed_minor"] = row["monthly_reported_minor"] + held
+        return row
 
     @staticmethod
     def totals(db, day, account=None):
@@ -134,84 +247,296 @@ class UsageLedger:
             FROM usage_attempts WHERE {where}
         """, (day, *values)).fetchone())
 
-    def reserve(self, *, attempt, workspace, account, job, model, source, mode):
-        if mode not in {"direct", "batch"} or source not in {"portal", "drive", "gmail"}:
-            raise ValueError("Invalid inference provenance")
-        if attempt.startswith("admin:"):
-            return self.reserve_admin(attempt=attempt, workspace=workspace, account=account, job=job,
-                                      model=model, source=source, mode=mode)
-        timestamp = int(self.clock())
-        day = self.day(timestamp)
+    def _resolve_role(self, attempt, role):
+        inferred = "admin" if attempt.startswith("admin:") else "reviewer"
+        if role is None:
+            return inferred
+        if role not in {"admin", "reviewer"}:
+            raise ValueError("Invalid account role")
+        if attempt.startswith("admin:") and role != "admin":
+            raise ValueError("Administrator attempt requires admin role")
+        return role
+
+    def _check_admission_locked(self, db, today, month, *, role, workspace, mode, count=1):
         settings = self.settings
-        with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        if role == "reviewer":
             if (not settings.enabled or not settings.live_inference
                     or (mode == "batch" and not settings.batch_enabled)
                     or db.execute("SELECT paused FROM demo_control WHERE id=1").fetchone()[0]):
-                raise AdmissionDenied("INFERENCE_DISABLED", "Reviewer inference is disabled")
-            if db.execute("""SELECT 1 FROM usage_attempts WHERE attempt=?
-                             OR (workspace=? AND job=? AND state!='released')""",
-                          (attempt, workspace, job)).fetchone():
-                raise AdmissionDenied("DUPLICATE_ATTEMPT", "This invoice already has an inference attempt")
-            global_usage = self.totals(db, day)
-            account_usage = self.totals(db, day, account)
-            if account_usage["documents_today"] >= settings.daily_files:
-                raise AdmissionDenied("DAILY_LIMIT", "Daily document allowance exhausted")
-            if global_usage["active"] >= settings.max_concurrent:
-                raise AdmissionDenied("CONCURRENCY_LIMIT", "Reviewer concurrency limit reached")
-            db.execute(
-                """INSERT INTO usage_attempts
-                   (attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate)
-                   VALUES (?,?,?,?,?,?,?,?,?,'reserved',0)""",
-                (attempt, workspace, account, job, model, source, mode, day, timestamp),
+                return AdmissionDenied(
+                    "INFERENCE_DISABLED", "Reviewer inference is disabled",
+                    scope="system", reason_code="INFERENCE_DISABLED",
+                )
+        global_m = self._scope_metrics(db, today, month)
+        if role == "admin":
+            ws_m = self._scope_metrics(db, today, month, role="admin")
+            role_m = ws_m
+            ws_daily_limit = settings.admin_daily_kobo
+            ws_monthly_limit = settings.admin_monthly_kobo
+            ws_daily_quota = settings.admin_daily_submissions
+            role_max_conc = settings.admin_max_concurrent
+            reserve_kobo = settings.admin_reserve_kobo
+        else:
+            ws_m = self._scope_metrics(db, today, month, role="reviewer", workspace=workspace)
+            role_m = self._scope_metrics(db, today, month, role="reviewer")
+            ws_daily_limit = settings.demo_daily_kobo
+            ws_monthly_limit = settings.demo_monthly_kobo
+            ws_daily_quota = settings.daily_files
+            role_max_conc = settings.max_concurrent
+            reserve_kobo = settings.demo_reserve_kobo
+
+        if ws_m["documents_today"] + count > ws_daily_quota:
+            if role == "admin":
+                return AdmissionDenied(
+                    "DAILY_LIMIT", "Administrator daily submission limit reached",
+                    scope="workspace", reason_code="ADMIN_DAILY_SUBMISSION_LIMIT",
+                )
+            return AdmissionDenied(
+                "DAILY_LIMIT", "Daily document allowance exhausted",
+                scope="workspace", reason_code="REVIEWER_DAILY_UPLOAD_LIMIT",
+            )
+
+        if role_m["active"] + count > role_max_conc:
+            if role == "admin":
+                return AdmissionDenied(
+                    "CONCURRENCY_LIMIT", "Administrator concurrency limit reached",
+                    scope="workspace", reason_code="ADMIN_CONCURRENCY_LIMIT",
+                )
+            if ws_m["active"] + count > role_max_conc:
+                return AdmissionDenied(
+                    "CONCURRENCY_LIMIT", "Your workspace already has an active inference job",
+                    scope="workspace", reason_code="REVIEWER_CONCURRENCY_LIMIT",
+                )
+            return AdmissionDenied(
+                "CONCURRENCY_LIMIT", "Global concurrent inference limit reached",
+                scope="global", reason_code="GLOBAL_CONCURRENCY_LIMIT",
+            )
+
+        if global_m["active"] + count > settings.global_max_concurrent:
+            return AdmissionDenied(
+                "CONCURRENCY_LIMIT", "Global concurrent inference limit reached",
+                scope="global", reason_code="GLOBAL_CONCURRENCY_LIMIT",
+            )
+
+        needed = reserve_kobo * count
+        if ws_m["daily_committed_minor"] + needed > ws_daily_limit:
+            return AdmissionDenied(
+                "BUDGET_LIMIT",
+                "Administrator daily expenditure limit reached" if role == "admin"
+                else "Workspace daily expenditure allowance reached",
+                scope="workspace",
+                reason_code="ADMIN_DAILY_BUDGET_LIMIT" if role == "admin" else "REVIEWER_DAILY_BUDGET_LIMIT",
+            )
+        if ws_m["monthly_committed_minor"] + needed > ws_monthly_limit:
+            return AdmissionDenied(
+                "BUDGET_LIMIT",
+                "Administrator monthly expenditure limit reached" if role == "admin"
+                else "Workspace monthly expenditure allowance reached",
+                scope="workspace",
+                reason_code="ADMIN_MONTHLY_BUDGET_LIMIT" if role == "admin" else "REVIEWER_MONTHLY_BUDGET_LIMIT",
+            )
+        if global_m["daily_committed_minor"] + needed > settings.global_daily_kobo:
+            return AdmissionDenied(
+                "BUDGET_LIMIT", "Global daily expenditure limit reached",
+                scope="global", reason_code="GLOBAL_DAILY_BUDGET_LIMIT",
+            )
+        if global_m["monthly_committed_minor"] + needed > settings.global_monthly_kobo:
+            return AdmissionDenied(
+                "BUDGET_LIMIT", "Global monthly expenditure limit reached",
+                scope="global", reason_code="GLOBAL_MONTHLY_BUDGET_LIMIT",
+            )
+        return None
+
+    def check_admission(self, *, workspace, role, mode, job=None, count=1):
+        """Read-only admission preflight to avoid wasted external work when already blocked."""
+        if role not in {"admin", "reviewer"} or mode not in {"direct", "batch"}:
+            raise ValueError("Invalid admission scope")
+        if not workspace or count < 1:
+            raise ValueError("Workspace and positive item count are required")
+        timestamp = int(self.clock())
+        today = self.day(timestamp)
+        month = today[:7]
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            if job is not None and db.execute(
+                "SELECT 1 FROM usage_attempts WHERE workspace=? AND job=? AND state!='released'",
+                (workspace, job),
+            ).fetchone():
+                return AdmissionDenied(
+                    "DUPLICATE_ATTEMPT", "This invoice already has an inference attempt",
+                    scope="workspace", reason_code="DUPLICATE_ATTEMPT",
+                )
+            return self._check_admission_locked(db, today, month, role=role, workspace=workspace,
+                                                mode=mode, count=count)
+
+    def _insert_reservation(self, db, *, attempt, workspace, account, job, model, source, mode,
+                            day, timestamp, reserve_kobo, role):
+        updated = db.execute("""
+            INSERT INTO usage_attempts
+                (attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,role)
+            VALUES (?,?,?,?,?,?,?,?,?,'reserved',?,?)
+            ON CONFLICT(attempt) DO UPDATE SET
+                workspace=excluded.workspace, account=excluded.account, job=excluded.job,
+                model=excluded.model, source=excluded.source, mode=excluded.mode,
+                day=excluded.day, created_at=excluded.created_at, state='reserved',
+                estimate=excluded.estimate, role=excluded.role,
+                reported=NULL, reconciled=NULL, estimated_cost=NULL,
+                request_id=NULL, batch_id=NULL, input_tokens=NULL, output_tokens=NULL,
+                total_tokens=NULL, latency_ms=NULL, response_model=NULL, settled_at=NULL
+            WHERE usage_attempts.state='released'
+        """, (attempt, workspace, account, job, model, source, mode, day, timestamp, reserve_kobo, role)).rowcount
+        if updated != 1:
+            raise AdmissionDenied("DUPLICATE_ATTEMPT", "This invoice already has an inference attempt",
+                                  scope="workspace", reason_code="DUPLICATE_ATTEMPT")
+
+    def reserve(self, *, attempt, workspace, account, job, model, source, mode, role=None):
+        if mode not in {"direct", "batch"} or source not in {"portal", "drive", "gmail"}:
+            raise ValueError("Invalid inference provenance")
+        if not attempt or not workspace or not account or type(job) is not int or job < 0:
+            raise ValueError("Valid attempt, workspace, account and canonical job are required")
+        resolved_role = self._resolve_role(attempt, role)
+        reserve_kobo = (self.settings.admin_reserve_kobo if resolved_role == "admin"
+                        else self.settings.demo_reserve_kobo)
+        timestamp = int(self.clock())
+        today = self.day(timestamp)
+        month = today[:7]
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if resolved_role == "reviewer":
+                if (not self.settings.enabled or not self.settings.live_inference
+                        or (mode == "batch" and not self.settings.batch_enabled)
+                        or db.execute("SELECT paused FROM demo_control WHERE id=1").fetchone()[0]):
+                    raise AdmissionDenied(
+                        "INFERENCE_DISABLED", "Reviewer inference is disabled",
+                        scope="system", reason_code="INFERENCE_DISABLED",
+                    )
+            if db.execute(
+                """SELECT 1 FROM usage_attempts
+                   WHERE (attempt=? OR (workspace=? AND job=?)) AND state!='released'""",
+                (attempt, workspace, job),
+            ).fetchone():
+                raise AdmissionDenied(
+                    "DUPLICATE_ATTEMPT",
+                    "An administrator attempt already exists" if resolved_role == "admin"
+                    else "This invoice already has an inference attempt",
+                    scope="workspace", reason_code="DUPLICATE_ATTEMPT",
+                )
+            denial = self._check_admission_locked(db, today, month, role=resolved_role,
+                                                  workspace=workspace, mode=mode, count=1)
+            if denial is not None:
+                raise denial
+            self._insert_reservation(
+                db, attempt=attempt, workspace=workspace, account=account, job=job,
+                model=model, source=source, mode=mode, day=today, timestamp=timestamp,
+                reserve_kobo=reserve_kobo, role=resolved_role,
             )
 
     def reserve_admin(self, *, attempt, workspace, account, job, model, source, mode):
-        timestamp = int(self.clock())
-        day = self.day(timestamp)
-        settings = self.settings
-        reserve = settings.admin_reserve_kobo
-        with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            if db.execute("""SELECT 1 FROM usage_attempts WHERE
-                             (attempt=? OR (workspace=? AND job=?)) AND state!='released'""",
-                          (attempt, workspace, job)).fetchone():
-                raise AdmissionDenied("DUPLICATE_ATTEMPT", "An administrator attempt already exists")
-            totals = db.execute("""
-                WITH amounts AS (
-                    SELECT day,state,COALESCE(reported,reconciled,
-                        MAX(estimate,COALESCE(estimated_cost,0),?)) AS held
-                    FROM usage_attempts WHERE role='admin' AND state!='released'
-                )
-                SELECT COUNT(CASE WHEN day=? THEN 1 END) AS submitted,
-                       COUNT(CASE WHEN state IN ('reserved','uncertain') THEN 1 END) AS active,
-                       COALESCE(SUM(CASE WHEN day=? THEN held END),0) AS daily,
-                       COALESCE(SUM(CASE WHEN substr(day,1,7)=? THEN held END),0) AS monthly
-                FROM amounts
-            """, (reserve, day, day, day[:7])).fetchone()
-            if totals["submitted"] >= settings.admin_daily_submissions:
-                raise AdmissionDenied("DAILY_LIMIT", "Administrator submission limit reached")
-            if totals["active"] >= settings.admin_max_concurrent:
-                raise AdmissionDenied("CONCURRENCY_LIMIT", "Administrator concurrency limit reached")
-            if (totals["daily"] + reserve > settings.admin_daily_kobo
-                    or totals["monthly"] + reserve > settings.admin_monthly_kobo):
-                raise AdmissionDenied("BUDGET_LIMIT", "Administrator expenditure limit reached")
-            db.execute("""
-                INSERT INTO usage_attempts
-                    (attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,role)
-                VALUES (?,?,?,?,?,?,?,?,?,'reserved',?,'admin')
-                ON CONFLICT(attempt) DO UPDATE SET state='reserved',model=excluded.model,
-                    source=excluded.source,mode=excluded.mode,day=excluded.day,
-                    created_at=excluded.created_at,estimate=excluded.estimate
-                WHERE usage_attempts.state='released'
-            """, (attempt, workspace, account, job, model, source, mode, day, timestamp, reserve))
+        return self.reserve(
+            attempt=attempt, workspace=workspace, account=account, job=job,
+            model=model, source=source, mode=mode, role="admin",
+        )
 
-    def recover_admin(self, workspace, jobs):
-        """Release pre-intent crashes and hold ambiguous submissions across restarts."""
+    def reserve_batch(self, items, *, role, workspace, account, model, mode="batch", allow_partial=True):
+        """Atomically reserve expenditure and item slots for one native batch in one write transaction."""
+        if role not in {"admin", "reviewer"} or mode != "batch":
+            raise ValueError("Invalid batch admission parameters")
+        if not workspace or not account or not items:
+            raise ValueError("Batch items, workspace and account are required")
+        seen_jobs = set()
+        seen_attempts = set()
+        for item in items:
+            source = item["source"]
+            if source not in {"portal", "drive", "gmail"}:
+                raise ValueError("Invalid inference provenance")
+            job, attempt = item["job"], item["attempt"]
+            if not attempt or type(job) is not int or job < 0:
+                raise ValueError("Valid batch attempt and canonical job are required")
+            if job in seen_jobs or attempt in seen_attempts:
+                raise ValueError("Duplicate canonical job or attempt within batch request")
+            seen_jobs.add(job)
+            seen_attempts.add(attempt)
+        reserve_kobo = (self.settings.admin_reserve_kobo if role == "admin"
+                        else self.settings.demo_reserve_kobo)
+        timestamp = int(self.clock())
+        today = self.day(timestamp)
+        month = today[:7]
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            pending = db.execute("""SELECT attempt,job FROM usage_attempts
-                WHERE workspace=? AND role='admin' AND state='reserved'""", (workspace,)).fetchall()
+            if role == "reviewer":
+                if (not self.settings.enabled or not self.settings.live_inference
+                        or not self.settings.batch_enabled
+                        or db.execute("SELECT paused FROM demo_control WHERE id=1").fetchone()[0]):
+                    raise AdmissionDenied(
+                        "INFERENCE_DISABLED", "Reviewer inference is disabled",
+                        scope="system", reason_code="INFERENCE_DISABLED",
+                    )
+            eligible = []
+            duplicates = []
+            for item in items:
+                exists = db.execute(
+                    """SELECT 1 FROM usage_attempts
+                       WHERE (attempt=? OR (workspace=? AND job=?)) AND state!='released'""",
+                    (item["attempt"], workspace, item["job"]),
+                ).fetchone()
+                if exists:
+                    if not allow_partial:
+                        raise AdmissionDenied(
+                            "DUPLICATE_ATTEMPT", "This invoice already has an inference attempt",
+                            scope="workspace", reason_code="DUPLICATE_ATTEMPT",
+                        )
+                    duplicates.append(item)
+                else:
+                    eligible.append(item)
+            if not eligible:
+                raise AdmissionDenied(
+                    "DUPLICATE_ATTEMPT", "This invoice already has an inference attempt",
+                    scope="workspace", reason_code="DUPLICATE_ATTEMPT",
+                )
+            if not allow_partial:
+                denial = self._check_admission_locked(db, today, month, role=role, workspace=workspace,
+                                                      mode=mode, count=len(eligible))
+                if denial is not None:
+                    raise denial
+                admitted = eligible
+                deferred = []
+                deferred_denial = None
+            else:
+                admitted = []
+                deferred = []
+                deferred_denial = None
+                for index, item in enumerate(eligible):
+                    denial = self._check_admission_locked(db, today, month, role=role, workspace=workspace,
+                                                          mode=mode, count=len(admitted) + 1)
+                    if denial is not None:
+                        deferred = eligible[index:]
+                        deferred_denial = denial
+                        break
+                    admitted.append(item)
+                if not admitted:
+                    raise deferred_denial
+            for item in admitted:
+                self._insert_reservation(
+                    db, attempt=item["attempt"], workspace=workspace, account=account, job=item["job"],
+                    model=model, source=item["source"], mode=mode, day=today, timestamp=timestamp,
+                    reserve_kobo=reserve_kobo, role=role,
+                )
+            return admitted, deferred, deferred_denial, duplicates
+
+    def recover_workspace(self, workspace, jobs, *, role=None):
+        """Release pre-intent crashes and hold ambiguous submissions across restarts for any workspace."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if role is not None:
+                pending = db.execute(
+                    "SELECT attempt,job FROM usage_attempts WHERE workspace=? AND role=? AND state='reserved'",
+                    (workspace, role),
+                ).fetchall()
+            else:
+                pending = db.execute(
+                    "SELECT attempt,job FROM usage_attempts WHERE workspace=? AND state='reserved'",
+                    (workspace,),
+                ).fetchall()
             for row in pending:
                 summary = jobs.trace_summary(row["job"])
                 if not summary:
@@ -220,18 +545,24 @@ class UsageLedger:
                 if target:
                     db.execute("UPDATE usage_attempts SET state=? WHERE attempt=?", (target, row["attempt"]))
 
+    def recover_admin(self, workspace, jobs):
+        """Release pre-intent crashes and hold ambiguous submissions across restarts."""
+        self.recover_workspace(workspace, jobs, role="admin")
+
     def change_pending(self, attempt, *, uncertain):
         target = "uncertain" if uncertain else "released"
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             return db.execute(
                 "UPDATE usage_attempts SET state=? WHERE attempt=? AND state='reserved'",
                 (target, attempt),
             ).rowcount == 1
 
     def record_response(self, attempt, receipt, *, batch_id=None):
+        settled_at = int(self.clock())
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            self._record_response(db, attempt, receipt, batch_id)
+            self._record_response(db, attempt, receipt, batch_id, settled_at=settled_at)
 
     def settle_batch_charge(self, *, workspace, account, role, job, batch_id, request_id, amount,
                             attempt=None, historical=False, apply=True):
@@ -240,6 +571,7 @@ class UsageLedger:
             raise ValueError("Batch and provider request identifiers are required")
         charge = minor_units(amount)
         source = "historical_batch_status" if historical else "batch_status"
+        now = int(self.clock())
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""SELECT attempt,state,reported FROM usage_attempts
@@ -260,13 +592,13 @@ class UsageLedger:
             if apply:
                 db.execute("""INSERT INTO batch_charge_audit
                     (batch_id,attempt,request_id,reported_minor,recorded_at,source) VALUES (?,?,?,?,?,?)""",
-                    (batch_id, row["attempt"], request_id, charge, int(self.clock()), source))
-                db.execute("""UPDATE usage_attempts SET state='reported',reported=?,estimated_cost=NULL
-                    WHERE attempt=?""", (charge, row["attempt"]))
+                    (batch_id, row["attempt"], request_id, charge, now, source))
+                db.execute("""UPDATE usage_attempts SET state='reported',reported=?,estimated_cost=NULL,settled_at=?
+                    WHERE attempt=?""", (charge, now, row["attempt"]))
             return True
 
     @staticmethod
-    def _record_response(db, attempt, receipt, batch_id):
+    def _record_response(db, attempt, receipt, batch_id, *, settled_at=None):
         row = db.execute("""
             SELECT state,reported,request_id,batch_id,input_tokens,output_tokens,total_tokens,latency_ms,
                    response_model,estimated_cost,mode
@@ -285,26 +617,28 @@ class UsageLedger:
             if (row["state"] == "unpriced" and amount is not None and row["request_id"]
                     and tuple(row)[2:8] == fields[1:7]
                     and row["response_model"] == fields[7]):
-                db.execute("""UPDATE usage_attempts SET state='reported',reported=?,estimated_cost=NULL
-                              WHERE attempt=?""", (amount, attempt))
+                db.execute("""UPDATE usage_attempts SET state='reported',reported=?,estimated_cost=NULL,
+                              settled_at=COALESCE(?,settled_at) WHERE attempt=?""", (amount, settled_at, attempt))
                 return
             if tuple(row)[1:8] != fields[:7] or (
                 row["response_model"] is not None and row["response_model"] != fields[7]
             ):
                 raise ValueError("Conflicting response for recorded inference")
             db.execute("""UPDATE usage_attempts SET response_model=COALESCE(response_model,?),
-                          estimated_cost=COALESCE(estimated_cost,?) WHERE attempt=?""",
-                       (*fields[7:], attempt))
+                          estimated_cost=COALESCE(estimated_cost,?),
+                          settled_at=COALESCE(settled_at,?) WHERE attempt=?""",
+                       (*fields[7:], settled_at, attempt))
             return
         if row["state"] not in {"reserved", "uncertain"}:
             raise ValueError("Released reservations cannot accept responses")
         db.execute("""UPDATE usage_attempts SET state=?,reported=?,request_id=?,batch_id=?,
                       input_tokens=?,output_tokens=?,total_tokens=?,latency_ms=?,
-                      response_model=?,estimated_cost=? WHERE attempt=?""",
-                   ("reported" if amount is not None else "unpriced", *fields, attempt))
+                      response_model=?,estimated_cost=?,settled_at=? WHERE attempt=?""",
+                   ("reported" if amount is not None else "unpriced", *fields, settled_at, attempt))
 
     def record_admin_response(self, *, workspace, account, job, source, mode, receipt, timestamp, batch_id=None):
         attempt = f"admin:{workspace}:{job}"
+        settled_at = int(timestamp)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(
@@ -314,20 +648,165 @@ class UsageLedger:
                 (attempt, workspace, account, job, receipt.get("model") or "unknown",
                  source, mode, self.day(timestamp), int(timestamp)),
             )
-            self._record_response(db, attempt, receipt, batch_id)
+            self._record_response(db, attempt, receipt, batch_id, settled_at=settled_at)
 
-    def summary(self, account=None):
-        day = self.day(self.clock())
+    def summary(self, account=None, *, workspace=None):
+        now = self.clock()
+        today = self.day(now)
+        month = today[:7]
+        day_reset, month_reset = self._reset_timestamps(now)
         with closing(self.connect()) as db:
             db.execute("BEGIN")
-            result = self.totals(db, day, account)
-            if account is None:
+            if account is None and workspace is None:
+                result = self.totals(db, today)
                 result["paused"] = bool(db.execute("SELECT paused FROM demo_control WHERE id=1").fetchone()[0])
-            else:
-                tomorrow = datetime.fromtimestamp(self.clock(), self.zone).date() + timedelta(days=1)
-                result["resets_at"] = datetime.combine(tomorrow, datetime.min.time(), self.zone).isoformat()
-                result["remaining_documents"] = max(0, self.settings.daily_files - result["documents_today"])
-            return result
+                global_m = self._scope_metrics(db, today, month)
+                result["global_active"] = global_m["active"]
+                return result
+            metrics = (
+                self._scope_metrics(db, today, month, role="reviewer", workspace=workspace)
+                if workspace is not None
+                else self._scope_metrics(db, today, month, role="reviewer", account=account)
+            )
+            daily_limit = self.settings.demo_daily_kobo
+            monthly_limit = self.settings.demo_monthly_kobo
+            return {
+                "documents_today": metrics["documents_today"],
+                "active": metrics["active"],
+                "reported": metrics["reported"],
+                "estimated": metrics["estimated"],
+                "input_tokens": metrics["input_tokens"],
+                "output_tokens": metrics["output_tokens"],
+                "total_tokens": metrics["total_tokens"],
+                "average_latency_ms": metrics["average_latency_ms"],
+                "known_requests": metrics["known_requests"],
+                "resets_at": day_reset,
+                "month_resets_at": month_reset,
+                "remaining_documents": max(0, self.settings.daily_files - metrics["documents_today"]),
+                "daily_budget_minor": daily_limit,
+                "monthly_budget_minor": monthly_limit,
+                "reservation_minor": self.settings.demo_reserve_kobo,
+                "daily_reported_minor": metrics["daily_reported_minor"],
+                "monthly_reported_minor": metrics["monthly_reported_minor"],
+                "outstanding_reservations_minor": metrics["outstanding_reservations_minor"],
+                "unresolved_commitments_minor": metrics["unresolved_commitments_minor"],
+                "daily_committed_minor": metrics["daily_committed_minor"],
+                "monthly_committed_minor": metrics["monthly_committed_minor"],
+                "daily_remaining_minor": max(0, daily_limit - metrics["daily_committed_minor"]),
+                "monthly_remaining_minor": max(0, monthly_limit - metrics["monthly_committed_minor"]),
+            }
+
+    def protection_snapshot(self, *, deferred=None):
+        """Administrator-only view of global and workspace admission safeguards and settlement evidence."""
+        now = self.clock()
+        today = self.day(now)
+        month = today[:7]
+        day_reset, month_reset = self._reset_timestamps(now)
+        settings = self.settings
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            global_m = self._scope_metrics(db, today, month)
+            admin_m = self._scope_metrics(db, today, month, role="admin")
+            reviewer_m = self._scope_metrics(db, today, month, role="reviewer")
+            counts = dict(db.execute("""
+                SELECT
+                    COUNT(CASE WHEN state IN ('reported','reconciled','unpriced') THEN 1 END) AS settled_attempts,
+                    COUNT(CASE WHEN state IN ('reported','reconciled') THEN 1 END) AS priced_attempts,
+                    COUNT(CASE WHEN state='unpriced' THEN 1 END) AS unpriced_attempts,
+                    COUNT(CASE WHEN state='uncertain' THEN 1 END) AS uncertain_attempts,
+                    COUNT(CASE WHEN state='reserved' THEN 1 END) AS reserved_attempts,
+                    COUNT(CASE WHEN state='released' THEN 1 END) AS released_attempts,
+                    MAX(settled_at) AS last_settled_at
+                FROM usage_attempts
+            """).fetchone())
+            counts["batch_audit_records"] = db.execute("SELECT COUNT(*) FROM batch_charge_audit").fetchone()[0]
+        global_daily_rem = max(0, settings.global_daily_kobo - global_m["daily_committed_minor"])
+        global_monthly_rem = max(0, settings.global_monthly_kobo - global_m["monthly_committed_minor"])
+        admin_daily_rem = max(0, settings.admin_daily_kobo - admin_m["daily_committed_minor"])
+        admin_monthly_rem = max(0, settings.admin_monthly_kobo - admin_m["monthly_committed_minor"])
+        reviewer_daily_rem = max(0, settings.demo_daily_kobo - reviewer_m["daily_committed_minor"])
+        reviewer_monthly_rem = max(0, settings.demo_monthly_kobo - reviewer_m["monthly_committed_minor"])
+        return {
+            "currency": "NGN",
+            "timezone": settings.timezone,
+            "day": today,
+            "month": month,
+            "day_resets_at": day_reset,
+            "month_resets_at": month_reset,
+            "concurrency_unit": "invoice_inference_item",
+            "policy_note": (
+                "Application-level admission limits govern requests submitted by this application. "
+                "They are not guaranteed provider-side hard spending caps and do not control external "
+                "Wekoya Playground or other API key usage."
+            ),
+            "global": {
+                "daily_limit_minor": settings.global_daily_kobo,
+                "monthly_limit_minor": settings.global_monthly_kobo,
+                "daily_reported_minor": global_m["daily_reported_minor"],
+                "monthly_reported_minor": global_m["monthly_reported_minor"],
+                "outstanding_reservations_minor": global_m["outstanding_reservations_minor"],
+                "outstanding_reservation_count": global_m["reserved_slots"],
+                "unresolved_commitments_minor": global_m["unresolved_commitments_minor"],
+                "unresolved_commitment_count": global_m["uncertain_slots"] + global_m["unpriced_count"],
+                "uncertain_commitments_minor": global_m["uncertain_commitments_minor"],
+                "uncertain_count": global_m["uncertain_slots"],
+                "unpriced_commitments_minor": global_m["unpriced_commitments_minor"],
+                "unpriced_count": global_m["unpriced_count"],
+                "daily_committed_minor": global_m["daily_committed_minor"],
+                "monthly_committed_minor": global_m["monthly_committed_minor"],
+                "daily_remaining_minor": global_daily_rem,
+                "monthly_remaining_minor": global_monthly_rem,
+                "max_concurrent": settings.global_max_concurrent,
+                "active_slots": global_m["active"],
+                "reserved_slots": global_m["reserved_slots"],
+                "uncertain_slots": global_m["uncertain_slots"],
+            },
+            "roles": {
+                "admin": {
+                    "daily_limit_minor": settings.admin_daily_kobo,
+                    "monthly_limit_minor": settings.admin_monthly_kobo,
+                    "reservation_minor": settings.admin_reserve_kobo,
+                    "daily_submission_limit": settings.admin_daily_submissions,
+                    "submissions_today": admin_m["documents_today"],
+                    "remaining_submissions_today": max(
+                        0, settings.admin_daily_submissions - admin_m["documents_today"]
+                    ),
+                    "max_concurrent": settings.admin_max_concurrent,
+                    "active_slots": admin_m["active"],
+                    "daily_reported_minor": admin_m["daily_reported_minor"],
+                    "monthly_reported_minor": admin_m["monthly_reported_minor"],
+                    "outstanding_reservations_minor": admin_m["outstanding_reservations_minor"],
+                    "unresolved_commitments_minor": admin_m["unresolved_commitments_minor"],
+                    "daily_committed_minor": admin_m["daily_committed_minor"],
+                    "monthly_committed_minor": admin_m["monthly_committed_minor"],
+                    "daily_remaining_minor": admin_daily_rem,
+                    "monthly_remaining_minor": admin_monthly_rem,
+                    "effective_daily_remaining_minor": min(admin_daily_rem, global_daily_rem),
+                    "effective_monthly_remaining_minor": min(admin_monthly_rem, global_monthly_rem),
+                },
+                "reviewer": {
+                    "daily_limit_minor": settings.demo_daily_kobo,
+                    "monthly_limit_minor": settings.demo_monthly_kobo,
+                    "reservation_minor": settings.demo_reserve_kobo,
+                    "daily_upload_limit": settings.daily_files,
+                    "submissions_today": reviewer_m["documents_today"],
+                    "max_concurrent": settings.max_concurrent,
+                    "active_slots": reviewer_m["active"],
+                    "daily_reported_minor": reviewer_m["daily_reported_minor"],
+                    "monthly_reported_minor": reviewer_m["monthly_reported_minor"],
+                    "outstanding_reservations_minor": reviewer_m["outstanding_reservations_minor"],
+                    "unresolved_commitments_minor": reviewer_m["unresolved_commitments_minor"],
+                    "daily_committed_minor": reviewer_m["daily_committed_minor"],
+                    "monthly_committed_minor": reviewer_m["monthly_committed_minor"],
+                    "daily_remaining_minor": reviewer_daily_rem,
+                    "monthly_remaining_minor": reviewer_monthly_rem,
+                    "effective_daily_remaining_minor": min(reviewer_daily_rem, global_daily_rem),
+                    "effective_monthly_remaining_minor": min(reviewer_monthly_rem, global_monthly_rem),
+                },
+            },
+            "deferred": deferred or {"total": 0, "admin": 0, "reviewer": 0, "by_reason": {}},
+            "evidence": counts,
+        }
 
     def expenditure(self, *, period="all", model="", source="", workspace="", mode="", role="",
                     start_date=None, end_date=None):
