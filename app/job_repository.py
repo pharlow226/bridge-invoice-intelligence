@@ -278,6 +278,60 @@ class InvoiceJobRepository:
             ).fetchone()
             return row[0] if row else None
 
+    def terminal_drive_sightings(self) -> dict[tuple[str, str], dict]:
+        """Return unchanged Drive (file_id, revision) sightings already linked to a terminal routed job.
+
+        Excludes any file_id currently bound to a non-routed job so unresolved routing failures,
+        queued items, or retryable operations in 01_Incoming are never short-circuited.
+        """
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                """SELECT s.file_id, s.revision, j.id, j.sha256, j.state, w.file_id AS bound_file_id
+                   FROM drive_sightings s
+                   JOIN invoice_jobs j ON j.id = s.job_id
+                   LEFT JOIN demo_work w ON w.job_id = j.id
+                   WHERE j.state = 'routed'"""
+            ).fetchall()
+        result: dict[tuple[str, str], dict] = {}
+        for file_id, revision, job_id, sha256, state, bound_file_id in rows:
+            result[(file_id, revision)] = {
+                "job_id": job_id,
+                "sha256": sha256,
+                "state": state,
+                "bound_file_id": bound_file_id,
+            }
+        return result
+
+    def record_drive_checksum(self, file_id: str, revision: str, md5_checksum: str | None) -> None:
+        """Persist optional Drive md5Checksum metadata for a sighting to guard against content drift."""
+        if not md5_checksum or not isinstance(md5_checksum, str):
+            return
+        with closing(self._connect()) as db, db:
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS drive_sighting_checksums (
+                       file_id TEXT NOT NULL,
+                       revision TEXT NOT NULL,
+                       md5_checksum TEXT NOT NULL,
+                       PRIMARY KEY (file_id, revision)
+                   )"""
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO drive_sighting_checksums VALUES (?,?,?)",
+                (file_id, revision, md5_checksum),
+            )
+
+    def drive_sighting_checksums(self) -> dict[tuple[str, str], str]:
+        with closing(self._connect()) as db:
+            has_table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='drive_sighting_checksums'"
+            ).fetchone()
+            if not has_table:
+                return {}
+            return {
+                (r[0], r[1]): r[2]
+                for r in db.execute("SELECT file_id, revision, md5_checksum FROM drive_sighting_checksums")
+            }
+
     def first_source(self, job):
         with closing(self._connect()) as db:
             row = db.execute("SELECT source FROM document_sightings WHERE job_id=? ORDER BY rowid LIMIT 1",

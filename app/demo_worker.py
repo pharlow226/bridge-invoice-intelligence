@@ -101,6 +101,8 @@ class DemoRun:
         scan_counts("drive", discovered=len(entries), eligible=0, registered=0, duplicates=0,
                     skipped=0, queued_candidates=0)
         scan_duration = stamp() - scan_started
+        terminal_sightings = self.jobs.terminal_drive_sightings()
+        known_checksums = self.jobs.drive_sighting_checksums()
         for entry in sorted(entries, key=lambda item: item["id"]):
             if entry["mimeType"] != "application/pdf":
                 scan_increment("drive", "skipped")
@@ -108,6 +110,19 @@ class DemoRun:
             file_id = entry["id"]
             if eligible_file_ids is not None and file_id not in eligible_file_ids:
                 continue
+            entry_rev = entry.get("modifiedTime")
+            entry_md5 = entry.get("md5Checksum")
+            if isinstance(entry_rev, str) and entry_rev.strip():
+                sig_key = (file_id, entry_rev)
+                terminal = terminal_sightings.get(sig_key)
+                saved_md5 = known_checksums.get(sig_key)
+                md5_ok = (saved_md5 is None or entry_md5 is None or saved_md5 == entry_md5)
+                if terminal is not None and md5_ok:
+                    # Terminal-state metadata short-circuit: this exact (file_id, modifiedTime)
+                    # was already hashed, deduplicated, and linked to a canonically routed job.
+                    # Skip PDF download, SHA-256 hashing, redundant event writes, and inference.
+                    scan_increment("drive", "previous")
+                    continue
             started = stamp()
             try:
                 metadata, document, digest = self._document(file_id, (folders[INBOX],))
@@ -126,6 +141,7 @@ class DemoRun:
                             duration=scan_duration, once=True)
             self.jobs.trace(trace, "drive_read", source="drive", started=started, once=True)
             job_id, created = self.engine.receive("drive", file_id, metadata["modifiedTime"], document)
+            self.jobs.record_drive_checksum(file_id, metadata["modifiedTime"], metadata.get("md5Checksum"))
             scan_increment("drive", "registered" if created else "duplicates")
             if enqueue_mode:
                 self.jobs.save_administrator_drive_original(job_id, document)
