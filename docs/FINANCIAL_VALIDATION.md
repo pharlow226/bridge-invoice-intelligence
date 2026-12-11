@@ -8,6 +8,8 @@
 
 ## 1. Architectural Principle & Non-Compliance Disclaimer
 
+**Stage 9B.5 update (local only, 11 December 2026):** The targeted historical V3 and financial reliability suite passed **20 tests in 24.39s**. Verified PDF evidence supplements are SHA-256-bound and stored separately from extraction payloads; digest-bound V3 plans include the synthetic routing policy. This is isolated local verification only. PROMPT_V2 remains active; production corrections and hosted V3 compatibility are not verified.
+
 Bridge Invoice Intelligence enforces a strict boundary between probabilistic document understanding and deterministic financial execution:
 
 1. **Probabilistic AI extraction (Bridge by Wekoya):** Reads invoice PDFs and extracts printed observations verbatim as strings (`supplier_name`, line items, amounts, dates, tax fields, observations) without recalculating or silently repairing figures.

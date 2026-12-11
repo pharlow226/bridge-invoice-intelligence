@@ -1,5 +1,12 @@
 # Implementation tracker
 
+## Stage 9B local candidate status (11 December 2026)
+
+- **9B.1–9B.4:** Local commits `3c96136`, `ded9509`, `1ed3906`, and `d019115`; production release baseline remains `f372530`.
+- **9B.5:** Historical V3 evidence supplements and digest-bound plan are implemented in the local working tree. Targeted isolated historical/financial suite: **20 passed in 24.39s**, `0` Bridge calls. Supports explicit multi-tax evidence, document classification phrases, sibling-date context, and optional PO/payment references while preserving original extraction JSON and prior V2 history.
+- **Regression evidence:** Full `python -m pytest -q` run collected `294`: `292 passed`, `2 failed` in `183.57s`; both failures are existing Drive OAuth tests blocked by missing optional `google_auth_oauthlib` in the active system Python. No Stage 9B test failed.
+- **Not yet accepted as a release:** Final regression, browser viewport verification, documentation/security review, and local checkpoint commit remain outstanding. No hosted V3 compatibility test, production mutation, push, or deployment has occurred; PROMPT_V2 remains operational.
+
 On 10 December 2026, expenditure release `9398b42` passed hosted acceptance, including the historical 87-kobo writeback and idempotent replay. The intake provenance update is a separate local candidate. [Hosted results and provenance verification](INTAKE_PROVENANCE_VERIFICATION.md)
 Stage 2 accepted for Stage 3 preparation. The independent review reported matching archive integrity, 26 passing tests and inspection of all 21 previews at contact-sheet level. A raster field-by-field audit remains open.
 

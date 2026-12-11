@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-11
+
+- **Stage 9B.5 historical V3 revalidation (local candidate, not deployed):** Added verified primary-PDF evidence supplements for explicitly printed multi-tax components, synthetic/sample phrases, sibling-date context, PO and payment references. Supplements bind to canonical document SHA-256 and verification provenance; the existing Revalo discount remains separately stored. Historical plans bind validation version 3, synthetic policy, inventory and proposed evidence/outcomes to a digest; apply preserves original extraction JSON and V2 history and uses per-SQLite atomic CAS with idempotent replay. Reviewer retention redaction remains in force.
+- **Verification:** `python -m pytest tests/test_stage9b_historical_v3.py tests/test_financial_reliability.py -q` → **20 passed in 24.39s**, isolated local tests, `0` Bridge calls. PROMPT_V2 remains active. Hosted V3 compatibility and production historical correction remain pending separate authorization.
+- **Full-suite check:** `python -m pytest -q` collected **294** tests: **292 passed, 2 failed** in `183.57s`. Both failures are the existing Drive OAuth tests, blocked because the active system Python lacks optional `google_auth_oauthlib`; no Stage 9B test failed. The repository's ignored `.venv` directory contains historical stage environments but no active `Scripts\python.exe`.
+
 ### 2026-12-10
 
 - **Reviewer Workspace Expired Document Visibility & Retention UX (local candidate under `Source-Available Evaluation Licence v1.0` — pending deployment authorization):**

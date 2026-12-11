@@ -32,11 +32,12 @@ from zoneinfo import ZoneInfo
 from app.financial_normalization import (
     NormalizationError,
     extract_verified_pdf_discount,
+    extract_verified_pdf_v3_supplement,
     format_decimal,
     normalize_currency,
     parse_money,
 )
-from app.invoice_policy import VALIDATION_VERSION, add_business_duplicate, decide
+from app.invoice_policy import VALIDATION_VERSION, add_business_duplicate, decide, synthetic_policy
 from app.job_repository import InvoiceJobRepository
 from app.portal_accounts import PortalAccounts
 from app.portal_analytics import WorkspaceAnalytics, read_db
@@ -182,15 +183,49 @@ def _normalized_gmail_value_ngn(records: list[dict], proposed_destinations: dict
 def _normalize_supplement_for_compare(supplement: dict | None) -> dict | None:
     if not isinstance(supplement, dict):
         return None
-    return {
+    normalized = {
+        "kind": supplement.get("kind") or "discount",
         "source": supplement.get("source"),
         "page": supplement.get("page"),
         "supporting_text": supplement.get("supporting_text"),
         "verification_method": supplement.get("verification_method"),
         "correction_version": int(supplement.get("correction_version") or 1),
-        "discounts": supplement.get("discounts"),
-        "discount_total": supplement.get("discount_total"),
     }
+    for key in (
+        "discounts", "discount_total", "tax_components", "tax_status",
+        "purchase_order_number", "payment_reference",
+        "document_classification_evidence", "date_disambiguation",
+    ):
+        if key in supplement and supplement[key] is not None:
+            normalized[key] = supplement[key]
+    return normalized
+
+
+def _normalize_supplements_list(supplements: list[dict] | None) -> list[dict]:
+    items = [
+        _normalize_supplement_for_compare(s)
+        for s in (supplements or ())
+        if isinstance(s, dict)
+    ]
+    return sorted([i for i in items if i is not None], key=lambda s: str(s.get("kind") or ""))
+
+
+def _merge_supplements(discount_supp: dict | None, v3_supp: dict | None) -> dict | None:
+    if discount_supp is None and v3_supp is None:
+        return None
+    if discount_supp is not None and v3_supp is None:
+        return discount_supp
+    if v3_supp is not None and discount_supp is None:
+        return v3_supp
+    merged = dict(discount_supp)
+    for key in (
+        "tax_components", "tax_status", "purchase_order_number", "payment_reference",
+        "document_classification_evidence", "date_disambiguation",
+    ):
+        if key in v3_supp and v3_supp[key] is not None:
+            merged[key] = v3_supp[key]
+    merged["supporting_text"] = f"{discount_supp['supporting_text']} | {v3_supp['supporting_text']}"[:480]
+    return merged
 
 
 def _evaluate_environment(
@@ -393,40 +428,48 @@ def _evaluate_environment(
                 if pdf_bytes is None and job_meta["sha256"] in extra_pdfs_by_hash:
                     pdf_bytes = extra_pdfs_by_hash[job_meta["sha256"]]
 
-                existing_supplement = None
+                existing_discount_supp = None
+                existing_v3_supp = None
                 supp_table = ro_db.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='extraction_supplements'"
                 ).fetchone()
                 if supp_table:
-                    s_row = ro_db.execute(
-                        """SELECT id, source, page, supporting_text, verification_method,
-                                  correction_version, payload_json, recorded_at
-                           FROM extraction_supplements
-                           WHERE job_id=? AND kind='discount' AND sha256=?
-                           ORDER BY correction_version DESC, id DESC LIMIT 1""",
-                        (jid, job_meta["sha256"]),
-                    ).fetchone()
-                    if s_row:
-                        existing_supplement = {
-                            "id": s_row["id"],
-                            "source": s_row["source"],
-                            "page": s_row["page"],
-                            "supporting_text": s_row["supporting_text"],
-                            "verification_method": s_row["verification_method"],
-                            "correction_version": s_row["correction_version"],
-                            "recorded_at": s_row["recorded_at"],
-                            **json.loads(s_row["payload_json"]),
-                        }
+                    for kind_name in ("discount", "v3_evidence"):
+                        s_row = ro_db.execute(
+                            """SELECT id, kind, source, page, supporting_text, verification_method,
+                                      correction_version, payload_json, recorded_at
+                               FROM extraction_supplements
+                               WHERE job_id=? AND kind=? AND sha256=?
+                               ORDER BY correction_version DESC, id DESC LIMIT 1""",
+                            (jid, kind_name, job_meta["sha256"]),
+                        ).fetchone()
+                        if s_row:
+                            loaded = {
+                                "id": s_row["id"],
+                                "kind": s_row["kind"],
+                                "source": s_row["source"],
+                                "page": s_row["page"],
+                                "supporting_text": s_row["supporting_text"],
+                                "verification_method": s_row["verification_method"],
+                                "correction_version": s_row["correction_version"],
+                                "recorded_at": s_row["recorded_at"],
+                                **json.loads(s_row["payload_json"]),
+                            }
+                            if kind_name == "discount":
+                                existing_discount_supp = loaded
+                            else:
+                                existing_v3_supp = loaded
 
-                proposed_supplement = existing_supplement
-                new_supplement_to_save = None
+                proposed_discount_supp = existing_discount_supp
+                proposed_v3_supp = existing_v3_supp
+                new_supplements_to_save: list[dict] = []
                 is_v1_extraction = (
-                    extraction.get("contract_version") != 2
+                    extraction.get("contract_version") not in (2, 3)
                     and "discounts" not in extraction
                     and "discount_total" not in extraction
                 )
                 if (
-                    proposed_supplement is None
+                    proposed_discount_supp is None
                     and allow_pdf_supplements
                     and is_v1_extraction
                     and pdf_bytes is not None
@@ -435,18 +478,48 @@ def _evaluate_environment(
                         pdf_bytes, expected_currency=extraction.get("currency"),
                     )
                     if extracted_disc is not None:
-                        proposed_supplement = {
+                        proposed_discount_supp = {
+                            "kind": "discount",
                             "source": "verified_pdf_text",
                             "correction_version": 1,
                             **extracted_disc,
                         }
-                        new_supplement_to_save = proposed_supplement
+                        new_supplements_to_save.append(proposed_discount_supp)
                         summary_counts["supplements_proposed"] += 1
+
+                is_pre_v3_extraction = extraction.get("contract_version") != 3
+                if (
+                    proposed_v3_supp is None
+                    and allow_pdf_supplements
+                    and is_pre_v3_extraction
+                    and pdf_bytes is not None
+                ):
+                    extracted_v3 = extract_verified_pdf_v3_supplement(
+                        pdf_bytes, extraction=extraction, expected_currency=extraction.get("currency"),
+                    )
+                    if extracted_v3 is not None:
+                        proposed_v3_supp = {
+                            "kind": "v3_evidence",
+                            "source": "verified_pdf_text",
+                            "correction_version": 1,
+                            **extracted_v3,
+                        }
+                        new_supplements_to_save.append(proposed_v3_supp)
+                        summary_counts["supplements_proposed"] += 1
+
+                merged_supplement = _merge_supplements(proposed_discount_supp, proposed_v3_supp)
+                all_active_supplements = [
+                    s for s in (proposed_discount_supp, proposed_v3_supp) if s is not None
+                ]
+                eff_synthetic_policy = synthetic_policy(
+                    os.environ.get("INVOICE_SYNTHETIC_POLICY") or settings.synthetic_policy
+                )
 
                 new_decision = decide(
                     extraction,
-                    supplement=proposed_supplement,
+                    supplement=merged_supplement,
                     document_bytes=pdf_bytes,
+                    synthetic_policy_override=eff_synthetic_policy,
                 )
                 matching_jobs = baseline_decision.get("matching_jobs") or previous_decision.get("matching_jobs")
                 if matching_jobs:
@@ -463,16 +536,17 @@ def _evaluate_environment(
 
                 changed = (
                     _decision_fingerprint(previous_decision) != _decision_fingerprint(new_decision)
-                    or bool(new_supplement_to_save)
+                    or bool(new_supplements_to_save)
                 )
                 if changed:
                     summary_counts["would_change"] += 1
                 else:
                     summary_counts["already_current"] += 1
 
-                norm_supp = _normalize_supplement_for_compare(proposed_supplement)
+                norm_supps_list = _normalize_supplements_list(all_active_supplements)
+                norm_supp = _normalize_supplement_for_compare(merged_supplement)
                 supp_digest = hashlib.sha256(
-                    json.dumps(norm_supp or {}, sort_keys=True).encode("utf-8")
+                    json.dumps(norm_supps_list, sort_keys=True).encode("utf-8")
                 ).hexdigest()[:16]
                 dec_digest = _decision_fingerprint(new_decision)
                 idem_key = hashlib.sha256(
@@ -482,8 +556,10 @@ def _evaluate_environment(
                 evidence_payload = {
                     "sha256": job_meta["sha256"],
                     "pdf_verified": pdf_bytes is not None,
-                    "supplement_source": proposed_supplement["source"] if proposed_supplement else None,
-                    "supplement_text": proposed_supplement["supporting_text"] if proposed_supplement else None,
+                    "supplement_source": merged_supplement["source"] if merged_supplement else None,
+                    "supplement_text": merged_supplement["supporting_text"] if merged_supplement else None,
+                    "supplement_kinds": [s["kind"] for s in norm_supps_list],
+                    "synthetic_policy": eff_synthetic_policy,
                     "validation_version": VALIDATION_VERSION,
                 }
 
@@ -505,6 +581,11 @@ def _evaluate_environment(
                     "proposed_reason_codes": new_decision.get("reason_codes", []),
                     "original_findings": baseline_decision.get("reasons", []),
                     "proposed_findings": new_decision.get("reasons", []),
+                    "proposed_structured_findings": new_decision.get("findings", []),
+                    "document_classification": new_decision.get("document_classification"),
+                    "tax_status": new_decision.get("tax_status"),
+                    "purchase_order_number": new_decision.get("purchase_order_number"),
+                    "payment_reference": new_decision.get("payment_reference"),
                     "payment_restriction": new_decision.get("payment_restriction"),
                     "review_priority": new_decision.get("review_priority"),
                     "original_destination": orig_dest,
@@ -516,7 +597,8 @@ def _evaluate_environment(
                     "reconciled_cost_ledger": reconciled_cost,
                     "evidence": evidence_payload,
                     "supplement_proposed": norm_supp,
-                    "supplement_is_new": bool(new_supplement_to_save),
+                    "supplements_proposed": norm_supps_list,
+                    "supplement_is_new": bool(new_supplements_to_save),
                     "proposed_decision": new_decision,
                     "proposed_decision_digest": dec_digest,
                     "idempotency_key": idem_key,
@@ -545,6 +627,9 @@ def _evaluate_environment(
         "plan_schema_version": PLAN_SCHEMA_VERSION,
         "mode": "dry_run",
         "validation_version": VALIDATION_VERSION,
+        "synthetic_policy": synthetic_policy(
+            os.environ.get("INVOICE_SYNTHETIC_POLICY") or settings.synthetic_policy
+        ),
         "release_commit": _resolve_release_commit(),
         "created_at_utc": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
         "executed_at_wat": datetime.fromtimestamp(now, tz=zone).strftime("%d %b %Y, %I:%M:%S %p WAT"),
@@ -748,7 +833,7 @@ def apply_reviewed_plan(
                         f"{role}:{workspace}#{jid}: already-applied record drifted from reviewed plan target."
                     )
                     continue
-                if _normalize_supplement_for_compare(current.get("supplement_proposed")) != _normalize_supplement_for_compare(planned.get("supplement_proposed")):
+                if _normalize_supplements_list(current.get("supplements_proposed")) != _normalize_supplements_list(planned.get("supplements_proposed")):
                     preflight_errors.append(
                         f"{role}:{workspace}#{jid}: supplement evidence drifted from reviewed plan."
                     )
@@ -767,6 +852,7 @@ def apply_reviewed_plan(
                     },
                     "idempotency_key": idem_key,
                     "supplement": planned.get("supplement_proposed"),
+                    "supplements": planned.get("supplements_proposed"),
                 })
                 continue
 
@@ -776,7 +862,7 @@ def apply_reviewed_plan(
                     f"{role}:{workspace}#{jid}: processing outcome changed since dry-run (stale plan)."
                 )
                 continue
-            if _normalize_supplement_for_compare(current.get("supplement_proposed")) != _normalize_supplement_for_compare(planned.get("supplement_proposed")):
+            if _normalize_supplements_list(current.get("supplements_proposed")) != _normalize_supplements_list(planned.get("supplements_proposed")):
                 preflight_errors.append(
                     f"{role}:{workspace}#{jid}: unreviewed or modified supplement detected."
                 )
@@ -806,6 +892,7 @@ def apply_reviewed_plan(
                 },
                 "idempotency_key": idem_key,
                 "supplement": planned.get("supplement_proposed"),
+                "supplements": planned.get("supplements_proposed"),
             })
 
     if preflight_errors:

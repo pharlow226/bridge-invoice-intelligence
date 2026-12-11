@@ -654,3 +654,146 @@ def classify_document(text: str | None, model_evidence: list[str] | None = None,
     if kind is None:
         kind = "STANDARD" if (isinstance(text, str) and text.strip()) else "UNKNOWN"
     return {"classification": kind, "evidence": evidence[:5], "supporting_indicators": indicators}
+
+
+# --- Stage 9B.5: Verified PDF V3 evidence extractors (zero-inference historical supplements) ---
+# Strictly parse explicit printed PDF lines between Subtotal and Total / header metadata.
+# Never infer missing fields or tax components from arithmetic balancing.
+
+PDF_TAX_COMPONENT_LINE_RE = re.compile(
+    r"^\s*(?P<name>VAT|Value\s+Added\s+Tax|Levy|(?:[A-Za-z][A-Za-z ]{0,24}\s+)?(?:Levy|Tax|Duty|Excise))"
+    r"(?!\s*(?:ID|Total|Rate|Amount)\b)"
+    r"\s*(?:\(\s*(?P<paren_rate>\d+(?:\.\d+)?\s*%)\s*\)|\s+(?P<inline_rate>\d+(?:\.\d+)?\s*%))"
+    r"\s*[:\-]?\s*(?P<amount>[^\r\n]+?)\s*$",
+    re.IGNORECASE,
+)
+PDF_PO_LINE_RE = re.compile(
+    r"^\s*(?:Purchase\s+Order(?:\s+(?:Number|No\.?|Ref(?:erence)?))?|PO(?:\s+(?:Number|No\.?|Ref(?:erence)?))?)\s*[:#\-]\s*(?P<val>\S[^\r\n]*?)\s*$",
+    re.IGNORECASE,
+)
+PDF_PAYMENT_REF_LINE_RE = re.compile(
+    r"^\s*(?:Payment\s+Ref(?:erence)?|Remittance\s+Ref(?:erence)?)\s*[:#\-]\s*(?P<val>\S[^\r\n]*?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def extract_verified_pdf_v3_supplement(
+    document: bytes,
+    *,
+    extraction: dict | None = None,
+    expected_currency: str | None = None,
+) -> dict | None:
+    """Extract verified V3 evidence (multi-tax components, PO, payment ref, classification, date order)
+    from canonical PDF bytes without altering original v1/v2 extraction payloads.
+
+    Only emits tax_components when >=2 explicit rate-bearing tax/levy lines appear between
+    Subtotal and Total on the PDF (never inferred from arithmetic differences).
+    """
+    pages = extract_pdf_pages(document)
+    if not pages:
+        return None
+
+    extraction = extraction or {}
+    currency = normalize_currency(expected_currency or extraction.get("currency"))
+    tax_components: list[dict] = []
+    tax_lines: list[tuple[int, str]] = []
+    po_match: tuple[int, str, str] | None = None
+    ref_match: tuple[int, str, str] | None = None
+    class_phrases: list[tuple[int, str]] = []
+
+    for page_index, page_text in enumerate(pages, start=1):
+        lines = [" ".join(line.split()).strip() for line in re.split(r"[\r\n]+", page_text) if line.strip()]
+        subtotal_idx = next((i for i, l in enumerate(lines) if PDF_SUBTOTAL_LINE_RE.match(l)), None)
+        total_idx = next(
+            (i for i in range((subtotal_idx + 1) if subtotal_idx is not None else 0, len(lines)) if PDF_TOTAL_LINE_RE.match(lines[i])),
+            len(lines),
+        )
+
+        for idx, line in enumerate(lines):
+            if po_match is None:
+                m_po = PDF_PO_LINE_RE.match(line)
+                if m_po and m_po.group("val").strip().casefold() not in {"none", "n/a", "-"}:
+                    po_match = (page_index, line[:240], m_po.group("val").strip())
+            if ref_match is None:
+                m_ref = PDF_PAYMENT_REF_LINE_RE.match(line)
+                if m_ref and m_ref.group("val").strip().casefold() not in {"none", "n/a", "-"}:
+                    ref_match = (page_index, line[:240], m_ref.group("val").strip())
+            if any(p.search(line) for p in SYNTHETIC_PATTERNS) or any(p.search(line) for p in SAMPLE_PATTERNS):
+                if not any(existing == line[:240] for _, existing in class_phrases):
+                    class_phrases.append((page_index, line[:240]))
+
+            if subtotal_idx is not None and subtotal_idx < idx < total_idx:
+                m_tax = PDF_TAX_COMPONENT_LINE_RE.match(line)
+                if m_tax:
+                    raw_rate = (m_tax.group("paren_rate") or m_tax.group("inline_rate") or "").strip()
+                    raw_amt = m_tax.group("amount").strip()
+                    try:
+                        parse_percentage(raw_rate)
+                        parse_money(raw_amt, expected_currency=currency, allow_negative=False)
+                    except NormalizationError:
+                        continue
+                    tax_components.append({
+                        "name": m_tax.group("name").strip(),
+                        "rate": raw_rate.replace(" ", ""),
+                        "taxable_base": None,
+                        "amount": raw_amt,
+                        "treatment": "exclusive",
+                        "evidence": line[:240],
+                    })
+                    tax_lines.append((page_index, line[:240]))
+
+    payload: dict = {}
+    supporting_parts: list[str] = []
+    first_page: int | None = None
+
+    # 1. Multi-tax components (only if not already in extraction and >=2 explicit components printed on PDF)
+    if not extraction.get("tax_components") and len(tax_components) >= 2:
+        payload["tax_components"] = tax_components
+        for pg, txt in tax_lines:
+            first_page = first_page or pg
+            supporting_parts.append(txt)
+
+    # 2. Optional PO and payment reference (only if not already in extraction)
+    if not extraction.get("purchase_order_number") and po_match is not None:
+        first_page = first_page or po_match[0]
+        payload["purchase_order_number"] = po_match[2]
+        supporting_parts.append(po_match[1])
+    if not extraction.get("payment_reference") and ref_match is not None:
+        first_page = first_page or ref_match[0]
+        payload["payment_reference"] = ref_match[2]
+        supporting_parts.append(ref_match[1])
+
+    # 3. Document classification phrases (only if not already in extraction)
+    if not extraction.get("document_classification_evidence") and class_phrases:
+        first_page = first_page or class_phrases[0][0]
+        payload["document_classification_evidence"] = [txt for _, txt in class_phrases[:5]]
+        for _, txt in class_phrases[:2]:
+            if txt not in supporting_parts:
+                supporting_parts.append(txt)
+
+    # 4. Sibling-date disambiguation provenance when an ambiguous numeric date resolves via unambiguous sibling
+    date_info = normalize_invoice_dates(extraction.get("invoice_date"), extraction.get("due_date"))
+    if (
+        date_info["resolution"]["inferred_order"] is not None
+        and any(res.startswith("context_") for res in (date_info["resolution"]["invoice_date"], date_info["resolution"]["due_date"]))
+    ):
+        order = date_info["resolution"]["inferred_order"]
+        payload["date_disambiguation"] = {
+            "locale_hint": order,
+            "method": "verified_sibling_date",
+            "invoice_date_iso": date_info["iso"]["invoice_date"],
+            "due_date_iso": date_info["iso"]["due_date"],
+        }
+        first_page = first_page or 1
+        supporting_parts.append(
+            f"Sibling date order {order}: {extraction.get('invoice_date')} / {extraction.get('due_date')}"
+        )
+
+    if not payload:
+        return None
+    return {
+        "page": first_page or 1,
+        "supporting_text": " | ".join(supporting_parts)[:480],
+        "verification_method": "pypdfium2_exact_v3_evidence_v1",
+        **payload,
+    }

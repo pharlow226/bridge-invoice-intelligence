@@ -1,6 +1,8 @@
 # Capability Matrix — Bridge Invoice Intelligence
 
-10 December 2026
+11 December 2026
+
+**Stage 9B.5 update:** A local historical V3 revalidation candidate supports hash-bound verified PDF supplements and policy-bound digest plans. Its dedicated historical/financial suite passed `20/20`; full regression collected `294`, with `292` passing and two existing OAuth tests blocked by missing optional `google_auth_oauthlib`. This candidate is not hosted or production-verified. PROMPT_V2 remains operational.
 
 This matrix is the single authoritative current-state reference for public documentation, demonstration scripts, and technical reviews. Live production runs commit **`bbbc3bc`** on `bridge.faloyesamuel.com` (`9` canonical hosted invoices, `₦13.39` settled expenditure, `7/7` eligible administrator historical records revalidated + idempotent replay at `₦0.00`, `2` expired reviewer records preserved as redacted tombstones). Subsequent local candidate commits (`9acb639` + Reviewer Retention UX, **`256` passing automated tests**) transition the repository and public website (`/license`) to **`Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0`** (preserving historical MIT rights through `bbbc3bc` in `LICENSES/LICENSE-MIT-HISTORICAL.txt`) and implement **Reviewer Workspace Expired Document Visibility & Retention UX** under the new licence, awaiting deployment authorization. This matrix strictly separates **production-verified** capabilities (`bbbc3bc`), **locally verified candidate** capabilities, **isolated-only** boundary/failure tests, and **unverified / planned future** items.
 

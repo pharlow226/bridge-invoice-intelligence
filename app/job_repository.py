@@ -560,6 +560,30 @@ class InvoiceJobRepository:
     def latest_discount_supplement(self, job_id: int) -> dict | None:
         return self._latest_supplement_by_kind(job_id, "discount")
 
+    def latest_v3_supplement(self, job_id: int) -> dict | None:
+        return self._latest_supplement_by_kind(job_id, "v3_evidence")
+
+    def merged_evidence_supplement(self, job_id: int) -> dict | None:
+        """Merge latest hash-verified discount and v3_evidence supplements for read/validation paths."""
+        disc = self.latest_discount_supplement(job_id)
+        v3 = self.latest_v3_supplement(job_id)
+        if disc is None and v3 is None:
+            return None
+        if disc is not None and v3 is None:
+            return disc
+        if v3 is not None and disc is None:
+            return v3
+        merged = dict(disc)
+        for key in (
+            "tax_components", "tax_status", "purchase_order_number", "payment_reference",
+            "document_classification_evidence", "date_disambiguation",
+        ):
+            if key in v3 and v3[key] is not None:
+                merged[key] = v3[key]
+        merged["supporting_text"] = f"{disc['supporting_text']} | {v3['supporting_text']}"[:480]
+        merged["sources"] = ["discount", "v3_evidence"]
+        return merged
+
     def latest_payment_restriction_evidence(self, job_id: int) -> dict | None:
         return self._latest_supplement_by_kind(job_id, "payment_restriction")
 
@@ -787,25 +811,38 @@ class InvoiceJobRepository:
                     raise ValueError(f"Job #{job_id} is retention-expired and cannot be revalidated")
 
                 supplement_id = None
-                if supplement is not None:
-                    supp_payload = {
-                        "discounts": supplement["discounts"],
-                        "discount_total": supplement["discount_total"],
-                    }
+                supplements_to_persist = list(item.get("supplements") or [])
+                if not supplements_to_persist and supplement is not None:
+                    supplements_to_persist = [supplement]
+                for supp_item in supplements_to_persist:
+                    supp_kind = str(supp_item.get("kind") or "discount")
+                    if supp_kind == "discount":
+                        supp_payload = {
+                            "discounts": supp_item["discounts"],
+                            "discount_total": supp_item["discount_total"],
+                        }
+                    else:
+                        supp_payload = {
+                            k: supp_item[k] for k in (
+                                "tax_components", "tax_status", "purchase_order_number",
+                                "payment_reference", "document_classification_evidence",
+                                "date_disambiguation",
+                            ) if k in supp_item and supp_item[k] is not None
+                        }
                     encoded_supp = json.dumps(supp_payload, sort_keys=True, allow_nan=False)
-                    corr_ver = int(supplement.get("correction_version") or 1)
+                    corr_ver = int(supp_item.get("correction_version") or 1)
                     existing_supp = db.execute(
                         """SELECT id, workspace, source, payload_json FROM extraction_supplements
-                           WHERE job_id=? AND kind='discount' AND sha256=? AND correction_version=?""",
-                        (job_id, expected_sha256, corr_ver),
+                           WHERE job_id=? AND kind=? AND sha256=? AND correction_version=?""",
+                        (job_id, supp_kind, expected_sha256, corr_ver),
                     ).fetchone()
                     if existing_supp is not None:
                         if (
                             existing_supp[1] != workspace
-                            or existing_supp[2] != supplement["source"]
+                            or existing_supp[2] != supp_item["source"]
                             or existing_supp[3] != encoded_supp
                         ):
-                            raise ValueError(f"Conflicting discount supplement already exists for job #{job_id}")
+                            raise ValueError(f"Conflicting {supp_kind} supplement already exists for job #{job_id}")
                         supplement_id = int(existing_supp[0])
                     else:
                         s_cur = db.execute(
@@ -817,11 +854,11 @@ class InvoiceJobRepository:
                                 job_id,
                                 workspace,
                                 expected_sha256,
-                                "discount",
-                                supplement["source"],
-                                supplement.get("page"),
-                                supplement["supporting_text"],
-                                supplement["verification_method"],
+                                supp_kind,
+                                supp_item["source"],
+                                supp_item.get("page"),
+                                supp_item["supporting_text"],
+                                supp_item["verification_method"],
                                 corr_ver,
                                 encoded_supp,
                                 int(revalidated_at),

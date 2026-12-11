@@ -1,5 +1,21 @@
 # Invoice Processing Reference Examples
 
+## Stage 9B.5 local historical V3 supplement outcomes (11 December 2026)
+
+These are isolated local candidate results, not hosted corrections. The targeted historical/financial tests passed `20/20`; the full suite was `292 passed, 2 failed` because the test environment lacks the optional `google_auth_oauthlib` dependency for two existing Drive OAuth tests. Historical evidence supplements are not new Bridge extractions and do not modify original extraction JSON.
+
+| Invoice | Verified supplement evidence | V3 interpretation |
+| --- | --- | --- |
+| Rivermark | PDF text marks a synthetic demonstration document | Classification is `SYNTHETIC`; routing follows the plan's recorded synthetic policy. |
+| Ilavon | No tax line printed; subtotal equals total | Tax remains absent; tax/total checks remain uncheckable where required, rather than inferring zero tax. |
+| Revalo | Existing verified `₦6,000` discount plus contextual date evidence | Discount and V3 date supplements remain separate, hash-bound evidence; historical extraction and V2 history stay intact. |
+| Zaveli | Printed VAT `₦8,025` and levy `₦2,140` | Components sum to printed tax `₦10,165`; no genuine arithmetic discrepancy. |
+| Meridale | Printed PO and payment reference | Optional references are surfaced; missing mandatory fields remain findings. |
+| Tavren | Only printed VAT `₦7,500` on `₦80,000` subtotal | Genuine `₦1,500` VAT discrepancy remains; no balancing levy is fabricated. |
+| Norvessa | Printed PO/payment reference and normalized missing TIN finding | References are surfaced with deterministic finding labels. |
+
+No production records were changed. PROMPT_V2 remains active; hosted V3 compatibility, deployment and historical correction require separate authorization.
+
 **Document status:** Locally verified reference dossier (**10 December 2026**)  
 **Observed production baseline:** Commit `f0062fe` (`https://bridge.faloyesamuel.com`, `9` canonical hosted invoices, `₦13.39` settled expenditure)  
 **Important distinction:** Every example below explicitly separates **(1) Historical Observed Behaviour on `f0062fe`**, **(2) Locally Verified Candidate Result (`248` passing pytest tests + isolated 9-invoice production snapshot dry-run/apply/replay at `₦0.00` + local Chromium 390/768/1440 px)**, and **(3) Hosted Production Verification (Pending controlled deployment and authorized OCI historical revalidation)**. All examples use synthetic, non-payable test fixtures.

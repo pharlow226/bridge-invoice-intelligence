@@ -740,7 +740,7 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
     assert dry["summary"]["bridge_calls"] == 0
     assert dry["summary"]["eligible"] == 1
     assert dry["summary"]["skipped_retention_expired"] == 1
-    assert dry["summary"]["supplements_proposed"] == 1
+    assert dry["summary"]["supplements_proposed"] == 2
     assert dry["summary"]["applied"] == 0
     assert admin_repo.revalidation_history(jid) == []
     assert admin_repo.latest_discount_supplement(jid) is None
@@ -754,7 +754,7 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
     )
     assert applied["overall_status"] == "applied"
     assert applied["summary"]["applied"] == 1
-    assert applied["summary"]["supplements_recorded"] == 1
+    assert applied["summary"]["supplements_recorded"] == 2
     assert applied["summary"]["bridge_calls"] == 0
 
     # Verify original extraction_json byte-for-byte unchanged, original decision preserved, original Processed at unchanged!
@@ -778,6 +778,12 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
     supp_saved = admin_repo.latest_discount_supplement(jid)
     assert supp_saved["source"] == "verified_pdf_text"
     assert supp_saved["discount_total"] == "6000.00"
+    v3_saved = admin_repo.latest_v3_supplement(jid)
+    assert v3_saved["source"] == "verified_pdf_text"
+    assert v3_saved["sha256"] == hashlib.sha256(revalo_bytes).hexdigest()
+    assert v3_saved["date_disambiguation"]["method"] == "verified_sibling_date"
+    assert admin_repo.merged_evidence_supplement(jid)["discount_total"] == "6000.00"
+    assert admin_repo.merged_evidence_supplement(jid)["date_disambiguation"]["invoice_date_iso"] == "2026-12-04"
     assert len(admin_repo.revalidation_history(jid)) == 1
     assert admin_repo.revalidation_history(jid)[0]["evidence"]["actor"] == "test-operator"
     assert admin_repo.revalidation_history(jid)[0]["evidence"]["approved_plan_digest"] == dry["plan_digest"]
@@ -792,6 +798,8 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
     assert replay["summary"]["applied"] == 0
     assert replay["summary"]["supplements_recorded"] == 0
     assert len(admin_repo.revalidation_history(jid)) == 1
+    with sqlite3.connect(admin_repo.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM extraction_supplements WHERE job_id=?", (jid,)).fetchone()[0] == 2
 
     # 4. Concurrent modification between dry-run and apply is rejected by outcome digest CAS!
     with pytest.raises(ValueError, match="modified concurrently"):
