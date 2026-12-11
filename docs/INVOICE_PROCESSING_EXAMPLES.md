@@ -2,7 +2,7 @@
 
 ## Stage 9B.5 local historical V3 supplement outcomes (11 December 2026)
 
-These are isolated local candidate results, not hosted corrections. The targeted historical/financial tests passed `20/20`; the full suite was `292 passed, 2 failed` because the test environment lacks the optional `google_auth_oauthlib` dependency for two existing Drive OAuth tests. Historical evidence supplements are not new Bridge extractions and do not modify original extraction JSON.
+These are isolated local candidate results, not hosted corrections. The targeted historical/financial tests passed `20/20`; the full suite passed `294/294` after making the already available optional `google_auth_oauthlib` package visible on `PYTHONPATH` (no installation or network). Historical evidence supplements are not new Bridge extractions and do not modify original extraction JSON.
 
 | Invoice | Verified supplement evidence | V3 interpretation |
 | --- | --- | --- |

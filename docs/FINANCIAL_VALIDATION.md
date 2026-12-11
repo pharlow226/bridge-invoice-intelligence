@@ -2,7 +2,7 @@
 
 **Document status:** Locally implemented and verified engineering specification (**10 December 2026**)  
 **Production baseline commit:** `f0062fe` (`https://bridge.faloyesamuel.com`, `234` pre-release baseline tests, `9` canonical hosted invoices, `₦13.39` settled expenditure, `₦0.00` additional verification charges)  
-**Implementation status:** **Locally implemented and verified (`252` passing pytest tests, isolated retention-compliant 9-invoice production snapshot reviewed-plan dry-run/apply/replay at `₦0.00`, local Chromium 390/768/1440 px). Controlled production deployment, authorized OCI historical revalidation, and hosted acceptance remain pending explicit approval.** Live Bridge API compatibility for the v2 discount-aware prompt/schema has not yet been tested live and awaits a separately authorized controlled run.
+**Implementation status:** Previous candidate verification recorded `252` passing tests. The Stage 9B.5 local update subsequently passed the full `294`-test suite, historical/financial targeted tests (`20`), earlier-stage targeted tests (`36`), and isolated Admin/Reviewer Chromium layout checks. Controlled production deployment, historical V3 correction, and hosted V3 compatibility remain pending explicit authorization; PROMPT_V2 remains operational.
 
 ---
 
