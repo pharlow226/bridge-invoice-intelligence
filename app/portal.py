@@ -432,7 +432,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         visible = [row for row in records if (not status or row["state"] == status)
                    and (not destination or row["destination"] == destination)
                    and (not source or row["source"] == source) and matches_view(row)
-                   and q.casefold() in f'{row["filename"]} {row["invoice_number"] or ""} {row["supplier_name"] or ""}'.casefold()]
+                   and q.casefold() in f'{row["filename"]} {row["invoice_number"] or ""} {row["supplier_name"] or ""} {row.get("purchase_order_number") or ""} {row.get("payment_reference") or ""}'.casefold()]
         if sort == "processed_at_desc":
             visible.sort(key=lambda r: (r["processed_at_ms"] is None, -(r["processed_at_ms"] or 0), -r["job_id"]))
         elif sort == "processed_at_asc":
@@ -717,11 +717,18 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         )
         if ledger_cost is not None and ledger_cost.get("reported_ngn") is not None:
             document["cost_ngn"] = ledger_cost["reported_ngn"]
-        supplement = repository.latest_discount_supplement(document["job_id"])
+        supplement = (
+            repository.merged_evidence_supplement(document["job_id"])
+            if hasattr(repository, "merged_evidence_supplement")
+            else repository.latest_discount_supplement(document["job_id"])
+        )
         public_supplement = (
-            {k: supplement[k] for k in ("source", "page", "supporting_text", "verification_method",
-                                        "correction_version", "recorded_at", "discounts", "discount_total")
-             if k in supplement}
+            {k: supplement[k] for k in (
+                "source", "page", "supporting_text", "verification_method",
+                "correction_version", "recorded_at", "discounts", "discount_total",
+                "tax_components", "tax_status", "purchase_order_number", "payment_reference",
+                "document_classification_evidence", "date_disambiguation", "sources",
+            ) if k in supplement}
             if supplement else None
         )
         revalidation_meta = (outcome or {}).get("revalidation")
@@ -752,8 +759,11 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                             if key in receipt and not (key == "extraction" and "INVALID_AI_RESPONSE" in (decision.get("reason_codes") or []))},
                 "decision": {key: decision[key] for key in
                              ("folder", "validation_version", "contract_version", "arithmetic",
-                              "check_states", "discount_status", "normalized", "payment_restriction",
-                              "review_priority", "reason_codes", "reasons") if key in decision},
+                              "check_states", "discount_status", "normalized", "normalized_dates",
+                              "purchase_order_number", "payment_reference", "tax_status",
+                              "subtotal_equals_total", "document_classification", "classification_evidence",
+                              "synthetic_policy", "payment_restriction", "review_priority",
+                              "findings", "reason_codes", "reasons") if key in decision},
             }
             if "original_decision" in outcome:
                 orig = outcome["original_decision"]
@@ -915,15 +925,22 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 return ""
             return datetime.fromtimestamp(sec, tz=wat).strftime("%d %b %Y, %I:%M %p WAT")
 
+        def csv_safe(val):
+            if val is None:
+                return ""
+            s = str(val)
+            if s.lstrip().startswith(("=", "+", "-", "@")):
+                return "'" + s
+            return s
+
         buffer = io.StringIO()
         writer = csv.writer(buffer)
         writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received", "Processed at (WAT)",
                          "Revalidated at (WAT)", "Original source",
-                         "Duplicate submissions", "Internal Drive transfers", "Routine scan rechecks"))
+                         "Duplicate submissions", "Internal Drive transfers", "Routine scan rechecks",
+                         "Purchase order", "Payment reference", "Document classification"))
         for row in records:
-            name = row["filename"]
-            if name.lstrip().startswith(("=", "+", "-", "@")):
-                name = "'" + name
+            name = csv_safe(row["filename"])
             cost_entry = ledger_costs.get(row["job_id"])
             cost_value = (
                 cost_entry["reported_ngn"] if (cost_entry and cost_entry["reported_ngn"] is not None)
@@ -934,6 +951,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 fmt_wat_ms(row.get("processed_at_ms")),
                 fmt_wat_sec(row.get("revalidated_at")),
                 row["source"], row["duplicate_sightings"], row["internal_transfers"], row["scan_rechecks"],
+                csv_safe(row.get("purchase_order_number")),
+                csv_safe(row.get("payment_reference")),
+                csv_safe(row.get("document_classification")),
             ))
         return Response(buffer.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="invoice-report.csv"'})

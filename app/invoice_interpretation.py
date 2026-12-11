@@ -9,17 +9,21 @@ from app.financial_normalization import (
     format_money_label,
     normalize_currency,
     normalize_date_display,
+    normalize_invoice_dates,
     parse_money,
     parse_percentage,
     round_money,
 )
 from app.financial_validation import evaluate_financial_validation
+from app.finding_registry import normalize_finding_label, recommended_actions_from_findings
 from app.invoice_policy import FAILED, PROCESSED, REVIEW
 from app.usage_ledger import reported_or_estimated
 
 
 ACTIONS = {
     "NOT_PAYABLE_MARKING": "This document carries an explicit not-payable marking and must not be treated as payable. Confirm its purpose before any accounting workflow.",
+    "TAX_EXEMPTION_DECLARED": "Verify that the declared tax exemption satisfies applicable organizational and tax policy.",
+    "SYNTHETIC_DOCUMENT": "Confirm demonstration context before allowing synthetic documents into an accounting workflow.",
     "ARITHMETIC_MISMATCH": "Compare the extracted amounts against the original PDF before recording the invoice.",
     "ARITHMETIC_UNCHECKABLE": "Check the original PDF for the values needed to reconcile the amounts.",
     "MISSING_REQUIRED_FIELD": "Confirm the missing information against the original document.",
@@ -48,14 +52,18 @@ def financial_comparisons(extraction, checks, *, supplement=None):
     if not extraction:
         return []
     currency = normalize_currency(extraction.get("currency"))
-    has_discount_context = bool(
+    has_v3_or_discount_context = bool(
         supplement
+        or extraction.get("contract_version") in (2, 3)
+        or extraction.get("tax_components")
         or extraction.get("discounts")
         or extraction.get("discount_total") is not None
         or extraction.get("taxable_amount") is not None
     )
-    if has_discount_context:
-        contract_ver = 2 if (
+    if has_v3_or_discount_context:
+        contract_ver = 3 if (
+            extraction.get("contract_version") == 3 or extraction.get("tax_components")
+        ) else 2 if (
             extraction.get("contract_version") == 2
             or extraction.get("discounts")
             or extraction.get("discount_total") is not None
@@ -69,6 +77,8 @@ def financial_comparisons(extraction, checks, *, supplement=None):
             allowed.add("subtotal")
         if "taxable_amount_matches" in checks:
             allowed.add("taxable_amount")
+        if "tax_components_match" in checks:
+            allowed.add("tax_component")
         if "tax_matches" in checks:
             allowed.add("tax")
         if "total_matches" in checks:
@@ -184,7 +194,9 @@ def interpret_invoice(
         next_actions = ["Inspect the original PDF and the recorded processing details."]
     elif state == "routed" and destination == REVIEW:
         status = "Needs review"
-        next_actions = list(dict.fromkeys(ACTIONS[code] for code in codes if code in ACTIONS))
+        next_actions = recommended_actions_from_findings(decision.get("findings"), codes)
+        if not next_actions:
+            next_actions = list(dict.fromkeys(ACTIONS[code] for code in codes if code in ACTIONS))
         if not next_actions:
             next_actions = ["Review the saved findings and check the original PDF."]
     elif destination:
@@ -229,10 +241,65 @@ def interpret_invoice(
         extraction.get("ambiguous_fields"),
     ) if extraction else []
 
+    saved_date_info = decision.get("normalized_dates") if isinstance(decision.get("normalized_dates"), dict) else None
+    if saved_date_info and "display" in saved_date_info:
+        date_details = saved_date_info
+    elif extraction:
+        supp_dates = (supplement or {}).get("date_disambiguation") if isinstance(supplement, dict) else None
+        locale_hint = supp_dates.get("locale_hint") if isinstance(supp_dates, dict) else None
+        date_details = normalize_invoice_dates(
+            extraction.get("invoice_date"), extraction.get("due_date"), locale_hint=locale_hint,
+        )
+    else:
+        date_details = {"original": {"invoice_date": None, "due_date": None},
+                        "iso": {"invoice_date": None, "due_date": None},
+                        "display": {"invoice_date": None, "due_date": None},
+                        "ambiguous_dates": []}
+
     normalized_dates = {
-        "invoice_date": normalize_date_display(extraction.get("invoice_date")) if extraction else None,
-        "due_date": normalize_date_display(extraction.get("due_date")) if extraction else None,
+        "invoice_date": date_details["display"]["invoice_date"],
+        "due_date": date_details["display"]["due_date"],
+        "invoice_date_iso": date_details["iso"]["invoice_date"],
+        "due_date_iso": date_details["iso"]["due_date"],
+        "ambiguous_dates": date_details.get("ambiguous_dates", []),
     }
+
+    structured_findings = list(decision.get("findings") or [])
+    if structured_findings:
+        backend_findings = [item["label"] for item in structured_findings if isinstance(item, dict) and item.get("label")]
+    else:
+        backend_findings = []
+        for raw_reason in decision.get("reasons") or ():
+            norm_label = normalize_finding_label(raw_reason)
+            if norm_label and norm_label not in backend_findings:
+                backend_findings.append(norm_label)
+
+    tax_components = (
+        extraction.get("tax_components")
+        or ((supplement or {}).get("tax_components") if isinstance(supplement, dict) else None)
+        or []
+    )
+    purchase_order_number = (
+        decision.get("purchase_order_number")
+        or (extraction.get("purchase_order_number") if extraction else None)
+        or ((supplement or {}).get("purchase_order_number") if isinstance(supplement, dict) else None)
+    )
+    payment_reference = (
+        decision.get("payment_reference")
+        or (extraction.get("payment_reference") if extraction else None)
+        or ((supplement or {}).get("payment_reference") if isinstance(supplement, dict) else None)
+    )
+    tax_status = decision.get("tax_status") or (extraction.get("tax_status") if extraction else None)
+    subtotal_equals_total = decision.get("subtotal_equals_total")
+    if subtotal_equals_total is None and extraction and extraction.get("subtotal") and extraction.get("total"):
+        try:
+            cur = normalize_currency(extraction.get("currency"))
+            subtotal_equals_total = (
+                round_money(decimal_value(extraction["subtotal"], expected_currency=cur, allow_negative=False))
+                == round_money(decimal_value(extraction["total"], expected_currency=cur, allow_negative=False))
+            )
+        except Exception:
+            subtotal_equals_total = False
 
     return {
         "status": status,
@@ -243,6 +310,13 @@ def interpret_invoice(
         "invoice": extraction,
         "normalized": normalized,
         "normalized_dates": normalized_dates,
+        "purchase_order_number": purchase_order_number,
+        "payment_reference": payment_reference,
+        "tax_components": tax_components,
+        "tax_status": tax_status,
+        "subtotal_equals_total": bool(subtotal_equals_total),
+        "document_classification": decision.get("document_classification"),
+        "classification_evidence": decision.get("classification_evidence") or [],
         "financial_checks": checks,
         "check_states": check_states,
         "discount_status": decision.get("discount_status"),
@@ -250,7 +324,8 @@ def interpret_invoice(
         "review_priority": decision.get("review_priority"),
         "payment_restriction_evidence": decision.get("payment_restriction_evidence") or [],
         "comparisons": comparisons,
-        "backend_findings": decision.get("reasons") or [],
+        "findings": structured_findings,
+        "backend_findings": backend_findings,
         "observations": observations,
         "reason_codes": codes,
         "reported_minor": reported,

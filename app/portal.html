@@ -536,6 +536,11 @@ function renderInvoice(data){
     banner.className="restriction-banner";
     result.append(banner);
   }
+  if(["SYNTHETIC","SAMPLE"].includes(view.document_classification)){
+    const classBadge=element("p","Document classification: "+(view.document_classification==="SAMPLE"?"Sample document":"Synthetic demonstration document"));
+    classBadge.className="state-badge";classBadge.dataset.tone="neutral";
+    result.append(classBadge);
+  }
   if(view.invoice_amount){
     const amount=element("p",formatMoney(invoice.total,normalized.currency||invoice.currency));amount.className="report-amount";
     result.append(element("div","Invoice amount"),amount);
@@ -549,6 +554,8 @@ function renderInvoice(data){
   const factRows=[
     ["Invoice date",view.normalized_dates?.invoice_date||displayInvoiceDate(invoice.invoice_date)],
     ["Due date",view.normalized_dates?.due_date||displayInvoiceDate(invoice.due_date)],
+    ...(view.purchase_order_number?[["Purchase order",view.purchase_order_number]]:[]),
+    ...(view.payment_reference?[["Payment reference",view.payment_reference]]:[]),
     ["Received at",compactWatTimestamp(ts.received_at_ms,{withZone:true})||"—"],
     ["Processing started at",compactWatTimestamp(ts.processing_started_at_ms,{withZone:true})||"—"],
     ["Processed at",compactWatTimestamp(ts.processed_at_ms,{withZone:true})||"—"],
@@ -560,9 +567,14 @@ function renderInvoice(data){
     [hasDiscount?"Gross subtotal":"Subtotal",formatMoney(invoice.subtotal,currencyCode)],
     ...(hasDiscount?[["Discount","−"+formatMoney(normalized.discount_total,currencyCode)+(view.supplement?.source==="verified_pdf_text"?" (Verified PDF text)":"")]]:[]),
     ...(normalized.taxable_amount!=null?[["Net taxable amount",formatMoney(normalized.taxable_amount,currencyCode)]]:[]),
-    ["Tax",formatMoney(invoice.tax,currencyCode)],
-    ["Tax rate",invoice.tax_rate],
+    ...(view.tax_components?.length?view.tax_components.map(comp=>[
+      (comp.name||"Tax component")+(comp.rate?" ("+comp.rate+")":""),
+      formatMoney(comp.amount,currencyCode),
+    ]):[]),
+    ["Tax",view.tax_status==="absent"&&invoice.tax==null?"Absent on invoice":view.tax_status==="exempt"&&invoice.tax==null?"Exempt (declared)":formatMoney(invoice.tax,currencyCode)],
+    ...(view.tax_components?.length?[]:[["Tax rate",view.tax_status==="absent"&&invoice.tax_rate==null?"Absent":view.tax_status==="exempt"&&invoice.tax_rate==null?"Exempt":invoice.tax_rate]]),
     ["Invoice total",formatMoney(invoice.total,currencyCode)],
+    ...(view.document_classification&&view.document_classification!=="UNKNOWN"?[["Document classification",view.document_classification]]:[]),
     ["Final destination",destinations[view.destination]],
     ...(view.payment_restriction==="not_payable"?[["Payment restriction","Not payable ("+(view.review_priority||"high")+" priority)"]]:[]),
     ["Wekoya Processing Cost",naira(view.reported_minor)],
@@ -588,7 +600,8 @@ function renderInvoice(data){
   }
   const financialLabels={lines_match:"Line item arithmetic",subtotal_matches:"Subtotal reconciliation",
     discount_matches:"Discount reconciliation",taxable_amount_matches:"Taxable amount reconciliation",
-    tax_matches:"Tax reconciliation",total_matches:"Total reconciliation",
+    tax_components_match:"Tax component arithmetic",tax_matches:"Tax reconciliation",
+    total_matches:"Total reconciliation",
     printed_arithmetic_checkable:"Available figures support arithmetic checks"};
   const checks=element("ul","");checks.className="financial-checks";
   if(view.check_states){
@@ -610,6 +623,11 @@ function renderInvoice(data){
   }
   const differences=view.comparisons.filter(item=>isNonZeroDecimal(item.difference));
   result.append(element("h4","Financial validation"),checks.children.length?checks:element("p","No financial checks recorded."));
+  if(view.tax_status==="absent"&&view.subtotal_equals_total){
+    result.append(element("p","Subtotal-to-total comparison: Matches — The reported subtotal matches the invoice total. However, tax information is absent, preventing complete financial reconciliation without assuming zero tax."));
+  }else if(view.tax_status==="exempt"){
+    result.append(element("p","Tax calculation not applicable (declared tax exemption). Subtotal-to-total arithmetic was checked independently; policy verification of the declared exemption is still required."));
+  }
   if(view.supplement?.source==="verified_pdf_text"){
     result.append(element("p","Document supplement ("+view.supplement.source+", page "+(view.supplement.page??"1")+"): \""+view.supplement.supporting_text+"\" recorded separately from the original AI extraction."));
   }

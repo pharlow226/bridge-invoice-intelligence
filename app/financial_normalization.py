@@ -258,15 +258,16 @@ def format_money_label(currency: str | None, value: object) -> str:
         return f"{prefix}{value}" if prefix and not str(value).startswith(prefix) else str(value)
 
 
-def normalize_date_display(value: object) -> str | None:
-    """Format unambiguous invoice/due dates as 'DD Mon YYYY'; preserve ambiguous numeric dates verbatim."""
+def _resolve_date_parts(value: object, *, date_order: str | None = None) -> tuple[int, int, int, str] | tuple[None, None, None, str]:
+    """Resolve (year, month, day, resolution_status) without guessing ambiguous numeric dates."""
     if not isinstance(value, str):
-        return None
+        return None, None, None, "absent"
     text = unicodedata.normalize("NFKC", value).strip()
     if not text:
-        return None
+        return None, None, None, "absent"
 
     year = month = day = None
+    resolution = "unambiguous"
     iso = ISO_DATE_RE.fullmatch(text)
     if iso:
         year, month, day = map(int, iso.groups())
@@ -274,11 +275,20 @@ def normalize_date_display(value: object) -> str | None:
         numeric = NUMERIC_DATE_RE.fullmatch(text)
         if numeric:
             first, second, yr = map(int, numeric.groups())
-            # Only normalize when unambiguously DD/MM/YYYY (day > 12) or identical day==month.
-            if first > 12 or first == second:
+            if first > 12 and second <= 12:
                 day, month, year = first, second, yr
+            elif second > 12 and first <= 12:
+                month, day, year = first, second, yr
+            elif first == second and first <= 12:
+                day, month, year = first, second, yr
+            elif date_order == "DMY":
+                day, month, year = first, second, yr
+                resolution = "context_dmy"
+            elif date_order == "MDY":
+                month, day, year = first, second, yr
+                resolution = "context_mdy"
             else:
-                return text
+                return None, None, None, "ambiguous"
         else:
             dmy = DMY_TEXT_DATE_RE.fullmatch(text)
             if dmy:
@@ -292,14 +302,105 @@ def normalize_date_display(value: object) -> str | None:
                     day = int(mdy.group(2))
                     year = int(mdy.group(3))
                 else:
-                    return text
+                    return None, None, None, "unparseable"
 
     if not month or not 1 <= month <= 12 or not 1 <= year <= 9999:
-        return text
+        return None, None, None, "invalid"
     max_day = calendar.monthrange(year, month)[1]
     if not 1 <= day <= max_day:
+        return None, None, None, "invalid"
+    return year, month, day, resolution
+
+
+def _infer_numeric_date_order(*dates: object, locale_hint: str | None = None) -> str | None:
+    """Infer DMY or MDY only from explicit locale evidence or unambiguous numeric sibling dates."""
+    if isinstance(locale_hint, str):
+        hint = locale_hint.strip().upper()
+        if hint in {"DMY", "DD/MM/YYYY"}:
+            return "DMY"
+        if hint in {"MDY", "MM/DD/YYYY"}:
+            return "MDY"
+    orders: set[str] = set()
+    for candidate in dates:
+        if not isinstance(candidate, str):
+            continue
+        match = NUMERIC_DATE_RE.fullmatch(unicodedata.normalize("NFKC", candidate).strip())
+        if not match:
+            continue
+        first, second, _ = map(int, match.groups())
+        if first > 12 and 1 <= second <= 12:
+            orders.add("DMY")
+        elif second > 12 and 1 <= first <= 12:
+            orders.add("MDY")
+    return next(iter(orders)) if len(orders) == 1 else None
+
+
+def normalize_date_iso(value: object, *, sibling_date: object = None, locale_hint: str | None = None) -> str | None:
+    """Normalize a date to ISO YYYY-MM-DD when unambiguous or backed by verified sibling/locale evidence."""
+    order = _infer_numeric_date_order(value, sibling_date, locale_hint=locale_hint)
+    year, month, day, _ = _resolve_date_parts(value, date_order=order)
+    if year is None:
+        return None
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def normalize_date_display(value: object, *, sibling_date: object = None, locale_hint: str | None = None) -> str | None:
+    """Format unambiguous or context-verified dates as 'DD Mon YYYY'; preserve ambiguous numeric dates verbatim."""
+    if not isinstance(value, str):
+        return None
+    text = unicodedata.normalize("NFKC", value).strip()
+    if not text:
+        return None
+    order = _infer_numeric_date_order(value, sibling_date, locale_hint=locale_hint)
+    year, month, day, _ = _resolve_date_parts(value, date_order=order)
+    if year is None:
         return text
     return f"{day:02d} {SHORT_MONTHS[month]} {year:04d}"
+
+
+def normalize_invoice_dates(
+    invoice_date: object,
+    due_date: object,
+    *,
+    locale_hint: str | None = None,
+) -> dict:
+    """Return original strings, normalized ISO YYYY-MM-DD values, DD Mon YYYY displays, and ambiguity flags."""
+    order = _infer_numeric_date_order(invoice_date, due_date, locale_hint=locale_hint)
+    inv_y, inv_m, inv_d, inv_res = _resolve_date_parts(invoice_date, date_order=order)
+    due_y, due_m, due_d, due_res = _resolve_date_parts(due_date, date_order=order)
+    ambiguous_fields = []
+    if inv_res == "ambiguous":
+        ambiguous_fields.append("invoice_date")
+    if due_res == "ambiguous":
+        ambiguous_fields.append("due_date")
+    return {
+        "original": {
+            "invoice_date": invoice_date if isinstance(invoice_date, str) else None,
+            "due_date": due_date if isinstance(due_date, str) else None,
+        },
+        "iso": {
+            "invoice_date": f"{inv_y:04d}-{inv_m:02d}-{inv_d:02d}" if inv_y is not None else None,
+            "due_date": f"{due_y:04d}-{due_m:02d}-{due_d:02d}" if due_y is not None else None,
+        },
+        "display": {
+            "invoice_date": (
+                f"{inv_d:02d} {SHORT_MONTHS[inv_m]} {inv_y:04d}"
+                if inv_y is not None
+                else (invoice_date.strip() if isinstance(invoice_date, str) and invoice_date.strip() else None)
+            ),
+            "due_date": (
+                f"{due_d:02d} {SHORT_MONTHS[due_m]} {due_y:04d}"
+                if due_y is not None
+                else (due_date.strip() if isinstance(due_date, str) and due_date.strip() else None)
+            ),
+        },
+        "resolution": {
+            "invoice_date": inv_res,
+            "due_date": due_res,
+            "inferred_order": order,
+        },
+        "ambiguous_dates": ambiguous_fields,
+    }
 
 
 def _canonical_observation_key(text: str) -> str:

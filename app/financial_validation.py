@@ -320,8 +320,11 @@ def evaluate_financial_validation(
     tax = try_money("tax", extraction.get("tax"))
     tax_state = "uncheckable"
     calculated_tax: Decimal | None = None
-    components = extraction.get("tax_components") or []
-    tax_exempt = (extraction.get("tax_status") == "exempt" and not components
+    supp_components = (supplement or {}).get("tax_components") if isinstance(supplement, dict) else None
+    components = extraction.get("tax_components") or supp_components or []
+    supp_tax_status = (supplement or {}).get("tax_status") if isinstance(supplement, dict) else None
+    effective_tax_status = extraction.get("tax_status") or supp_tax_status
+    tax_exempt = (effective_tax_status == "exempt" and not components
                   and (tax is None or tax == 0) and extraction.get("tax_rate") in (None, "0", "0%"))
     component_state: str | None = None
     component_comparisons: list[dict] = []
@@ -457,7 +460,7 @@ def evaluate_financial_validation(
         "discount_source": discount_source if discount_status == "present" else None,
     }
 
-    raw_status = extraction.get("tax_status")
+    raw_status = effective_tax_status
     if components:
         tax_status = "multi_component" if len(components) > 1 else "explicit"
     elif raw_status in {"zero_rated", "exempt", "ambiguous"}:

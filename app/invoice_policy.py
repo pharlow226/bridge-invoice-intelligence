@@ -7,14 +7,20 @@ import unicodedata
 from pydantic import ValidationError
 
 from app.execution_events import stamp
-from app.financial_normalization import classify_document, detect_not_payable_evidence, extract_pdf_pages
+from app.financial_normalization import (
+    classify_document,
+    detect_not_payable_evidence,
+    extract_pdf_pages,
+    normalize_invoice_dates,
+)
 from app.financial_validation import evaluate_financial_validation
+from app.finding_registry import make_finding, normalize_finding_label
 from app.invoice_contract import validate_extraction
 
 PROCESSED = "03_Processed"
 REVIEW = "04_Human_Review"
 FAILED = "05_Failed"
-VALIDATION_VERSION = 2
+VALIDATION_VERSION = 3
 SYNTHETIC_POLICIES = {"review", "allow_demo"}
 
 
@@ -171,8 +177,10 @@ def decide(
         reasons.append("Document discount treatment is ambiguous and requires human review")
 
     # Independent explicit required-field checks (including supplier_tax_id and due_date explicitly).
-    components_present = bool(getattr(parsed, "tax_components", None))
-    tax_exempt_declared = getattr(parsed, "tax_status", None) == "exempt"
+    supp_components = (supplement or {}).get("tax_components") if isinstance(supplement, dict) else None
+    components_present = bool(getattr(parsed, "tax_components", None) or supp_components)
+    supp_tax_status = (supplement or {}).get("tax_status") if isinstance(supplement, dict) else None
+    tax_exempt_declared = (getattr(parsed, "tax_status", None) or supp_tax_status) == "exempt"
     missing_core = (
         not all((parsed.supplier_name, parsed.invoice_number, parsed.currency,
                  parsed.invoice_date, parsed.subtotal,
@@ -192,13 +200,17 @@ def decide(
             reasons.append("Missing due date")
         reasons.append("Required invoice information is missing")
 
-    tax_exempt_declared = getattr(parsed, "tax_status", None) == "exempt"
     if tax_exempt_declared:
         codes.add("TAX_EXEMPTION_DECLARED")
         reasons.append("Declared tax exemption requires verification")
 
+    supp_class_ev = (
+        list((supplement or {}).get("document_classification_evidence") or [])
+        if isinstance(supplement, dict) else []
+    )
     classification = classify_document(
-        resolved_text, list(getattr(parsed, "document_classification_evidence", []) or []),
+        resolved_text,
+        [*list(getattr(parsed, "document_classification_evidence", []) or []), *supp_class_ev],
         [parsed.supplier_name, parsed.invoice_number, parsed.supplier_tax_id],
     )
     policy = synthetic_policy(synthetic_policy_override)
@@ -214,6 +226,84 @@ def decide(
         if not parsed.review_reasons:
             reasons.append("Bridge requested review")
 
+    # Normalize dates using unambiguous formats or verified sibling/locale context (never guessing ambiguous dates).
+    supp_dates = (supplement or {}).get("date_disambiguation") if isinstance(supplement, dict) else None
+    locale_hint = supp_dates.get("locale_hint") if isinstance(supp_dates, dict) else None
+    date_info = normalize_invoice_dates(parsed.invoice_date, parsed.due_date, locale_hint=locale_hint)
+
+    # Optional PO and payment references (from V3 contract or verified PDF supplement; never invent or require by default).
+    supp_po = (supplement or {}).get("purchase_order_number") if isinstance(supplement, dict) else None
+    supp_ref = (supplement or {}).get("payment_reference") if isinstance(supplement, dict) else None
+    po_number = getattr(parsed, "purchase_order_number", None) or supp_po
+    payment_ref = getattr(parsed, "payment_reference", None) or supp_ref
+
+    # Build authoritative deterministic findings from FINDING_RULES while keeping raw AI observations separate.
+    findings: list[dict] = []
+    seen_finding_codes: set[str] = set()
+
+    def emit_finding(rule_code: str, **params):
+        if rule_code not in seen_finding_codes:
+            seen_finding_codes.add(rule_code)
+            findings.append(make_finding(rule_code, **params))
+
+    if "NOT_PAYABLE_MARKING" in codes:
+        emit_finding("NOT_PAYABLE_MARKING")
+    if "PROFORMA_DOCUMENT" in codes:
+        emit_finding("PROFORMA_DOCUMENT")
+    if "CREDIT_NOTE" in codes:
+        emit_finding("CREDIT_NOTE")
+    if "ALREADY_PAID" in codes:
+        emit_finding("ALREADY_PAID")
+
+    if missing_tax_id:
+        emit_finding("MISSING_SUPPLIER_TAX_ID")
+    if missing_due_date:
+        emit_finding("MISSING_DUE_DATE")
+    other_missing = [
+        f for f in parsed.missing_fields
+        if normalize(f).replace("_", " ") not in {"supplier tax id", "due date", "tax", "tax rate"}
+    ]
+    if missing_core or other_missing:
+        emit_finding("MISSING_MANDATORY_FIELDS", fields=other_missing or None)
+
+    tax_comp_state = check_states.get("tax_components_match")
+    tax_state = check_states.get("tax_matches")
+    total_state = check_states.get("total_matches")
+    if evaluation["tax_status"] == "absent":
+        emit_finding("MISSING_TAX_INFORMATION", subtotal_equals_total=evaluation["subtotal_equals_total"])
+    elif tax_comp_state == "uncheckable":
+        emit_finding("INCOMPLETE_TAX_COMPONENT_EXTRACTION")
+    if tax_comp_state == "passed" and tax_state == "failed":
+        emit_finding("AGGREGATE_TAX_DISCREPANCY")
+    elif tax_state == "failed":
+        tax_comp = next((c for c in evaluation["comparisons"] if c["field"] == "tax"), None)
+        emit_finding("TAX_CALCULATION_DISCREPANCY", difference=tax_comp["difference"] if tax_comp else None)
+    if total_state == "failed":
+        tot_comp = next((c for c in evaluation["comparisons"] if c["field"] == "total"), None)
+        emit_finding("TOTAL_CALCULATION_DISCREPANCY", difference=tot_comp["difference"] if tot_comp else None)
+    if check_states.get("lines_match") == "failed" or check_states.get("subtotal_matches") == "failed" or check_states.get("discount_matches") == "failed":
+        emit_finding("LINE_OR_SUBTOTAL_DISCREPANCY")
+    if "ARITHMETIC_UNCHECKABLE" in codes and evaluation["tax_status"] != "absent" and tax_comp_state != "uncheckable":
+        emit_finding("ARITHMETIC_UNCHECKABLE_FINDING")
+
+    if tax_exempt_declared:
+        emit_finding("TAX_EXEMPTION_DECLARED")
+    if classification["classification"] in {"SYNTHETIC", "SAMPLE"}:
+        emit_finding("SYNTHETIC_DOCUMENT_CLASSIFICATION", classification=classification["classification"], policy=policy)
+    if date_info["ambiguous_dates"]:
+        emit_finding("AMBIGUOUS_DATE", fields=date_info["ambiguous_dates"])
+    if "AMBIGUOUS_FIELD" in codes:
+        emit_finding("AMBIGUOUS_EXTRACTED_FIELD")
+    if "MODEL_REVIEW_REQUIRED" in codes and not findings:
+        emit_finding("MODEL_REVIEW_FLAGGED")
+
+    # Normalize inconsistent legacy missing-TIN / missing-due-date wording in reasons while preserving raw AI observations separately.
+    normalized_reasons: list[str] = []
+    for r in reasons:
+        label = normalize_finding_label(r)
+        if label and label not in normalized_reasons:
+            normalized_reasons.append(label)
+
     if observe:
         observe("exceptions", duration=semantic_ms + stamp() - started, metadata={"count": len(codes)})
     return {
@@ -225,8 +315,14 @@ def decide(
         "check_states": check_states,
         "discount_status": evaluation["discount_status"],
         "normalized": evaluation["normalized"],
+        "normalized_dates": date_info,
+        "purchase_order_number": po_number,
+        "payment_reference": payment_ref,
+        "subtotal_equals_total": evaluation["subtotal_equals_total"],
         "reason_codes": sorted(codes),
-        "reasons": reasons,
+        "reasons": normalized_reasons,
+        "findings": findings,
+        "ai_observations": list(parsed.review_reasons),
         **observations,
         "payment_restriction_evidence": restriction_evidence,
         "tax_status": evaluation["tax_status"],
@@ -239,7 +335,11 @@ def decide(
 
 
 def add_business_duplicate(decision, matches):
+    existing_findings = list(decision.get("findings") or [])
+    if not any(f.get("code") == "DUPLICATE_INVOICE_NUMBER" for f in existing_findings):
+        existing_findings.append(make_finding("DUPLICATE_INVOICE_NUMBER", matching_jobs=matches))
     return {**decision, "folder": REVIEW,
             "reason_codes": sorted(set(decision["reason_codes"]) | {"DUPLICATE_INVOICE_NUMBER"}),
             "reasons": [*decision["reasons"], "Supplier and invoice number match earlier records"],
+            "findings": existing_findings,
             "review_priority": decision["review_priority"] or "normal", "matching_jobs": matches}
