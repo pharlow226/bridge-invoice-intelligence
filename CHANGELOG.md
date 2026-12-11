@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-11 · Final Stage 9B pre-push gate (local only)
+
+- Independently reran the full suite: **294 passed in 161.65s**. Fetched and confirmed the expected `origin/main`/`FETCH_HEAD` hash `f3725303`; Stage 9B HEAD is a fast-forward with six commits.
+- Aligned all four local environment profiles with `INVOICE_SYNTHETIC_POLICY=review` (80 assignments each; four shared sensitive values remain blank in `.env.coolify.final`). Updated the historical V3 runbook and recorded the safety gate status. No remote environment was changed.
+- Mocked repeated-scan measurement for an unchanged terminal duplicate: 50 observations avoid 100 prior-path metadata calls, 50 downloads (112,350 bytes), 50 SHA-256 calculations and 50 duplicate events; optimized observed counts are zero for those operations, with zero Bridge requests and ₦0.00.
+- Docker build, populated responsive captures, hosted production inventory, and fresh production backup remain unverified. No push, deployment, historical correction, Drive move, or paid request occurred.
+
 ### 2026-12-11
 
 - **Stage 9B.5 historical V3 revalidation (local candidate, not deployed):** Added verified primary-PDF evidence supplements for explicitly printed multi-tax components, synthetic/sample phrases, sibling-date context, PO and payment references. Supplements bind to canonical document SHA-256 and verification provenance; the existing Revalo discount remains separately stored. Historical plans bind validation version 3, synthetic policy, inventory and proposed evidence/outcomes to a digest; apply preserves original extraction JSON and V2 history and uses per-SQLite atomic CAS with idempotent replay. Reviewer retention redaction remains in force.

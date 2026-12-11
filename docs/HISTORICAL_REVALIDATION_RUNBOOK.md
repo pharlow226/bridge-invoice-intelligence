@@ -1,6 +1,6 @@
 # Historical Zero-Inference Revalidation Runbook
 
-**Document status:** Operator-only runbook (**10 December 2026**)  
+**Document status:** Operator-only runbook (**11 December 2026; V2 production instructions and V3 local-candidate appendix**)
 **Target module:** `app/historical_revalidation.py`  
 **Provider cost:** **`₦0.00`** (`0` Bridge API calls; strictly deterministic local/SQLite execution)  
 **Scope:** Revalidates canonical historical invoices across Administrator (`drive-state.sqlite`) and Reviewer (`jobs.sqlite`) workspaces using existing `extraction_json`, SHA-256-verified canonical PDF bytes (Option A discount supplement and `NOT_PAYABLE_MARKING` verification), and read-only `usage.sqlite` ledger costs.
@@ -127,3 +127,9 @@ docker exec -i <worker-container> rm -f /tmp/reval-plan.json
 - **Apply outcome (`10 Dec 2026, 02:20 PM WAT`):** `overall_status = "applied"`, `admin: applied = 7` (`[1, 2, 3, 4, 5, 6, 7]`, `supplements_recorded = 1` for Revalo `₦6,000.00` PDF discount), `reviewer: no_changes` (`2` naturally expired Reviewer records skipped untouched), `routing_changes_required = 0`, `bridge_calls = 0`, `additional_expenditure_ngn = "0.00"`.
 - **Mandatory idempotent replay outcome:** `overall_status = "already_current"`, `applied = 0`, `already_current = 7`, `supplements_recorded = 0`, `revalidation_history = 7` (`0` duplicates), `extraction_supplements = 1` (`0` duplicates).
 - **Post-apply verification & cleanup:** `usage.sqlite` byte-identical (`9` attempts, `10,084` tokens, `₦13.39`), `extraction_json` byte-identical across all 7 admin jobs, `6/6` SQLite DBs `PRAGMA integrity_check = ok`, live HTTPS APIs verified (Revalo `6/6` passed & `₦0.87`, Tavren `+₦1,500.00` VAT diff, Zaveli `+₦2,140.00` VAT diff, Gmail Review `₦457,590.00` with `0` unavailable, not double-counted), and `/tmp/reval-plan.json` securely removed.
+
+## Stage 9B V3 Local Candidate (Not Deployed)
+
+The local candidate uses `VALIDATION_VERSION = 3` and adds hash-bound V3 evidence supplements while retaining the V2 discount supplement independently. It does not add a Bridge V3 activation switch: the worker still constructs the provider client with `PROMPT_V2`, and startup does not apply historical plans. V3 evidence is derived from existing canonical PDF bytes only during an explicitly invoked local historical dry run.
+
+Before future production use, deploy the reviewed candidate and inspect its generated plan. Require `plan_schema_version == 1`, `validation_version == 3`, the expected synthetic policy, canonical inventory and hashes, supplement kinds and outcomes, no unapproved routing changes, zero Bridge calls, and zero additional expenditure. Apply only a separately approved exact plan digest. Do not substitute a V3 plan into the V2 production procedure above. The schema changes add `extraction_supplements` and `revalidation_history`; no existing-column migration was identified. Hosted backup, migration compatibility, V3 plan review, and application remain pending.

@@ -204,4 +204,3 @@ def test_mocked_direct_and_native_batch_v3_contract_parity(tmp_path):
     assert b_out["decision"]["contract_version"] == 3
     assert b_out["decision"]["folder"] == PROCESSED
     assert b_out["decision"]["check_states"]["tax_components_match"] == "passed"
-
