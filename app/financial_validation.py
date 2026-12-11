@@ -316,11 +316,54 @@ def evaluate_financial_validation(
     elif printed_taxable is not None or discount_ambiguous:
         taxable_state = "uncheckable"
 
-    # 4. Tax reconciliation
+    # 4. Tax reconciliation (independent per-component validation when tax_components are present)
     tax = try_money("tax", extraction.get("tax"))
     tax_state = "uncheckable"
     calculated_tax: Decimal | None = None
-    if taxable_amount is not None and tax_rate is not None and tax is not None and not discount_ambiguous:
+    components = extraction.get("tax_components") or []
+    component_state: str | None = None
+    component_comparisons: list[dict] = []
+    if components:
+        component_sum = Decimal("0")
+        comp_parseable = True
+        comp_match = True
+        for ci, comp in enumerate(components):
+            if not isinstance(comp, dict) or (comp.get("treatment") or "exclusive") != "exclusive":
+                comp_parseable = False
+                uncheckable_reasons.append(f"tax_components[{ci}]: unsupported tax treatment")
+                continue
+            c_amt = try_money(f"tax_components[{ci}].amount", comp.get("amount"))
+            c_base = (try_money(f"tax_components[{ci}].taxable_base", comp.get("taxable_base"))
+                      if comp.get("taxable_base") is not None else taxable_amount)
+            try:
+                c_rate = parse_percentage(comp.get("rate")) if comp.get("rate") is not None else None
+            except NormalizationError as error:
+                uncheckable_reasons.append(f"tax_components[{ci}].rate: {error}")
+                c_rate = None
+            if c_amt is None or c_base is None or c_rate is None:
+                comp_parseable = False
+                continue
+            expected = round_money(c_base * c_rate / Decimal("100"))
+            component_comparisons.append({
+                "field": "tax_component",
+                "name": comp.get("name"),
+                "extracted": comp.get("amount"),
+                "calculated": format_decimal(expected),
+                "difference": format_decimal(round_money(c_amt) - expected),
+            })
+            if round_money(c_amt) != expected:
+                comp_match = False
+            component_sum += c_amt
+        if discount_ambiguous or not comp_parseable:
+            component_state = "uncheckable"
+        else:
+            component_state = "passed" if comp_match else "failed"
+            calculated_tax = round_money(component_sum)
+        if component_state == "passed" and tax is not None:
+            tax_state = "passed" if round_money(tax) == calculated_tax else "failed"
+        elif component_state == "failed":
+            tax_state = "failed"
+    elif taxable_amount is not None and tax_rate is not None and tax is not None and not discount_ambiguous:
         calculated_tax = round_money(taxable_amount * tax_rate / Decimal("100"))
         tax_state = "passed" if round_money(tax) == calculated_tax else "failed"
 
@@ -340,10 +383,15 @@ def evaluate_financial_validation(
         "tax_matches": tax_state,
         "total_matches": total_state,
     }
+    if component_state is not None:
+        check_states["tax_components_match"] = component_state
 
     # Build backward-compatible boolean arithmetic map.
     arithmetic: dict[str, bool] = {}
-    for key in ("lines_match", "subtotal_matches", "discount_matches", "taxable_amount_matches", "tax_matches", "total_matches"):
+    for key in ("lines_match", "subtotal_matches", "discount_matches", "taxable_amount_matches",
+                "tax_components_match", "tax_matches", "total_matches"):
+        if key not in check_states:
+            continue
         state = check_states[key]
         if state == "passed":
             arithmetic[key] = True
@@ -403,8 +451,24 @@ def evaluate_financial_validation(
         "discount_source": discount_source if discount_status == "present" else None,
     }
 
+    raw_status = extraction.get("tax_status")
+    if components:
+        tax_status = "multi_component" if len(components) > 1 else "explicit"
+    elif raw_status in {"zero_rated", "exempt", "ambiguous"}:
+        tax_status = raw_status
+    elif extraction.get("tax") is None and extraction.get("tax_rate") is None:
+        tax_status = "absent"
+    else:
+        tax_status = "explicit"
+    subtotal_equals_total = (
+        subtotal is not None and total is not None and round_money(subtotal) == round_money(total)
+    ) if (subtotal is not None and total is not None) else None
+
     return {
         "arithmetic": arithmetic,
+        "tax_status": tax_status,
+        "subtotal_equals_total": subtotal_equals_total,
+        "tax_component_comparisons": component_comparisons,
         "check_states": check_states,
         "discount_status": discount_status,
         "currency_conflicts": currency_conflicts,

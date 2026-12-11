@@ -118,6 +118,44 @@ class InvoiceExtractionV2(BaseModel):
     review_reasons: list[PrintedString]
 
 
+TaxTreatment = Literal["exclusive", "inclusive", "compound", "withholding", "fixed", "exempt", "zero_rated", "unknown"]
+TaxStatus = Literal["explicit", "zero_rated", "exempt", "absent", "ambiguous"]
+
+PROMPT_V3 = PROMPT_V2.replace("contract_version (integer 2)", "contract_version (integer 3)").replace(
+    "Classify using only these categories: ",
+    "Also return tax_components (array; one object per separately printed tax or levy with name, rate, "
+    "taxable_base, amount, treatment and evidence, all strings or null; never merge taxes or invent a "
+    "component), tax_status ('explicit', 'zero_rated', 'exempt', 'absent' or 'ambiguous'; use 'absent' "
+    "when no tax is printed, never assume zero), purchase_order_number, payment_reference (exact printed "
+    "strings or null) and document_classification_evidence (array of exact printed phrases showing the "
+    "document is synthetic, a sample or a demonstration, otherwise empty). "
+    "Classify using only these categories: ",
+)
+
+
+class TaxComponent(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: PrintedString | None = None
+    rate: PrintedString | None = None
+    taxable_base: PrintedString | None = None
+    amount: PrintedString | None = None
+    treatment: TaxTreatment = "exclusive"
+    evidence: PrintedString | None = None
+
+
+class InvoiceExtractionV3(InvoiceExtractionV2):
+    """Backward-compatible v3 contract: multiple tax components and optional reconciliation metadata."""
+
+    contract_version: Literal[3] = 3
+    tax_components: list[TaxComponent] = Field(default_factory=list)
+    tax_status: TaxStatus | None = None
+    purchase_order_number: PrintedString | None = None
+    payment_reference: PrintedString | None = None
+    document_classification_evidence: list[PrintedString] = Field(default_factory=list)
+
+
+V3_MARKERS = frozenset({"tax_components", "tax_status", "purchase_order_number", "payment_reference",
+                        "document_classification_evidence"})
 V2_MARKERS = frozenset({"contract_version", "discounts", "discount_total", "taxable_amount"})
 
 
@@ -137,6 +175,8 @@ def _uses_v2_contract(raw: object) -> bool:
 
 def validate_extraction(raw: object) -> tuple[InvoiceExtraction | InvoiceExtractionV2, int]:
     """Validate raw JSON strictly against v1 (16-field) or v2 (discount-aware) contract."""
+    if isinstance(raw, dict) and (raw.get("contract_version") == 3 or V3_MARKERS.intersection(raw)):
+        return InvoiceExtractionV3.model_validate(raw), 3
     if _uses_v2_contract(raw):
         return InvoiceExtractionV2.model_validate(raw), 2
     return InvoiceExtraction.model_validate(raw), 1
@@ -166,6 +206,11 @@ def bridge_schema() -> dict:
 def bridge_schema_v2() -> dict:
     """Export the versioned v2 discount-aware validation schema with inline object definitions."""
     return _inline_schema(InvoiceExtractionV2)
+
+
+def bridge_schema_v3() -> dict:
+    """Export the versioned v3 multi-tax validation schema with inline object definitions."""
+    return _inline_schema(InvoiceExtractionV3)
 
 
 if __name__ == "__main__":

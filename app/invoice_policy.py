@@ -161,9 +161,10 @@ def decide(
         reasons.append("Document discount treatment is ambiguous and requires human review")
 
     # Independent explicit required-field checks (including supplier_tax_id and due_date explicitly).
+    components_present = bool(getattr(parsed, "tax_components", None))
     missing_core = (
         not all((parsed.supplier_name, parsed.invoice_number, parsed.currency,
-                 parsed.invoice_date, parsed.subtotal, parsed.tax_rate, parsed.tax,
+                 parsed.invoice_date, parsed.subtotal, parsed.tax_rate or components_present, parsed.tax,
                  parsed.total, parsed.line_items))
         or any(not all((line.description, line.quantity, line.unit_price, line.amount))
                for line in parsed.line_items)
