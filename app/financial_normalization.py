@@ -513,3 +513,43 @@ def extract_verified_not_payable_evidence(document: bytes) -> dict:
         "supporting_text": "No explicit not-payable marking detected",
         "verification_method": "pypdfium2_pdf_text_v1",
     }
+
+
+# --- Independent document classification (Stage 9B.2) ---
+# Only explicit printed phrases establish a classification. Names, invoice numbers or tax IDs that merely
+# contain DEMO/TEST are returned as supporting indicators and never classify a document on their own.
+
+SYNTHETIC_PATTERNS = (
+    re.compile(r"\bsynthetic\s+(?:demonstration|demo|fixture|test)\b", re.IGNORECASE),
+    re.compile(r"\bdemonstration\s+only\b", re.IGNORECASE),
+    re.compile(r"\bfictional(?:\s+\w+)?\s+supplier\b", re.IGNORECASE),
+    re.compile(r"\ball\s+parties\s+and\s+transaction\s+details\s+are\s+fictional\b", re.IGNORECASE),
+)
+SAMPLE_PATTERNS = (re.compile(r"\bsample\s+invoice\b", re.IGNORECASE),)
+INDICATOR_RE = re.compile(r"\b(?:demo|test)\b|^(?:demo|test)[-_]|[-_](?:demo|test)\b", re.IGNORECASE)
+
+
+def classify_document(text: str | None, model_evidence: list[str] | None = None, identifiers: list[str] | None = None) -> dict:
+    """Classify as SYNTHETIC / SAMPLE / STANDARD / UNKNOWN from explicit evidence only."""
+    evidence: list[dict] = []
+    sources = []
+    if isinstance(text, str) and text.strip():
+        for line in re.split(r"[\r\n]+", unicodedata.normalize("NFKC", text)):
+            sources.append(("verified_pdf_text", " ".join(line.split())))
+    for item in model_evidence or ():
+        if isinstance(item, str) and item.strip():
+            sources.append(("model_observation", " ".join(unicodedata.normalize("NFKC", item).split())))
+    kind = None
+    for source, line in sources:
+        if not line:
+            continue
+        if any(p.search(line) for p in SYNTHETIC_PATTERNS):
+            evidence.append({"source": source, "text": line[:240], "kind": "SYNTHETIC"})
+            kind = "SYNTHETIC"
+        elif any(p.search(line) for p in SAMPLE_PATTERNS):
+            evidence.append({"source": source, "text": line[:240], "kind": "SAMPLE"})
+            kind = kind or "SAMPLE"
+    indicators = [value for value in (identifiers or ()) if isinstance(value, str) and INDICATOR_RE.search(value)]
+    if kind is None:
+        kind = "STANDARD" if (isinstance(text, str) and text.strip()) else "UNKNOWN"
+    return {"classification": kind, "evidence": evidence[:5], "supporting_indicators": indicators}

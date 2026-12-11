@@ -339,7 +339,9 @@ def test_discount_v1_v2_contracts_pretax_posttax_line_item_zero_and_ambiguous():
     assert dec_revalo_supp["normalized"]["taxable_amount"] == "55000.00"
     assert dec_revalo_supp["normalized"]["discount_total"] == "6000.00"
     assert "ARITHMETIC_MISMATCH" not in dec_revalo_supp["reason_codes"]
-    assert dec_revalo_supp["reason_codes"] == ["NOT_PAYABLE_MARKING"]
+    assert "NOT_PAYABLE_MARKING" in dec_revalo_supp["reason_codes"]
+    assert set(dec_revalo_supp["reason_codes"]) <= {"NOT_PAYABLE_MARKING", "SYNTHETIC_DOCUMENT"}
+    assert dec_revalo_supp["document_classification"] == "SYNTHETIC"
     assert dec_revalo_supp["payment_restriction"] == "not_payable"
     assert dec_revalo_supp["review_priority"] == "high"
     assert dec_revalo_supp["folder"] == REVIEW
@@ -406,11 +408,18 @@ def test_not_payable_detection_rejects_negations_and_preserves_rivermark():
     assert detect_not_payable_evidence("Invoice is not already paid") is None
     assert detect_not_payable_evidence("Synthetic demonstration data") is None
 
-    # Rivermark PDF stays PROCESSED; Arovia PDF triggers NOT_PAYABLE_MARKING even with empty review_reasons
-    assert decide(_base_v1(), document_bytes=RIVERMARK_PDF.read_bytes())["folder"] == PROCESSED
+    # Rivermark PDF carries explicit "Synthetic demonstration data" (no Not Payable):
+    # routes to REVIEW under default synthetic policy ("review") and PROCESSED under "allow_demo";
+    # Arovia PDF triggers NOT_PAYABLE_MARKING in every mode even with empty review_reasons.
+    riv_review = decide(_base_v1(), document_bytes=RIVERMARK_PDF.read_bytes())
+    assert riv_review["document_classification"] == "SYNTHETIC"
+    assert riv_review["payment_restriction"] is None
+    assert riv_review["folder"] == REVIEW and riv_review["reason_codes"] == ["SYNTHETIC_DOCUMENT"]
+    riv_demo = decide(_base_v1(), document_bytes=RIVERMARK_PDF.read_bytes(), synthetic_policy_override="allow_demo")
+    assert riv_demo["folder"] == PROCESSED and riv_demo["document_classification"] == "SYNTHETIC"
     arovia_ext = json.loads((ROOT / "evaluation/practice/expected_answers/invoice-001.json").read_text(encoding="utf-8"))
     arovia_ext["category"] = "Materials and Stock"
-    dec_arovia = decide(arovia_ext, document_bytes=AROVIA_PDF.read_bytes())
+    dec_arovia = decide(arovia_ext, document_bytes=AROVIA_PDF.read_bytes(), synthetic_policy_override="allow_demo")
     assert dec_arovia["folder"] == REVIEW
     assert dec_arovia["payment_restriction"] == "not_payable"
     assert dec_arovia["review_priority"] == "high"

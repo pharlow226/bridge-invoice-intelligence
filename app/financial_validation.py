@@ -321,9 +321,14 @@ def evaluate_financial_validation(
     tax_state = "uncheckable"
     calculated_tax: Decimal | None = None
     components = extraction.get("tax_components") or []
+    tax_exempt = (extraction.get("tax_status") == "exempt" and not components
+                  and (tax is None or tax == 0) and extraction.get("tax_rate") in (None, "0", "0%"))
     component_state: str | None = None
     component_comparisons: list[dict] = []
-    if components:
+    if tax_exempt:
+        tax_state = "not_applicable"
+        calculated_tax = Decimal("0.00")
+    elif components:
         component_sum = Decimal("0")
         comp_parseable = True
         comp_match = True
@@ -371,8 +376,9 @@ def evaluate_financial_validation(
     total = try_money("total", extraction.get("total"))
     total_state = "uncheckable"
     calculated_total: Decimal | None = None
-    if subtotal is not None and tax is not None and total is not None and not discount_ambiguous:
-        calculated_total = round_money(subtotal - pre_tax_discount + tax - post_tax_discount)
+    effective_tax = Decimal("0.00") if tax_exempt else tax
+    if subtotal is not None and effective_tax is not None and total is not None and not discount_ambiguous:
+        calculated_total = round_money(subtotal - pre_tax_discount + effective_tax - post_tax_discount)
         total_state = "passed" if round_money(total) == calculated_total else "failed"
 
     check_states = {

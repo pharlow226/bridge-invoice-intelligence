@@ -55,6 +55,7 @@ class RuntimeSettings:
     batch_poll_minutes: int = 5
     retry_minutes: int = 30
     admin_admission: str = "demo"
+    synthetic_policy: str = "review"
     global_daily_kobo: int = 10000
     global_monthly_kobo: int = 100000
     global_max_concurrent: int = 1
@@ -117,6 +118,8 @@ class RuntimeSettings:
         admission = env.get("ADMIN_INVOICE_ADMISSION") or "demo"
         if admission not in {"demo", "authorized"}:
             raise ValueError("ADMIN_INVOICE_ADMISSION must be demo or authorized")
+        raw_synthetic = (env.get("INVOICE_SYNTHETIC_POLICY") or "review").strip().lower()
+        synthetic = raw_synthetic if raw_synthetic in {"review", "allow_demo"} else "review"
         global_daily = integer(env, "GLOBAL_DAILY_BUDGET_NGN", 100, 1, 100000)
         global_monthly = integer(env, "GLOBAL_MONTHLY_BUDGET_NGN", 1000, global_daily, 1000000)
         global_concurrent = integer(env, "GLOBAL_MAX_CONCURRENT_JOBS", 1, 1, 100)
@@ -128,6 +131,7 @@ class RuntimeSettings:
         demo_reserve = integer(env, "DEMO_RESERVATION_NGN", 7, 1, min(demo_daily, global_daily))
         return cls(
             admin_admission=admission,
+            synthetic_policy=synthetic,
             global_daily_kobo=global_daily * 100,
             global_monthly_kobo=global_monthly * 100,
             global_max_concurrent=global_concurrent,

@@ -1,12 +1,13 @@
 """Versioned deterministic backend decisions over v1 and v2 Bridge extractions."""
 
+import os
 import re
 import unicodedata
 
 from pydantic import ValidationError
 
 from app.execution_events import stamp
-from app.financial_normalization import detect_not_payable_evidence, extract_pdf_pages
+from app.financial_normalization import classify_document, detect_not_payable_evidence, extract_pdf_pages
 from app.financial_validation import evaluate_financial_validation
 from app.invoice_contract import validate_extraction
 
@@ -14,6 +15,14 @@ PROCESSED = "03_Processed"
 REVIEW = "04_Human_Review"
 FAILED = "05_Failed"
 VALIDATION_VERSION = 2
+SYNTHETIC_POLICIES = {"review", "allow_demo"}
+
+
+def synthetic_policy(value=None):
+    """Validated INVOICE_SYNTHETIC_POLICY; any missing or invalid value safely defaults to review."""
+    candidate = (os.environ.get("INVOICE_SYNTHETIC_POLICY") if value is None else value) or "review"
+    candidate = str(candidate).strip().lower()
+    return candidate if candidate in SYNTHETIC_POLICIES else "review"
 
 # Match narrowly phrased observations. Unrecognised or negated text stays free-form.
 OBSERVATIONS = {
@@ -59,6 +68,7 @@ def decide(
     document_bytes=None,
     verified_restriction=None,
     require_document_evidence=False,
+    synthetic_policy_override=None,
 ):
     started = stamp()
     try:
@@ -162,9 +172,12 @@ def decide(
 
     # Independent explicit required-field checks (including supplier_tax_id and due_date explicitly).
     components_present = bool(getattr(parsed, "tax_components", None))
+    tax_exempt_declared = getattr(parsed, "tax_status", None) == "exempt"
     missing_core = (
         not all((parsed.supplier_name, parsed.invoice_number, parsed.currency,
-                 parsed.invoice_date, parsed.subtotal, parsed.tax_rate or components_present, parsed.tax,
+                 parsed.invoice_date, parsed.subtotal,
+                 parsed.tax_rate or components_present or tax_exempt_declared,
+                 parsed.tax or tax_exempt_declared,
                  parsed.total, parsed.line_items))
         or any(not all((line.description, line.quantity, line.unit_price, line.amount))
                for line in parsed.line_items)
@@ -178,6 +191,20 @@ def decide(
         if missing_due_date and not any("due date" in normalize(r).replace("_", " ") for r in reasons):
             reasons.append("Missing due date")
         reasons.append("Required invoice information is missing")
+
+    tax_exempt_declared = getattr(parsed, "tax_status", None) == "exempt"
+    if tax_exempt_declared:
+        codes.add("TAX_EXEMPTION_DECLARED")
+        reasons.append("Declared tax exemption requires verification")
+
+    classification = classify_document(
+        resolved_text, list(getattr(parsed, "document_classification_evidence", []) or []),
+        [parsed.supplier_name, parsed.invoice_number, parsed.supplier_tax_id],
+    )
+    policy = synthetic_policy(synthetic_policy_override)
+    if classification["classification"] in {"SYNTHETIC", "SAMPLE"} and policy == "review":
+        codes.add("SYNTHETIC_DOCUMENT")
+        reasons.append("Synthetic or demonstration document requires review under the configured policy")
 
     if parsed.ambiguous_fields or parsed.category == "Unclassified":
         codes.add("AMBIGUOUS_FIELD")
@@ -202,6 +229,11 @@ def decide(
         "reasons": reasons,
         **observations,
         "payment_restriction_evidence": restriction_evidence,
+        "tax_status": evaluation["tax_status"],
+        "document_classification": classification["classification"],
+        "classification_evidence": classification["evidence"],
+        "classification_indicators": classification["supporting_indicators"],
+        "synthetic_policy": policy,
         "review_priority": ("high" if "NOT_PAYABLE_MARKING" in codes else "normal") if codes else None,
     }
 
