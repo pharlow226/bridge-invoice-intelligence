@@ -114,6 +114,13 @@ FINDING_RULES: dict[str, FindingRule] = {
         explanation="Verified document evidence identifies this file as synthetic, sample, or demonstration material.",
         recommended_action="Confirm demonstration context before allowing synthetic documents into an accounting workflow.",
     ),
+    "SYNTHETIC_EVIDENCE_UNVERIFIED": FindingRule(
+        code="SYNTHETIC_EVIDENCE_UNVERIFIED",
+        label="Synthetic or sample claim needs source verification",
+        severity="warning",
+        explanation="Bridge reported a synthetic or sample marking, but independently readable source evidence did not confirm it.",
+        recommended_action="Check the original PDF marking. Keep the classification unresolved until source evidence is available.",
+    ),
     "AMBIGUOUS_DATE": FindingRule(
         code="AMBIGUOUS_DATE",
         label="Ambiguous date",

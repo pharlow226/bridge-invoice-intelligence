@@ -2,6 +2,8 @@
 
 6 December 2026. The schema below was saved and verified in the Bridge task. The evaluation answers were left unchanged.
 
+**Stage 9B classification clarification (12 December 2026):** This correction does not change the frozen 16-field schema or rewrite stored V1/V2 extraction bytes. Any `document_classification_evidence` returned in a versioned extraction remains a Bridge observation. The application confirms `SYNTHETIC`/`SAMPLE` only from independently extracted original PDF text or a provenance- and canonical-SHA-256-bound verified supplement. An unverified claim remains `UNKNOWN` and routes to Human Review. Corrective local regression passes 308 tests; the corrected candidate's OCI and hosted release gates remain pending.
+
 ## Previous Bridge shape compared with the saved contract
 
 All keys below are required in both contracts. The proposed schema also rejects extra properties at each object level.

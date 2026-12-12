@@ -14,7 +14,10 @@ import httpx
 
 from app.bridge_client import BridgeError, completion_metadata, parse_completion
 from app.execution_events import stamp
-from app.financial_normalization import extract_verified_not_payable_evidence
+from app.financial_normalization import (
+    extract_verified_not_payable_evidence,
+    extract_verified_pdf_v3_supplement,
+)
 from app.invoice_policy import decide, invalid_response
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
 from app.usage_ledger import AdmissionDenied, minor_units
@@ -118,6 +121,17 @@ class NativeBatches:
                     recorded_at=int(self.clock()),
                     correction_version=1,
                 )
+                classification = extract_verified_pdf_v3_supplement(document)
+                if classification and classification.get("document_classification_evidence"):
+                    jobs.save_supplement(
+                        job_id=job, workspace=workspace, sha256=digest, kind="v3_evidence",
+                        source="verified_pdf_text", page=classification["page"],
+                        supporting_text=classification["supporting_text"],
+                        verification_method=classification["verification_method"],
+                        payload={"document_classification_evidence":
+                                 classification["document_classification_evidence"]},
+                        recorded_at=int(self.clock()), correction_version=1,
+                    )
             started = stamp()
             body = self.bridge.request_body(document, "application/pdf")
             body.pop("model")
@@ -141,6 +155,7 @@ class NativeBatches:
                 "key": key, "job": job, "fence": fence, "attempt": attempt,
                 "source": jobs.first_source(job) or "portal", "digest": digest,
                 "request": request, "execution": execution,
+                "trusted_demo_context": bool(account.get("trusted_demo_context") is True),
             })
         if not prepared:
             return None
@@ -169,7 +184,9 @@ class NativeBatches:
         requested = []
         for entry in admitted:
             jobs.trace(entry["execution"], "quota", job=entry["job"], once=True)
-            items[entry["key"]] = {"fence": entry["fence"], "attempt": entry["attempt"]}
+            items[entry["key"]] = {"fence": entry["fence"], "attempt": entry["attempt"],
+                                    "trusted_demo_context": entry["trusted_demo_context"],
+                                    "sha256": entry["digest"]}
             digests[entry["key"]] = entry["digest"]
             requested.append(entry["request"])
 
@@ -365,6 +382,10 @@ class NativeBatches:
                     document_bytes=original_bytes,
                     verified_restriction=verified_restriction,
                     require_document_evidence=(original_bytes is None),
+                    trusted_demo_context=bool(binding.get("trusted_demo_context") is True),
+                    canonical_document_sha256=binding.get("sha256"),
+                    supplement=(jobs.merged_evidence_supplement(job)
+                                if hasattr(jobs, "merged_evidence_supplement") else None),
                 )
             except BridgeError as error:
                 metadata = error.receipt or completion_metadata(response.get("body"), headers, None)

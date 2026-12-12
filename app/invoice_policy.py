@@ -3,6 +3,7 @@
 import os
 import re
 import unicodedata
+import hashlib
 
 from pydantic import ValidationError
 
@@ -75,6 +76,8 @@ def decide(
     verified_restriction=None,
     require_document_evidence=False,
     synthetic_policy_override=None,
+    trusted_demo_context=False,
+    canonical_document_sha256=None,
 ):
     started = stamp()
     try:
@@ -115,10 +118,12 @@ def decide(
             restriction_evidence.append({"source": "model_observation", "text": not_payable_hit})
 
     # Inspect verified original PDF text independently so payment restrictions never depend solely on model review_reasons.
-    resolved_text = document_text
-    if resolved_text is None and document_bytes:
-        pages = extract_pdf_pages(document_bytes)
-        resolved_text = "\n".join(pages) if pages else None
+    # A plain text argument has no verifiable provenance; only extract from original bytes here.
+    resolved_text = None
+    resolved_pages = []
+    if document_bytes:
+        resolved_pages = extract_pdf_pages(document_bytes)
+        resolved_text = "\n".join(resolved_pages) if resolved_pages else None
     document_checked = False
     if resolved_text:
         document_checked = True
@@ -141,6 +146,11 @@ def decide(
     if require_document_evidence and not document_checked:
         codes.add("AMBIGUOUS_FIELD")
         reasons.append("Verified source document payment-restriction evidence was unavailable")
+    if isinstance(document_text, str) and detect_not_payable_evidence(document_text):
+        hit = detect_not_payable_evidence(document_text)
+        codes.add("NOT_PAYABLE_MARKING")
+        values["payment_restriction"].add("not_payable")
+        restriction_evidence.append({"source": "model_observation", "text": hit})
 
     semantic_exception = bool(codes)
     for field, detected in values.items():
@@ -204,19 +214,69 @@ def decide(
         codes.add("TAX_EXEMPTION_DECLARED")
         reasons.append("Declared tax exemption requires verification")
 
-    supp_class_ev = (
-        list((supplement or {}).get("document_classification_evidence") or [])
-        if isinstance(supplement, dict) else []
-    )
+    supp_class_ev = []
+    unverified_supp_class_ev = []
+    if isinstance(supplement, dict):
+        if supplement.get("integrity_error") is True:
+            codes.add("AMBIGUOUS_FIELD")
+            reasons.append("A stored verified evidence supplement could not be read and requires human verification")
+        candidate_evidence = supplement.get("document_classification_evidence") or []
+        if isinstance(candidate_evidence, str):
+            candidate_evidence = [candidate_evidence]
+        elif not isinstance(candidate_evidence, (list, tuple)):
+            candidate_evidence = []
+        supp_hash = supplement.get("sha256")
+        supp_text = supplement.get("supporting_text")
+        supp_method = supplement.get("verification_method")
+        supp_page = supplement.get("page")
+        hash_is_digest = isinstance(supp_hash, str) and len(supp_hash) == 64
+        hash_matches = (
+            supplement.get("source") == "verified_pdf_text" and hash_is_digest and
+            (canonical_document_sha256 == supp_hash if document_bytes is None else
+             hashlib.sha256(document_bytes).hexdigest() == supp_hash)
+        )
+        if (resolved_text is None and hash_matches and isinstance(supp_text, str) and supp_text.strip()
+                and isinstance(supp_method, str) and supp_method.startswith("pypdfium2_")
+                and type(supp_page) is int and supp_page > 0):
+            supp_class_ev = [value for value in (supplement.get("document_classification_evidence") or [])
+                             if isinstance(value, str) and value.strip() and value in supp_text]
+        if resolved_text is None:
+            unverified_supp_class_ev = [value for value in candidate_evidence if value not in supp_class_ev]
+    unverified_text_observation = ([document_text] if isinstance(document_text, str) and document_text.strip() else [])
     classification = classify_document(
         resolved_text,
-        [*list(getattr(parsed, "document_classification_evidence", []) or []), *supp_class_ev],
+        [*list(getattr(parsed, "document_classification_evidence", []) or []),
+         *unverified_supp_class_ev, *unverified_text_observation],
         [parsed.supplier_name, parsed.invoice_number, parsed.supplier_tax_id],
+        verified_supplement_evidence=supp_class_ev,
     )
+    classified_evidence = []
+    if resolved_text is not None and document_bytes is not None:
+        source_pages = extract_pdf_pages(document_bytes)
+        source_hash = hashlib.sha256(document_bytes).hexdigest()
+        for evidence in classification["evidence"]:
+            page_number = next((index for index, page in enumerate(resolved_pages, start=1)
+                                if evidence["text"].casefold() in page.casefold()), None)
+            classified_evidence.append({**evidence, "canonical_document_sha256": source_hash,
+                                        "page": page_number,
+                                        "verification_method": "pypdfium2_pdf_text_v1",
+                                        "verification_provenance": "original_pdf_bytes"})
+    elif supp_class_ev and isinstance(supplement, dict):
+        for evidence in classification["evidence"]:
+            classified_evidence.append({**evidence,
+                                        "canonical_document_sha256": supplement["sha256"],
+                                        "page": supplement["page"],
+                                        "verification_method": supplement["verification_method"],
+                                        "verification_provenance": "verified_evidence_supplement",
+                                        "supplement_id": supplement.get("id")})
     policy = synthetic_policy(synthetic_policy_override)
-    if classification["classification"] in {"SYNTHETIC", "SAMPLE"} and policy == "review":
+    if classification["classification"] == "UNKNOWN" and classification.get("model_observations"):
+        codes.add("SYNTHETIC_EVIDENCE_UNVERIFIED")
+        reasons.append("Model reported a synthetic or sample marking, but source-document evidence could not verify it")
+    allow_synthetic = policy == "allow_demo" and trusted_demo_context is True
+    if classification["classification"] in {"SYNTHETIC", "SAMPLE"} and not allow_synthetic:
         codes.add("SYNTHETIC_DOCUMENT")
-        reasons.append("Synthetic or demonstration document requires review under the configured policy")
+        reasons.append("Verified synthetic or sample document requires review unless demo processing is explicitly authorized")
 
     if parsed.ambiguous_fields or parsed.category == "Unclassified":
         codes.add("AMBIGUOUS_FIELD")
@@ -248,6 +308,8 @@ def decide(
 
     if "NOT_PAYABLE_MARKING" in codes:
         emit_finding("NOT_PAYABLE_MARKING")
+    if "SYNTHETIC_EVIDENCE_UNVERIFIED" in codes:
+        emit_finding("SYNTHETIC_EVIDENCE_UNVERIFIED")
     if "PROFORMA_DOCUMENT" in codes:
         emit_finding("PROFORMA_DOCUMENT")
     if "CREDIT_NOTE" in codes:
@@ -327,7 +389,9 @@ def decide(
         "payment_restriction_evidence": restriction_evidence,
         "tax_status": evaluation["tax_status"],
         "document_classification": classification["classification"],
-        "classification_evidence": classification["evidence"],
+        "classification_model_observations": classification.get("model_observations", []),
+        "classification_evidence_status": classification.get("evidence_status"),
+        "classification_evidence": classified_evidence,
         "classification_indicators": classification["supporting_indicators"],
         "synthetic_policy": policy,
         "review_priority": ("high" if "NOT_PAYABLE_MARKING" in codes else "normal") if codes else None,

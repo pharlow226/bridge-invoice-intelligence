@@ -1,5 +1,7 @@
 import base64
+import hashlib
 import json
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -144,13 +146,18 @@ def test_native_batch_restarts_and_handles_partial_results(tmp_path):
                     "message": {"content": "{}"}}], "usage": {"total_tokens": 10}, "wekoya": {"cost": "1.00"}}}}
             return httpx.Response(200, text=json.dumps(item))
         return httpx.Response(200, json={"status": "completed"})
-    account = {"workspace": "a", "email": "demo", "role": "reviewer"}
+    account = {"workspace": "a", "email": "demo", "role": "reviewer", "trusted_demo_context": True}
     with httpx.Client(transport=httpx.MockTransport(provider)) as http:
         bridge = BridgeClient(client=http, api_key="mock", base_url="https://bridge.example/v1",
                               model="gemini-3.5-flash-lite", prompt="extract")
         batch = NativeBatches(tmp_path / "batch.sqlite", bridge, usage, clock)
         assert batch.submit(account, jobs, []) is None
         assert batch.submit(account, jobs, [(first, PDF), (second, PDF + b" ")]) == "batch_demo"
+        with closing(batch.connect()) as batch_db:
+            saved_intent = json.loads(batch_db.execute(
+                "SELECT jobs_json FROM native_batches WHERE remote_id='batch_demo'").fetchone()[0])
+        assert saved_intent[str(first)]["trusted_demo_context"] is True
+        assert saved_intent[str(first)]["sha256"] == hashlib.sha256(PDF).hexdigest()
         restarted = NativeBatches(tmp_path / "batch.sqlite", bridge, usage, clock)
         assert restarted.poll({"a": jobs}) == 1
         assert restarted.poll({"a": jobs}) == 0

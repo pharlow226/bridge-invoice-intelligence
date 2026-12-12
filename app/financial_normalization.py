@@ -630,9 +630,12 @@ SAMPLE_PATTERNS = (re.compile(r"\bsample\s+invoice\b", re.IGNORECASE),)
 INDICATOR_RE = re.compile(r"\b(?:demo|test)\b|^(?:demo|test)[-_]|[-_](?:demo|test)\b", re.IGNORECASE)
 
 
-def classify_document(text: str | None, model_evidence: list[str] | None = None, identifiers: list[str] | None = None) -> dict:
-    """Classify as SYNTHETIC / SAMPLE / STANDARD / UNKNOWN from explicit evidence only."""
+def classify_document(text: str | None, model_evidence: list[str] | None = None,
+                      identifiers: list[str] | None = None,
+                      verified_supplement_evidence: list[str] | None = None) -> dict:
+    """Separate model claims from independently verified source-text classification."""
     evidence: list[dict] = []
+    proposed: list[dict] = []
     sources = []
     if isinstance(text, str) and text.strip():
         for line in re.split(r"[\r\n]+", unicodedata.normalize("NFKC", text)):
@@ -640,20 +643,26 @@ def classify_document(text: str | None, model_evidence: list[str] | None = None,
     for item in model_evidence or ():
         if isinstance(item, str) and item.strip():
             sources.append(("model_observation", " ".join(unicodedata.normalize("NFKC", item).split())))
+    for item in verified_supplement_evidence or ():
+        if isinstance(item, str) and item.strip():
+            sources.append(("verified_pdf_text", " ".join(unicodedata.normalize("NFKC", item).split())))
     kind = None
     for source, line in sources:
         if not line:
             continue
         if any(p.search(line) for p in SYNTHETIC_PATTERNS):
-            evidence.append({"source": source, "text": line[:240], "kind": "SYNTHETIC"})
-            kind = "SYNTHETIC"
+            item = {"source": source, "text": line[:240], "kind": "SYNTHETIC"}
+            (evidence if source == "verified_pdf_text" else proposed).append(item)
         elif any(p.search(line) for p in SAMPLE_PATTERNS):
-            evidence.append({"source": source, "text": line[:240], "kind": "SAMPLE"})
-            kind = kind or "SAMPLE"
+            item = {"source": source, "text": line[:240], "kind": "SAMPLE"}
+            (evidence if source == "verified_pdf_text" else proposed).append(item)
     indicators = [value for value in (identifiers or ()) if isinstance(value, str) and INDICATOR_RE.search(value)]
-    if kind is None:
-        kind = "STANDARD" if (isinstance(text, str) and text.strip()) else "UNKNOWN"
-    return {"classification": kind, "evidence": evidence[:5], "supporting_indicators": indicators}
+    kind = evidence[0]["kind"] if evidence else (
+        "STANDARD" if isinstance(text, str) and text.strip() else "UNKNOWN"
+    )
+    return {"classification": kind, "evidence": evidence[:5], "model_observations": proposed[:5],
+            "evidence_status": "verified" if evidence else "unverified" if proposed else "not_claimed",
+            "supporting_indicators": indicators}
 
 
 # --- Stage 9B.5: Verified PDF V3 evidence extractors (zero-inference historical supplements) ---

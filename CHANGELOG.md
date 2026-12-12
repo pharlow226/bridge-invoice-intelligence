@@ -2,12 +2,33 @@
 
 ## Unreleased
 
-### 2026-12-11 · Final Stage 9B pre-push gate (local only)
+### 2026-12-12 · Stage 9B safety-critical corrective implementation (local; hosted gates pending)
+
+- Separated verified PDF classification evidence from preserved Bridge observations. Model-only or invalidly bound supplement claims now remain `UNKNOWN`, emit `SYNTHETIC_EVIDENCE_UNVERIFIED`, and route to Human Review.
+- `allow_demo` now requires the validated global policy and a server-designated demo reviewer account context. Native batch intent persists that server-derived context for restart-safe settlement; administrator and unrecognized contexts fail closed.
+- Updated the isolated historical V3 simulation: Rivermark's verified synthetic PDF is proposed for Human Review in the administrator workspace; original V2 outcome and production correction remain untouched.
+- Full regression passed **308 tests in 144.48s** with the existing optional OAuth package path; the focused safety/path group passed **141 tests in 48.65s**. Responsive verification passed 35 views (32 populated portal views plus three public homepage widths) with zero overflow, unexpected browser errors or provider calls. OCI rebuild, refreshed readiness, backup freshness, confidentiality and ten-gate report remain pending for this candidate. No provider requests, push, or deployment.
+
+### 2026-12-11 · OCI Stage 9B pre-push verification (not deployed)
+
+- Built candidate `68911ff` web and worker images from a checksum-verified clean Git archive. Both services passed isolated startup and health checks with no network, production mounts, or production credentials. `/license` content matched the authoritative `LICENSE` after HTML decoding.
+- Started both candidate services offline against a task-scoped copy of the verified production snapshot. All six copied databases passed integrity checks; seven V2 revalidation records, one discount supplement, two redacted Reviewer tombstones, and the nine-attempt ledger remained intact.
+- Read-only production inspection confirmed healthy web and worker containers on `f372530`, zero restarts, the shared state volume, service-scoped read-only credential mounts, four blank shared sensitive variables, zero pending jobs/batches/operator work or open financial commitments, and healthy scheduled task status. The current ledger reconciled to 10,084 tokens and ₦13.39 (Administrator ₦10.19; Reviewer ₦3.20).
+- Created a restricted, WAL-safe production backup with six of six database integrity checks and 13 persistent state files. Exact location and manifest hash are recorded in the private verification dossier. No production configuration, database, container, or service was changed; no push, deployment, historical correction, or paid inference occurred. Live Bridge V3 compatibility remains unverified.
+
+### 2026-12-11 · Populated Stage 9B pre-push verification refresh (local only)
+
+- Captured 29 sanitized populated Administrator/Reviewer Chromium views at 390/768/1440 px from isolated synthetic state. Verified zero horizontal overflow, zero unexpected console/page errors, consistent authenticated CSV job IDs, reviewer expiry and retained expenditure, V3 VAT/levy reconciliation, PO/payment references, and the separate Tavren `+₦1,500.00` extracted-tax discrepancy. Zero provider requests; six expected pre-login state-probe 401 responses.
+- Corrected the schema record: `extraction_supplements` and `revalidation_history` predate Stage 9B. Stage 9B adds a lazy `drive_sighting_checksums` table with a composite primary key and the `v3_evidence` kind; no new columns, explicit secondary indexes, or startup migration.
+- Verified four local profiles at 80 assignments with `INVOICE_SYNTHETIC_POLICY=review`; the tracked template adds only this assignment. Targeted suites: synthetic policy `15 passed`, V3 supplement extraction `1 passed`, isolated V3 historical snapshot `1 passed` (two fresh runs), branding/licence parity `6 passed`. The previously recorded full regression remains 294 passed; it was not repeated.
+- The production Docker, readiness, and backup gates are now completed on OCI as documented above. No live V3 compatibility request, production correction, push, or deployment was performed.
+
+### 2026-12-11 · Final Stage 9B pre-push gate (earlier local checkpoint; superseded by OCI update above)
 
 - Independently reran the full suite: **294 passed in 161.65s**. Fetched and confirmed the expected `origin/main`/`FETCH_HEAD` hash `f3725303`; Stage 9B HEAD is a fast-forward with six commits.
 - Aligned all four local environment profiles with `INVOICE_SYNTHETIC_POLICY=review` (80 assignments each; four shared sensitive values remain blank in `.env.coolify.final`). Updated the historical V3 runbook and recorded the safety gate status. No remote environment was changed.
 - Mocked repeated-scan measurement for an unchanged terminal duplicate: 50 observations avoid 100 prior-path metadata calls, 50 downloads (112,350 bytes), 50 SHA-256 calculations and 50 duplicate events; optimized observed counts are zero for those operations, with zero Bridge requests and ₦0.00.
-- Docker build, populated responsive captures, hosted production inventory, and fresh production backup remain unverified. No push, deployment, historical correction, Drive move, or paid request occurred.
+- At this earlier local checkpoint, Docker build, populated responsive captures, hosted production inventory, and fresh production backup were still unverified. The later OCI verification entry above completes the outstanding Docker, read-only readiness, and backup gates. No push, deployment, historical correction, Drive move, or paid request occurred.
 
 ### 2026-12-11
 

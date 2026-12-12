@@ -409,13 +409,14 @@ def test_not_payable_detection_rejects_negations_and_preserves_rivermark():
     assert detect_not_payable_evidence("Synthetic demonstration data") is None
 
     # Rivermark PDF carries explicit "Synthetic demonstration data" (no Not Payable):
-    # routes to REVIEW under default synthetic policy ("review") and PROCESSED under "allow_demo";
+    # routes to REVIEW by default and under policy-only allow_demo; context is also required to process;
     # Arovia PDF triggers NOT_PAYABLE_MARKING in every mode even with empty review_reasons.
     riv_review = decide(_base_v1(), document_bytes=RIVERMARK_PDF.read_bytes())
     assert riv_review["document_classification"] == "SYNTHETIC"
     assert riv_review["payment_restriction"] is None
     assert riv_review["folder"] == REVIEW and riv_review["reason_codes"] == ["SYNTHETIC_DOCUMENT"]
-    riv_demo = decide(_base_v1(), document_bytes=RIVERMARK_PDF.read_bytes(), synthetic_policy_override="allow_demo")
+    riv_demo = decide(_base_v1(), document_bytes=RIVERMARK_PDF.read_bytes(), synthetic_policy_override="allow_demo",
+                      trusted_demo_context=True)
     assert riv_demo["folder"] == PROCESSED and riv_demo["document_classification"] == "SYNTHETIC"
     arovia_ext = json.loads((ROOT / "evaluation/practice/expected_answers/invoice-001.json").read_text(encoding="utf-8"))
     arovia_ext["category"] = "Materials and Stock"

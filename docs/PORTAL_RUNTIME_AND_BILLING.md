@@ -6,6 +6,7 @@ The authenticated portal (`web`) and private background worker (`worker`) are de
 | --- | --- |
 | ADMIN_EMAIL and ADMIN_PASSWORD | Defaults to samuel@faloyesamuel.com. Hosted web loads passwords from `/run/portal-auth/auth.json`; shared Coolify values stay blank. |
 | DEMO_EMAIL and DEMO_PASSWORD | Defaults to demo@faloyesamuel.com. Hosted web loads passwords from `/run/portal-auth/auth.json`; no mailbox is required. |
+| INVOICE_SYNTHETIC_POLICY | Defaults safely to `review`. `allow_demo` permits synthetic routing only when the server also recognizes the authenticated reviewer account matching `DEMO_EMAIL`; the setting alone does not authorize any workspace. Administrator, missing, invalid or unknown contexts remain Human Review. No client field controls this designation. |
 | SESSION_SECRET and SESSION_EXPIRY_HOURS | Use a generated secret of at least 32 characters for HTTPS. Opaque sessions use a keyed digest in SQLite. Default expiry is eight hours. Secret rotation invalidates existing sessions. |
 | DEMO_ENABLED | Controls reviewer access and reviewer admissions. The administrator kill switch is separate and preserves reviewer access to existing results. |
 | WEKOYA_API_KEY, WEKOYA_BASE_URL, WEKOYA_MODEL | Existing server-side Bridge adapter settings. Hosted Compose reads the worker-only mounted key file (`WEKOYA_API_KEY_FILE`); shared `WEKOYA_API_KEY` remains blank. |

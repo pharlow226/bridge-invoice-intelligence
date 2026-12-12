@@ -17,6 +17,7 @@ class ReviewerAdmission:
     account: str
     source: str
     role: str | None = None
+    trusted_demo_context: bool = False
 
     @property
     def effective_role(self):
@@ -115,7 +116,8 @@ class ProcessingEngine:
                             duration=reply.latency_ms, once=True)
             decision = decide(reply.extraction, lambda stage, **event:
                               self.jobs.trace(execution, stage, job=job_id, once=True, **event),
-                              document_bytes=document)
+                              document_bytes=document,
+                              trusted_demo_context=bool(admission and admission.trusted_demo_context))
         return self.persist_result(job_id, owner, fence, receipt, decision, admission=admission)
 
     def persist_result(self, job_id, owner, fence, receipt, decision, *, admission=None, batch_id=None):

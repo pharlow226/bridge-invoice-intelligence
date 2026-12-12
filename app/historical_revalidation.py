@@ -108,7 +108,8 @@ def _is_reviewer_expired(row: dict, outcome: dict | None, now: float, retention_
     return created <= now - retention_hours * 3600
 
 
-def _discover_workspaces(root: Path, drive_state_file: Path | None, shared_admin: bool) -> list[dict]:
+def _discover_workspaces(root: Path, drive_state_file: Path | None, shared_admin: bool,
+                         demo_email: str | None = None) -> list[dict]:
     accounts_db = root / "accounts.sqlite"
     targets: list[dict] = []
     seen: set[tuple[str, str]] = set()
@@ -129,6 +130,8 @@ def _discover_workspaces(root: Path, drive_state_file: Path | None, shared_admin
                 "db_path": db_path,
                 "shared": is_shared,
                 "journal": journal,
+                "trusted_demo_context": bool(role == "reviewer" and demo_email and
+                                             acc["email"].casefold() == demo_email.casefold()),
             })
     elif drive_state_file is not None and drive_state_file.with_suffix(".sqlite").is_file():
         targets.append({
@@ -137,6 +140,7 @@ def _discover_workspaces(root: Path, drive_state_file: Path | None, shared_admin
             "db_path": drive_state_file.with_suffix(".sqlite"),
             "shared": True,
             "journal": drive_state_file,
+            "trusted_demo_context": False,
         })
     targets.sort(key=lambda t: (t["role"], t["workspace"]))
     return targets
@@ -244,7 +248,7 @@ def _evaluate_environment(
     now = clock()
     usage_path = root / "usage.sqlite"
     usage = UsageLedger(usage_path, settings, clock) if usage_path.is_file() else None
-    workspaces = _discover_workspaces(root, drive_state_file, shared_admin)
+    workspaces = _discover_workspaces(root, drive_state_file, shared_admin, settings.demo_email)
 
     extra_pdfs_by_hash: dict[str, bytes] = {}
     for directory in extra_pdf_dirs or ():
@@ -262,6 +266,7 @@ def _evaluate_environment(
             "workspace": ws["workspace"],
             "db_name": ws["db_path"].name,
             "shared": bool(ws["shared"]),
+            "trusted_demo_context": bool(ws["trusted_demo_context"]),
         }
         for ws in workspaces
     ]
@@ -520,6 +525,8 @@ def _evaluate_environment(
                     supplement=merged_supplement,
                     document_bytes=pdf_bytes,
                     synthetic_policy_override=eff_synthetic_policy,
+                    trusted_demo_context=bool(ws["trusted_demo_context"]),
+                    canonical_document_sha256=job_meta["sha256"],
                 )
                 matching_jobs = baseline_decision.get("matching_jobs") or previous_decision.get("matching_jobs")
                 if matching_jobs:
@@ -769,7 +776,7 @@ def apply_reviewed_plan(
 
     workspaces_by_key = {
         (ws["role"], ws["workspace"]): ws
-        for ws in _discover_workspaces(root, drive_state_file, shared_admin)
+        for ws in _discover_workspaces(root, drive_state_file, shared_admin, settings.demo_email)
     }
     live_by_key = {
         (item["role"], item["workspace"], item["job_id"]): item

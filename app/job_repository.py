@@ -580,8 +580,12 @@ class InvoiceJobRepository:
         ):
             if key in v3 and v3[key] is not None:
                 merged[key] = v3[key]
+        for key in ("sha256", "source", "page", "verification_method", "correction_version", "recorded_at"):
+            if key in v3 and v3[key] is not None:
+                merged[key] = v3[key]
         merged["supporting_text"] = f"{disc['supporting_text']} | {v3['supporting_text']}"[:480]
         merged["sources"] = ["discount", "v3_evidence"]
+        merged["integrity_error"] = bool(disc.get("integrity_error") or v3.get("integrity_error"))
         return merged
 
     def latest_payment_restriction_evidence(self, job_id: int) -> dict | None:
@@ -607,7 +611,13 @@ class InvoiceJobRepository:
             ).fetchone()
             if row is None:
                 return None
-            payload = json.loads(row["payload_json"])
+            try:
+                payload = json.loads(row["payload_json"])
+            except (TypeError, ValueError):
+                payload = {}
+                payload_invalid = True
+            else:
+                payload_invalid = False
             return {
                 "id": row["id"],
                 "job_id": row["job_id"],
@@ -620,6 +630,7 @@ class InvoiceJobRepository:
                 "verification_method": row["verification_method"],
                 "correction_version": row["correction_version"],
                 "recorded_at": row["recorded_at"],
+                "integrity_error": payload_invalid,
                 **payload,
             }
 

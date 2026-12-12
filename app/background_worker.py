@@ -352,8 +352,11 @@ class PortalQueue:
             if document is None:
                 jobs.release_claim(job, owner, fence)
                 return None
+        designated_demo = (account["role"] == "reviewer" and
+                           account["email"].casefold() == self.settings.demo_email.casefold())
         admission = (ReviewerAdmission(self.usage, uuid4().hex, account["workspace"],
-                                       account["email"], "portal", role="reviewer")
+                                       account["email"], "portal", role="reviewer",
+                                       trusted_demo_context=designated_demo)
                      if account["role"] == "reviewer" else ReviewerAdmission(
                          self.usage, f"admin:{account['workspace']}:{job}:{owner}", account["workspace"],
                          account["email"], "portal", role="admin"))
@@ -432,7 +435,7 @@ def tasks_for(root, settings, bridge):
                     runner = drive_runner()
                     handoff_portal(jobs, runner.drive, runner.journal)
                     with closing(runner.batch_candidates()) as candidates:
-                        if native.submit(account, jobs, candidates):
+                        if native.submit({**account, "trusted_demo_context": False}, jobs, candidates):
                             submitted += 1
                     continue
                 queued_rows = []
@@ -461,6 +464,10 @@ def tasks_for(root, settings, bridge):
                     document = storage.prepare(jobs, row) if storage else jobs.portal_pdf(row["document_id"])
                     if document is not None:
                         candidates.append((row["job_id"], document))
+                account = {**account, "trusted_demo_context": (
+                    account["role"] == "reviewer" and
+                    account["email"].casefold() == settings.demo_email.casefold()
+                )}
                 if native.submit(account, jobs, candidates):
                     submitted += 1
             return submitted

@@ -121,8 +121,7 @@ def test_historical_v3_revalidation_7_admin_and_2_expired_reviewer_snapshot(tmp_
     monkeypatch.setenv("ADMIN_SHARED_DRIVE_QUEUE", "true")
     drive_state = tmp_path / "drive-state.json"
     monkeypatch.setenv("DRIVE_STATE_FILE", str(drive_state))
-    # Verify under allow_demo first so routing_changes_required == 0 (matching Rivermark's historical 03_Processed),
-    # and also test default review policy routing-change gate separately!
+    # Global allow_demo does not designate the administrator workspace; Rivermark must now route to review.
     monkeypatch.setenv("INVOICE_SYNTHETIC_POLICY", "allow_demo")
 
     now = int(datetime(2026, 12, 11, 3, 0, 0, tzinfo=ZoneInfo("Africa/Lagos")).timestamp())
@@ -293,7 +292,7 @@ def test_historical_v3_revalidation_7_admin_and_2_expired_reviewer_snapshot(tmp_
     assert plan["summary"]["reviewer_total"] == 2
     assert plan["summary"]["eligible"] == 7
     assert plan["summary"]["skipped_retention_expired"] == 2
-    assert plan["summary"]["routing_changes_required"] == 0
+    assert plan["summary"]["routing_changes_required"] == 1
     assert plan["summary"]["bridge_calls"] == 0
     assert plan["financial_reconciliation"]["platform_expenditure_ngn"] == "13.39"
     assert plan["financial_reconciliation"]["admin_expenditure_ngn"] == "10.19"
@@ -302,9 +301,9 @@ def test_historical_v3_revalidation_7_admin_and_2_expired_reviewer_snapshot(tmp_
     assert plan["financial_reconciliation"]["total_tokens"] == 10084
 
     by_job = {item["job_id"]: item for item in plan["invoices"] if item["role"] == "admin"}
-    # #1 Rivermark: SYNTHETIC classification
+    # #1 Rivermark: verified SYNTHETIC classification, but global policy cannot authorize admin context.
     assert by_job[1]["document_classification"] == "SYNTHETIC"
-    assert by_job[1]["proposed_destination"] == PROCESSED
+    assert by_job[1]["proposed_destination"] == REVIEW
     # #2 Ilavon: absent tax status, lines & subtotal passed, tax & total uncheckable
     assert by_job[2]["tax_status"] == "absent"
     assert by_job[2]["proposed_check_states"]["lines_match"] == "passed"
@@ -342,7 +341,7 @@ def test_historical_v3_revalidation_7_admin_and_2_expired_reviewer_snapshot(tmp_
     applied = apply_reviewed_plan(
         root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
         drive_state_file=drive_state, shared_admin=True, actor="stage9b-test",
-        settings=settings, clock=lambda: now,
+        allow_routing_changes=True, settings=settings, clock=lambda: now,
     )
     assert applied["overall_status"] == "applied"
     assert applied["summary"]["applied"] == 7
@@ -376,7 +375,7 @@ def test_historical_v3_revalidation_7_admin_and_2_expired_reviewer_snapshot(tmp_
     replay = apply_reviewed_plan(
         root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
         drive_state_file=drive_state, shared_admin=True, actor="stage9b-test",
-        settings=settings, clock=lambda: now + 60,
+        allow_routing_changes=True, settings=settings, clock=lambda: now + 60,
     )
     assert replay["overall_status"] == "already_current"
     assert replay["summary"]["applied"] == 0
@@ -398,7 +397,7 @@ def test_historical_v3_revalidation_7_admin_and_2_expired_reviewer_snapshot(tmp_
         assert mer_detail["interpretation"]["purchase_order_number"] == "PO-DEMO-E03-01"
         assert mer_detail["interpretation"]["payment_reference"] == "BII-20261210-E03-T01"
 
-    # 6. Under default INVOICE_SYNTHETIC_POLICY=review, Rivermark proposes 03_Processed -> 04_Human_Review (routing_changes_required=1),
+    # 6. Default review retains the same safe Rivermark review outcome (routing_changes_required=1),
     # which apply_reviewed_plan rejects unless allow_routing_changes=True is explicitly supplied!
     monkeypatch.setenv("INVOICE_SYNTHETIC_POLICY", "review")
     review_settings = RuntimeSettings(
@@ -411,10 +410,5 @@ def test_historical_v3_revalidation_7_admin_and_2_expired_reviewer_snapshot(tmp_
         settings=review_settings, clock=lambda: now + 120,
     )
     assert review_plan["synthetic_policy"] == "review"
-    assert review_plan["summary"]["routing_changes_required"] == 1
-    with pytest.raises(PlanValidationError, match="routing changes"):
-        apply_reviewed_plan(
-            root=root, plan=review_plan, approved_plan_digest=review_plan["plan_digest"],
-            drive_state_file=drive_state, shared_admin=True, allow_routing_changes=False,
-            settings=review_settings, clock=lambda: now + 120,
-        )
+    assert review_plan["summary"]["routing_changes_required"] == 0
+    assert review_plan["invoices"][0]["proposed_destination"] == REVIEW
