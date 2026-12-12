@@ -2,6 +2,14 @@
 
 ## Stage 9B corrective implementation (12 December 2026)
 
+### Final isolated runtime gate
+
+- Exact candidate rebuilt from verified archive; final image manifests recorded in `docs/STAGE_9B_PROGRESS.md`. Real Compose startup used production commands/healthchecks, synthetic auth, copied backup state, UID/GID parity, internal-only network and disabled external/provider operations.
+- Web routes and synthetic admin authentication passed. Web/worker health remained healthy for 302.3 seconds with ten distinct worker heartbeats and zero restarts; logs had no traceback/fatal/critical/exception markers. Six copied DBs passed before/after integrity checks; protected routed/history/supplement/usage counts stayed unchanged.
+- Earlier failed test container logs were already lost, so its precise exit cause cannot be asserted. Earlier test configuration differed from inspected production (read-only root and no auth-file mount); production-equivalent reproduction passed without source changes.
+- Final read-only production check passed: `f372530`, both services healthy/zero restarts/OOM, fresh worker heartbeat, ten `ok` tasks, six clean databases, nine routed jobs, 12 completed operator requests, one terminal batch, nine reported attempts, correctly scoped read-only mounts and blank shared sensitive environment keys. No redundant backup was required.
+- Runtime gate passes. Deployment, push, historical correction and live V3 compatibility remain unauthorized/pending.
+
 ### Corrected OCI verification refresh
 
 - Exact candidate `f4ace8318d0a18e9837e20d37e10e38b9d31c853` confirmed; application and tests match `d63fe496659a55ecd8cfb56b7b7f86c5723ab3cd`; later commits are documentation only. Full regression rerun: **308 passed in 162.37s**.

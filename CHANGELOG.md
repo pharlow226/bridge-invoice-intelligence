@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-12 · Final corrected candidate runtime acceptance (isolated; not deployed)
+
+- Reproduced with a production-equivalent isolated Compose pair using the exact candidate commands, UID/GID, synthetic read-only auth fixture, Docker healthchecks and worker/web dependency. The previous failed container's logs/state had already been removed, so its specific exit cause is unknown; the earlier harness differed from production by using a read-only root and omitting the auth-file mount. No application defect was established.
+- Actual web `/`, `/health`, `/license`, synthetic authentication and authenticated state checks passed. Web and worker remained healthy for **302.3 seconds** with ten advancing worker heartbeat samples, zero restarts, and zero traceback/fatal/critical/exception log markers.
+- Isolated snapshot integrity passed **6/6** before and after; nine routed jobs, seven history rows, one discount supplement and nine reported attempts remained unchanged. Internal-only network; external intake/provider operations disabled; no paid requests.
+- Final read-only production refresh confirmed `f372530`, healthy web/worker, fresh heartbeat, ten `ok` task statuses, six clean DBs and scoped read-only credential mounts. No deployment, push or production writes.
+
 ### 2026-12-12 · Corrected Stage 9B OCI verification refresh (not deployed)
 
 - Re-ran the full regression on exact candidate `f4ace8318d0a18e9837e20d37e10e38b9d31c853`: **308 passed in 162.37s**. The 141 focused tests and 35 responsive views remain previously recorded local evidence for unchanged application/test code.
