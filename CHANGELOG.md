@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-12 · Corrected Stage 9B OCI verification refresh (not deployed)
+
+- Re-ran the full regression on exact candidate `f4ace8318d0a18e9837e20d37e10e38b9d31c853`: **308 passed in 162.37s**. The 141 focused tests and 35 responsive views remain previously recorded local evidence for unchanged application/test code.
+- Clean Git archive SHA-256 `ac137214eec5c78ebb4a21313f48ab5314434607bcac11fa95be5c73f053de16` matched after transfer. Both OCI image builds passed; isolated network-disabled web root and health returned 200, and worker import/PROMPT_V2 check passed.
+- Read-only host inspection found production still on `f372530`, with web and worker healthy at zero restarts. Verified the existing candidate backup manifest and six `ok` SQLite checks; manifest SHA-256 `6f1e9de860df8663009c8b17cb08de02b8010625dcbadfb9a1d3052052d33b7d`.
+- Worker heartbeat was fresh, all ten recorded tasks were `ok`, and six live SQLite checks passed. The existing fresh backup's 20 files and three directories were verified root-owned at 0600/0700 with no mismatches. Current job/financial quiescence was not independently refreshed; no new backup was required or created. No production changes, paid requests, push, deployment or historical correction occurred. Release approval remains pending.
+
 ### 2026-12-12 · Stage 9B safety-critical corrective implementation (local; hosted gates pending)
 
 - Separated verified PDF classification evidence from preserved Bridge observations. Model-only or invalidly bound supplement claims now remain `UNKNOWN`, emit `SYNTHETIC_EVIDENCE_UNVERIFIED`, and route to Human Review.
