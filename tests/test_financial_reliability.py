@@ -37,6 +37,7 @@ from app.financial_validation import check_printed_arithmetic, evaluate_financia
 from app.historical_revalidation import (
     PLAN_SCHEMA_VERSION,
     PlanValidationError,
+    _resolve_release_commit,
     apply_reviewed_plan,
     build_revalidation_plan,
     compute_plan_digest,
@@ -803,9 +804,12 @@ def test_historical_revalidation_option_a_idempotency_cas_and_reviewer_retention
         assert db.execute("SELECT COUNT(*) FROM extraction_supplements WHERE job_id=?", (jid,)).fetchone()[0] == 2
 
     # 4. Concurrent modification between dry-run and apply is rejected by outcome digest CAS!
+    with sqlite3.connect(admin_repo.path) as db:
+        raw_extraction = db.execute("SELECT extraction_json FROM invoice_jobs WHERE id=?", (jid,)).fetchone()[0]
     with pytest.raises(ValueError, match="modified concurrently"):
         admin_repo.apply_revalidation(
             job_id=jid, workspace=admin_ws, expected_sha256=hashlib.sha256(revalo_bytes).hexdigest(),
+            expected_extraction_sha256=hashlib.sha256(raw_extraction.encode("utf-8")).hexdigest(),
             expected_outcome_digest="stale-digest", validation_version=VALIDATION_VERSION,
             revalidated_at=now + 120, new_decision=outcome_after["decision"],
             evidence={}, idempotency_key="new-key-cas-test",
@@ -1305,3 +1309,154 @@ def test_native_batch_payment_restriction_preserved_after_cleared_pdf_and_fails_
     fc_out = f_repo.processing_outcome(fj)
     assert fc_out["decision"]["folder"] == REVIEW
     assert "AMBIGUOUS_FIELD" in fc_out["decision"]["reason_codes"]
+
+def test_v2_plan_schema_binds_full_release_extraction_and_effective_decisions(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_COMMIT", raising=False)
+    root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj = _setup_two_workspace_env(tmp_path)
+    plan = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True,
+                                   settings=settings, clock=lambda: now)
+
+    assert plan["plan_schema_version"] == PLAN_SCHEMA_VERSION == 2
+    assert len(plan["release_commit"]) in (40, 64)
+    assert plan["release_commit"] == plan["release_commit"].lower()
+    assert plan["plan_digest"] == compute_plan_digest(plan)
+
+    item = next(x for x in plan["invoices"] if x["role"] == "admin" and x["job_id"] == aj)
+    with sqlite3.connect(admin_repo.path) as db:
+        raw_extraction = db.execute("SELECT extraction_json FROM invoice_jobs WHERE id=?", (aj,)).fetchone()[0]
+        outcome = json.loads(db.execute("SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (aj,)).fetchone()[0])
+    assert item["extraction_sha256"] == hashlib.sha256(raw_extraction.encode("utf-8")).hexdigest()
+    assert item["current_decision"] == outcome["decision"]
+    assert item["current_decision_digest"] == hashlib.sha256(
+        json.dumps(outcome["decision"], sort_keys=True, allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    assert item["historical_original_decision"] == outcome.get("original_decision", outcome["decision"])
+
+
+@pytest.mark.parametrize("bad_release", ["", "98dcd83815e2", "unknown", "f" * 39, "g" * 40])
+def test_release_identity_rejects_missing_shortened_and_malformed(monkeypatch, bad_release):
+    monkeypatch.setenv("SOURCE_COMMIT", bad_release)
+    with pytest.raises(PlanValidationError, match="full 40- or 64-character"):
+        _resolve_release_commit()
+
+
+def test_release_identity_is_full_and_rejects_environment_without_git(monkeypatch):
+    monkeypatch.setenv("SOURCE_COMMIT", "A" * 40)
+    assert _resolve_release_commit() == "a" * 40
+    monkeypatch.delenv("SOURCE_COMMIT", raising=False)
+
+    def no_git(*args, **kwargs):
+        raise OSError("git metadata unavailable")
+
+    monkeypatch.setattr("app.historical_revalidation.subprocess.check_output", no_git)
+    with pytest.raises(PlanValidationError, match="identity is unavailable"):
+        _resolve_release_commit()
+
+
+def test_legacy_v3_plan_and_different_release_rejected_before_writes(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_COMMIT", raising=False)
+    root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj = _setup_two_workspace_env(tmp_path)
+    plan = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True,
+                                   settings=settings, clock=lambda: now)
+    legacy = json.loads(json.dumps(plan))
+    legacy["plan_schema_version"] = 1
+    legacy["plan_digest"] = compute_plan_digest(legacy)
+    with pytest.raises(PlanValidationError, match="Unsupported plan_schema_version"):
+        apply_reviewed_plan(root=root, plan=legacy, approved_plan_digest=legacy["plan_digest"],
+                            drive_state_file=drive_state, shared_admin=True, settings=settings,
+                            clock=lambda: now, allow_routing_changes=True)
+
+    different = "b" * len(plan["release_commit"])
+    monkeypatch.setenv("SOURCE_COMMIT", different)
+    with pytest.raises(PlanValidationError, match="does not match the executing application"):
+        apply_reviewed_plan(root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
+                            drive_state_file=drive_state, shared_admin=True, settings=settings,
+                            clock=lambda: now, allow_routing_changes=True)
+    assert admin_repo.revalidation_history(aj) == []
+    assert rev_repo.revalidation_history(rj) == []
+
+
+def test_extraction_change_with_same_normalized_outcome_rejected(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_COMMIT", raising=False)
+    root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj = _setup_two_workspace_env(tmp_path)
+    plan = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True,
+                                   settings=settings, clock=lambda: now)
+    with sqlite3.connect(admin_repo.path) as db:
+        raw = db.execute("SELECT extraction_json FROM invoice_jobs WHERE id=?", (aj,)).fetchone()[0]
+        outcome_before = db.execute("SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (aj,)).fetchone()[0]
+        semantically_identical_but_different_bytes = json.dumps(json.loads(raw), ensure_ascii=False, separators=(",", ":"))
+        assert semantically_identical_but_different_bytes != raw
+        db.execute("UPDATE invoice_jobs SET extraction_json=? WHERE id=?", (semantically_identical_but_different_bytes, aj))
+        assert db.execute("SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (aj,)).fetchone()[0] == outcome_before
+
+    with pytest.raises(PlanValidationError) as exc:
+        apply_reviewed_plan(root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
+                            drive_state_file=drive_state, shared_admin=True, settings=settings,
+                            clock=lambda: now, allow_routing_changes=True)
+    assert any("extraction payload changed" in reason for reason in exc.value.reasons)
+    assert admin_repo.revalidation_history(aj) == []
+    assert rev_repo.revalidation_history(rj) == []
+
+
+def test_extraction_hash_tamper_and_workspace_reassociation_rejected(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_COMMIT", raising=False)
+    root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj = _setup_two_workspace_env(tmp_path)
+    # Make this a meaningful cross-workspace association attack even if the
+    # fixture factory initially creates identical extraction payload bytes.
+    with sqlite3.connect(rev_repo.path) as db:
+        raw_reviewer = db.execute("SELECT extraction_json FROM invoice_jobs WHERE id=?", (rj,)).fetchone()[0]
+        reviewer_payload = json.loads(raw_reviewer)
+        reviewer_payload["supplier_name"] = "Distinct Reviewer Fixture"
+        db.execute("UPDATE invoice_jobs SET extraction_json=? WHERE id=?", (json.dumps(reviewer_payload, ensure_ascii=False), rj))
+    plan = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True,
+                                   settings=settings, clock=lambda: now)
+    tampered = json.loads(json.dumps(plan))
+    admin_item = next(x for x in tampered["invoices"] if x["role"] == "admin" and x["job_id"] == aj)
+    admin_item["extraction_sha256"] = "0" * 64
+    tampered["plan_digest"] = compute_plan_digest(tampered)
+    with pytest.raises(PlanValidationError) as exc:
+        apply_reviewed_plan(root=root, plan=tampered, approved_plan_digest=tampered["plan_digest"],
+                            drive_state_file=drive_state, shared_admin=True, settings=settings,
+                            clock=lambda: now, allow_routing_changes=True)
+    assert any("extraction payload changed" in reason for reason in exc.value.reasons)
+
+    reassociated = json.loads(json.dumps(plan))
+    admin_invoice = next(x for x in reassociated["invoices"] if x["role"] == "admin")
+    reviewer_invoice = next(x for x in reassociated["invoices"] if x["role"] == "reviewer")
+    admin_invoice["extraction_sha256"], reviewer_invoice["extraction_sha256"] = reviewer_invoice["extraction_sha256"], admin_invoice["extraction_sha256"]
+    reassociated["plan_digest"] = compute_plan_digest(reassociated)
+    with pytest.raises(PlanValidationError) as exc_ws:
+        apply_reviewed_plan(root=root, plan=reassociated, approved_plan_digest=reassociated["plan_digest"],
+                            drive_state_file=drive_state, shared_admin=True, settings=settings,
+                            clock=lambda: now, allow_routing_changes=True)
+    assert any("extraction payload changed" in reason for reason in exc_ws.value.reasons)
+    assert admin_repo.revalidation_history(aj) == []
+    assert rev_repo.revalidation_history(rj) == []
+
+
+def test_extraction_mutation_between_preflight_and_transaction_rolls_back_workspace(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_COMMIT", raising=False)
+    root, drive_state, settings, now, admin_ws, rev_ws, admin_repo, rev_repo, aj, rj = _setup_two_workspace_env(tmp_path)
+    plan = build_revalidation_plan(root=root, drive_state_file=drive_state, shared_admin=True,
+                                   settings=settings, clock=lambda: now)
+    with sqlite3.connect(admin_repo.path) as db:
+        raw = db.execute("SELECT extraction_json FROM invoice_jobs WHERE id=?", (aj,)).fetchone()[0]
+    mutated = json.dumps(json.loads(raw), ensure_ascii=False, separators=(",", ":"))
+
+    def mutate_after_preflight(role, workspace, db_path):
+        if role == "admin":
+            with sqlite3.connect(db_path) as db:
+                db.execute("UPDATE invoice_jobs SET extraction_json=? WHERE id=?", (mutated, aj))
+
+    result = apply_reviewed_plan(root=root, plan=plan, approved_plan_digest=plan["plan_digest"],
+                                 drive_state_file=drive_state, shared_admin=True, settings=settings,
+                                 clock=lambda: now, allow_routing_changes=True,
+                                 _workspace_hook=mutate_after_preflight)
+    assert result["overall_status"] == "partially_applied"
+    admin_result = next(x for x in result["per_workspace_results"] if x["role"] == "admin")
+    assert "extraction payload changed concurrently" in admin_result["error"]
+    assert admin_repo.revalidation_history(aj) == []
+    assert admin_repo.merged_evidence_supplement(aj) is None
+    reviewer_result = next(x for x in result["per_workspace_results"] if x["role"] == "reviewer")
+    assert reviewer_result["status"] == "applied"
+    assert len(rev_repo.revalidation_history(rj)) == 1

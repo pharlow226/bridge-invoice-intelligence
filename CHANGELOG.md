@@ -1,6 +1,23 @@
 # Changelog
 
+## 2026-12-12 — Stage 9B production release
+
+- Deployed release `98dcd83815e201dad1d7d9a2999f0e48f0199b7f` to Coolify through the approved GitHub webhook.
+- Included source-verifiable synthetic classification and trusted server-designated demo-context enforcement; `PROMPT_V2` remains active.
+- Hosted acceptance confirmed healthy web and worker containers, zero restarts/OOM, ten healthy scheduled tasks, six clean SQLite databases, preserved historical accounting and Reviewer expiry records, and no additional paid inference.
+- Both authenticated role workspaces and public pages returned successfully. Administrator-only routes remained forbidden to Reviewer sessions. Hosted responsive checks at 390/768/1440 px reported zero horizontal overflow and no unexpected browser errors.
+- Scheduled Drive scans naturally exercised the terminal-state short-circuit on an unchanged file; no download was eligible on those observations.
+- Historical V3 correction, live V3 provider compatibility and PROMPT_V3 activation remain pending separate authorization.
+
+
 ## Unreleased
+
+### 2026-12-12 · Stage 9B.8A historical plan integrity correction (local candidate; not deployed)
+
+- Corrected historical V3 plan approval binding: schema version 2 includes the complete release commit and a SHA-256 of the exact persisted `extraction_json` UTF-8 representation per workspace/job/document.
+- Apply rejects missing, malformed, shortened, changed or incompatible release identities and extraction hashes; it rechecks extraction identity inside each workspace transaction before correction writes. Historical original, current persisted and proposed decisions are represented separately.
+- The prior Stage 9B.8 plan remains explicitly rejected; no production correction, provider request, deployment or push occurred. New plan generation for approval must follow candidate deployment and hosted acceptance.
+- Verification status: focused tests pass; complete regression, isolated production-snapshot apply/replay, OCI builds/runtime and production readiness remain pending.
 
 ### 2026-12-12 · Final corrected candidate runtime acceptance (isolated; not deployed)
 
@@ -338,3 +355,9 @@
 ## 2026-12-07 — Native batch reconciliation
 
 - Reconciled the approved batch item, verified Human Review routing and protected download, and replayed reconciliation with zero extra work.
+
+### 2026-12-12 · Stage 9B.8 historical V3 dry-run (isolated snapshot; not applied)
+
+- Restored the established read-only OCI SSH path and confirmed the hosted release. Created a restricted six-database SQLite online-backup snapshot and ran the deployed V3 default dry-run only against that snapshot. All six database integrity checks passed; snapshot database hashes remained unchanged across dry-run. Seven Administrator source PDFs matched their canonical SHA-256 values; two expired Reviewer records remained content-free and excluded.
+- The result reconciles nine recorded attempts, 10,084 tokens and ₦13.39 with ₦0.00 additional inference expenditure. Seven Administrator changes were proposed; no production correction, inference, Drive operation or deployment occurred.
+- The generated plan is **not approval-ready**: source review found expected-outcome differences, and the plan omits original-extraction hashes while recording only a truncated release commit. See the private Stage 9B.8 review record; the digest and invoice evidence are intentionally not published.

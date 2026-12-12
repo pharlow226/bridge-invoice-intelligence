@@ -1,5 +1,27 @@
 # Implementation tracker
 
+### Stage 9B.8A — historical plan integrity correction (local candidate; 12 December 2026)
+
+- [x] Bind historical V3 plan schema version 2 to the full release commit identity (`SOURCE_COMMIT` in deployed containers; full Git resolution locally) and reject abbreviated, malformed, missing or incompatible identities.
+- [x] Hash the exact persisted `extraction_json` UTF-8 text per workspace/job/document; bind it into the immutable plan and recheck it during preflight and inside the per-workspace transaction before writes.
+- [x] Distinguish preserved historical original, current effective and proposed decisions/routes. Reject legacy schema version 1 plans before writes; preserve V2 history, source payloads and the existing discount supplement.
+- [x] Add focused adversarial coverage. Focused files: 31 passed. Complete regression and OCI/runtime gates are not yet verified.
+- [ ] Isolated production-snapshot dry-run/apply/replay and corrected candidate OCI/web/worker/readiness checks remain pending. No live production correction, push or deployment occurred. The rejected Stage 9B.8 digest is not approval.
+
+### Stage 9B.7 hosted production acceptance (12 December 2026)
+
+- GitHub `main` and deployed web/worker image tags are exactly `98dcd83815e201dad1d7d9a2999f0e48f0199b7f`; no second push or redeploy was performed.
+- Web and worker are healthy, both at zero restarts and no OOM. Recent logs contain no startup traceback, critical, permission, or database-lock markers. Worker heartbeat was 2.6 seconds old at inspection; all ten scheduled task statuses were `ok`.
+- The 80 application setting names in `.env.coolify.final` are present in both running containers. The live policy is `review`; the four shared sensitive values remain blank. Existing state volume is shared; web auth/reviewer and worker provider credential mounts remain scoped read-only.
+- Six production SQLite databases returned `integrity_check=ok` and zero foreign-key violations. Seven Administrator jobs retain extraction payloads; two Reviewer tombstones have no PDF bytes, extraction, supplements, or revalidation content. Seven V2 history rows and one discount supplement remain.
+- Usage ledger: nine settled attempts, 10,084 tokens, ₦13.39 total (Administrator ₦10.19; Reviewer ₦3.20; Gmail ₦8.74; portal ₦4.65); zero reserved, uncertain, unpriced or other open commitments. Active batches and queued/running operator requests are zero.
+- Authenticated read-only portal routes passed for both roles, including overview, invoices, expenditure, analytics, history, traces and CSV. Administrator invoice detail returned 200. Reviewer requests to three administrator-only routes returned 403; Reviewer state contained no Administrator records and reported two expired documents.
+- Public homepage, `/health`, privacy, terms and licence returned 200 over HTTPS. Both role workspaces were rendered at 390/768/1440 px: zero horizontal overflow and zero unexpected browser errors. Twelve blurred screenshots are stored in an ignored local private evidence directory.
+- Three scheduled Drive scans after deployment each naturally recorded one unchanged terminal-state skip and zero eligible downloads. `PROMPT_V2` remains referenced by the worker; there is no V3 selector or automatic historical correction.
+- No additional inference attempts, tokens or expenditure occurred. The pre-deployment backup remains intact with its recorded manifest SHA-256; it is retained as the recovery point. The original removed test container's exit cause remains unrecoverable, while the production-equivalent runtime reproduction passed without a code change.
+- Source code, local tests, image builds, runtime, and hosted acceptance are separately evidenced; full regression results (308) are local and apply to the deployed source hash. No additional manual migration was run.
+
+
 ## Stage 9B corrective implementation (12 December 2026)
 
 ### Final isolated runtime gate
@@ -8,7 +30,7 @@
 - Web routes and synthetic admin authentication passed. Web/worker health remained healthy for 302.3 seconds with ten distinct worker heartbeats and zero restarts; logs had no traceback/fatal/critical/exception markers. Six copied DBs passed before/after integrity checks; protected routed/history/supplement/usage counts stayed unchanged.
 - Earlier failed test container logs were already lost, so its precise exit cause cannot be asserted. Earlier test configuration differed from inspected production (read-only root and no auth-file mount); production-equivalent reproduction passed without source changes.
 - Final read-only production check passed: `f372530`, both services healthy/zero restarts/OOM, fresh worker heartbeat, ten `ok` tasks, six clean databases, nine routed jobs, 12 completed operator requests, one terminal batch, nine reported attempts, correctly scoped read-only mounts and blank shared sensitive environment keys. No redundant backup was required.
-- Runtime gate passes. Deployment, push, historical correction and live V3 compatibility remain unauthorized/pending.
+- Runtime gate passed. The exact candidate was subsequently pushed and hosted-accepted on 12 December 2026; see the Stage 9B.7 section above. Historical correction and live V3 compatibility remain pending separate authorization.
 
 ### Corrected OCI verification refresh
 
@@ -466,3 +488,10 @@ Recorded as the next post-freeze engineering milestone in [FUTURE_BRIDGE_LIFECYC
   - [x] **Source-Available Licensing Transition & Public `/license` Page (local commit `9acb639` directly on top of `bbbc3bc`):** Transitioned post-`bbbc3bc` commits to `Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0` (`LICENSE`, `pyproject.toml`), preserved verbatim historical MIT licence in `LICENSES/LICENSE-MIT-HISTORICAL.txt` (commits through `bbbc3bc60047ec74fb36dd3a155cf4a8bbc67733`), documented third-party dependency notices in `LICENSES/THIRD_PARTY_NOTICES.md`, added public `/license` route (`app/public/license.html`, `app/main.py`) verified character-for-character against `LICENSE`, added homepage `Source-Available Software` callout and consistent `Software Licence` footer links across `/`, `/privacy`, `/terms`, `/license`, and `/portal`, and expanded `tests/test_public_branding.py`.
   - [x] **Reviewer Workspace Expired Document Visibility & Retention UX (local candidate sequenced strictly on top of `9acb639` under `Source-Available Evaluation Licence v1.0`, `256` passing tests, `₦0.00`):** Excluded retention-expired Reviewer documents at the backend query/API level across `/portal/state`, analytics, queues, search/sort/pagination, and `/portal/report` CSV exports (both Drive-backed and non-Drive local workspaces); enforced `HTTP 404` on direct `/portal/documents/{id}`, `/pdf`, and `/traces/{ref}`; added non-sensitive `active_documents` / `expired_documents` counts, clear 24-hour empty state, and active `Expires at (WAT)` timestamps in Details while preserving `usage.sqlite` historical expenditure (`₦3.20`, `2` attempts), allowances, duplicate protection, and Administrator retention. Verified locally with **`256 passed`** pytest tests and local Chromium checks across `/`, `/privacy`, `/terms`, `/license`, and `/portal` at `390`, `768`, and `1440 px` (`0` errors, `0` overflow).
   - [ ] Authorize push & Coolify deployment of the sequenced source-available licensing + Reviewer Retention UX candidate, separately authorize controlled live Bridge v2 extraction & fresh Gmail/Drive rehearsals, publish final GitHub release, and restore formal feature freeze.
+
+
+### Stage 9B.8 — historical V3 dry-run (12 December 2026)
+
+- [x] Restore established read-only OCI access; verify the hosted release and create a restricted six-database SQLite online-backup snapshot. Six integrity checks passed; seven Administrator PDFs matched canonical hashes; two expired Reviewer tombstones remained content-free.
+- [x] Run the deployed V3 dry-run against the isolated snapshot. Seven Administrator records were evaluated; two expired Reviewer records were skipped; zero inference requests or additional expenditure occurred.
+- [ ] Approve or apply the generated plan. It is not approval-ready: the verified source outcomes differ from some expectations, the plan omits original extraction hashes, and it binds only a 12-character release commit prefix. No production correction was applied. Live V3 compatibility remains unverified. Private evidence is recorded in the ignored Stage 9B.8 checkpoint.

@@ -672,6 +672,7 @@ class InvoiceJobRepository:
         job_id: int,
         workspace: str,
         expected_sha256: str,
+        expected_extraction_sha256: str,
         expected_outcome_digest: str,
         validation_version: int,
         revalidated_at: int,
@@ -684,19 +685,12 @@ class InvoiceJobRepository:
 
         Never modifies invoice_jobs.extraction_json, original provider receipt, original
         processing timestamps, job_transitions, duplicate history, or original_decision.
-        Protects against concurrent modification between dry-run and apply via outcome digest CAS.
+        Protects document, exact extraction payload, and outcome with transaction-bound CAS.
         """
         new_dec_json = json.dumps(new_decision, sort_keys=True, allow_nan=False)
         evidence_json = json.dumps(evidence, sort_keys=True, allow_nan=False)
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            existing_rev = db.execute(
-                "SELECT id FROM revalidation_history WHERE idempotency_key=?",
-                (idempotency_key,),
-            ).fetchone()
-            if existing_rev is not None:
-                return int(existing_rev[0]), False
-
             job_row = db.execute(
                 "SELECT sha256, state, extraction_json FROM invoice_jobs WHERE id=?", (job_id,),
             ).fetchone()
@@ -706,6 +700,28 @@ class InvoiceJobRepository:
                 raise ValueError(f"Job #{job_id} content hash changed concurrently")
             if job_row[2] is None:
                 raise ValueError(f"Job #{job_id} has no retained extraction payload")
+            actual_extraction_sha256 = hashlib.sha256(job_row[2].encode("utf-8")).hexdigest()
+            if actual_extraction_sha256 != expected_extraction_sha256:
+                raise ValueError(f"Job #{job_id} extraction payload changed concurrently; re-run dry-run")
+            if int(validation_version) >= 3:
+                prior_v = db.execute(
+                    "SELECT evidence_json FROM revalidation_history WHERE job_id=? AND validation_version=?",
+                    (job_id, int(validation_version)),
+                ).fetchall()
+                for history_row in prior_v:
+                    try:
+                        prior_extraction_sha256 = json.loads(history_row[0]).get("extraction_sha256")
+                    except (TypeError, ValueError):
+                        prior_extraction_sha256 = None
+                    if prior_extraction_sha256 != expected_extraction_sha256:
+                        raise ValueError(f"Job #{job_id} original extraction differs from its prior V{validation_version} record")
+
+            existing_rev = db.execute(
+                "SELECT id FROM revalidation_history WHERE idempotency_key=?",
+                (idempotency_key,),
+            ).fetchone()
+            if existing_rev is not None:
+                return int(existing_rev[0]), False
 
             out_row = db.execute(
                 "SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (job_id,),
@@ -781,21 +797,13 @@ class InvoiceJobRepository:
                 job_id = int(item["job_id"])
                 workspace = str(item["workspace"])
                 expected_sha256 = str(item["expected_sha256"])
+                expected_extraction_sha256 = str(item["expected_extraction_sha256"])
                 expected_outcome_digest = str(item["expected_outcome_digest"])
                 validation_version = int(item["validation_version"])
                 new_decision = item["new_decision"]
                 evidence = item["evidence"]
                 idempotency_key = str(item["idempotency_key"])
                 supplement = item.get("supplement")
-
-                existing_rev = db.execute(
-                    "SELECT id FROM revalidation_history WHERE idempotency_key=?",
-                    (idempotency_key,),
-                ).fetchone()
-                if existing_rev is not None:
-                    already_current += 1
-                    skipped_current_jobs.append(job_id)
-                    continue
 
                 job_row = db.execute(
                     "SELECT sha256, state, extraction_json FROM invoice_jobs WHERE id=?",
@@ -807,6 +815,32 @@ class InvoiceJobRepository:
                     raise ValueError(f"Job #{job_id} content hash changed concurrently")
                 if job_row[2] is None:
                     raise ValueError(f"Job #{job_id} has no retained extraction payload")
+                actual_extraction_sha256 = hashlib.sha256(job_row[2].encode("utf-8")).hexdigest()
+                if actual_extraction_sha256 != expected_extraction_sha256:
+                    raise ValueError(f"Job #{job_id} extraction payload changed concurrently; re-run dry-run")
+                if validation_version >= 3:
+                    prior_v = db.execute(
+                        "SELECT evidence_json FROM revalidation_history WHERE job_id=? AND validation_version=?",
+                        (job_id, validation_version),
+                    ).fetchall()
+                    for history_row in prior_v:
+                        try:
+                            prior_extraction_sha256 = json.loads(history_row[0]).get("extraction_sha256")
+                        except (TypeError, ValueError):
+                            prior_extraction_sha256 = None
+                        if prior_extraction_sha256 != expected_extraction_sha256:
+                            raise ValueError(
+                                f"Job #{job_id} original extraction differs from its prior V{validation_version} record"
+                            )
+
+                existing_rev = db.execute(
+                    "SELECT id FROM revalidation_history WHERE idempotency_key=?",
+                    (idempotency_key,),
+                ).fetchone()
+                if existing_rev is not None:
+                    already_current += 1
+                    skipped_current_jobs.append(job_id)
+                    continue
 
                 out_row = db.execute(
                     "SELECT outcome_json FROM processing_outcomes WHERE job_id=?",

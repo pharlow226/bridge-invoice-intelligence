@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -44,7 +45,8 @@ from app.portal_analytics import WorkspaceAnalytics, read_db
 from app.runtime_settings import RuntimeSettings, flag
 from app.usage_ledger import UsageLedger
 
-PLAN_SCHEMA_VERSION = 1
+PLAN_SCHEMA_VERSION = 2
+RELEASE_COMMIT_PATTERN = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$", re.IGNORECASE)
 
 
 class PlanValidationError(ValueError):
@@ -66,22 +68,44 @@ def _decision_fingerprint(decision: dict) -> str:
 
 
 def _resolve_release_commit() -> str:
-    env_commit = (os.getenv("SOURCE_COMMIT") or "").strip()
-    if env_commit:
-        return env_commit[:12]
+    """Return the full immutable release commit, using Coolify metadata in containers.
+
+    Production containers do not contain `.git`; Coolify injects SOURCE_COMMIT at
+    runtime. Local development may resolve the full current commit from Git.
+    """
+    env_commit = os.getenv("SOURCE_COMMIT")
+    if env_commit is not None:
+        candidate = env_commit.strip()
+        if not RELEASE_COMMIT_PATTERN.fullmatch(candidate):
+            raise PlanValidationError("SOURCE_COMMIT must contain a full 40- or 64-character Git commit hash.")
+        return candidate.lower()
     try:
         out = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
+            ["git", "rev-parse", "--verify", "HEAD^{commit}"],
             cwd=Path(__file__).resolve().parents[1],
             stderr=subprocess.DEVNULL,
             text=True,
             timeout=3,
         ).strip()
-        if out:
-            return out
-    except Exception:
-        pass
-    return "unknown"
+        candidate = out.strip()
+        if RELEASE_COMMIT_PATTERN.fullmatch(candidate):
+            return candidate.lower()
+    except Exception as exc:
+        raise PlanValidationError("A full release commit identity is unavailable.") from exc
+    raise PlanValidationError("A full release commit identity is unavailable.")
+
+
+def _extraction_payload_sha256(raw_extraction: str | None) -> str | None:
+    """Hash the exact persisted SQLite TEXT representation encoded as UTF-8.
+
+    Do not parse or reserialize the JSON: insignificant whitespace and key order
+    are part of this immutable source payload's identity.
+    """
+    if raw_extraction is None:
+        return None
+    if not isinstance(raw_extraction, str):
+        raise PlanValidationError("Persisted extraction payload is not text.")
+    return hashlib.sha256(raw_extraction.encode("utf-8")).hexdigest()
 
 
 def compute_plan_digest(plan: dict) -> str:
@@ -244,6 +268,7 @@ def _evaluate_environment(
     extra_pdf_dirs: list[Path] | None,
 ) -> dict:
     """Read-only inspection of all workspaces producing the full deterministic revalidation plan."""
+    release_commit = _resolve_release_commit()
     zone = ZoneInfo(settings.timezone)
     now = clock()
     usage_path = root / "usage.sqlite"
@@ -320,12 +345,6 @@ def _evaluate_environment(
                     "SELECT sha256, state, extraction_json, request_id, cost_ngn FROM invoice_jobs WHERE id=?",
                     (jid,),
                 ).fetchone()
-                canonical_inventory.append({
-                    "role": role,
-                    "workspace": workspace,
-                    "job_id": jid,
-                    "sha256": job_meta["sha256"],
-                })
                 out_row = ro_db.execute(
                     "SELECT outcome_json FROM processing_outcomes WHERE job_id=?", (jid,),
                 ).fetchone()
@@ -343,15 +362,27 @@ def _evaluate_environment(
                 )
                 orig_receipt_cost = ((outcome or {}).get("receipt") or {}).get("cost_ngn")
 
-                if role == "reviewer" and _is_reviewer_expired(
+                retention_expired = role == "reviewer" and _is_reviewer_expired(
                     row, outcome, now, settings.retention_hours, enforce_reviewer_retention,
-                ):
+                )
+                extraction_sha256 = (
+                    None if retention_expired else _extraction_payload_sha256(job_meta["extraction_json"])
+                )
+                canonical_inventory.append({
+                    "role": role,
+                    "workspace": workspace,
+                    "job_id": jid,
+                    "sha256": job_meta["sha256"],
+                })
+
+                if retention_expired:
                     summary_counts["skipped_retention_expired"] += 1
                     invoice_reports.append({
                         "workspace": workspace,
                         "role": role,
                         "job_id": jid,
                         "sha256": job_meta["sha256"],
+                        "extraction_sha256": None,
                         "expected_outcome_digest": expected_outcome_digest,
                         "supplier": "Expired document",
                         "invoice_ref": None,
@@ -370,6 +401,9 @@ def _evaluate_environment(
                         "evidence": {"retention_expired": True},
                         "supplement_proposed": None,
                         "proposed_decision": None,
+                        "historical_original_decision": None,
+                        "current_decision": None,
+                        "current_decision_digest": None,
                         "proposed_decision_digest": None,
                         "idempotency_key": None,
                         "additional_ai_required": False,
@@ -378,6 +412,8 @@ def _evaluate_environment(
                     })
                     continue
 
+                previous_decision = (outcome or {}).get("decision") or {}
+                baseline_decision = (outcome or {}).get("original_decision") or previous_decision
                 if job_meta["extraction_json"] is None or outcome is None or "receipt" not in outcome:
                     summary_counts["skipped_no_extraction"] += 1
                     invoice_reports.append({
@@ -385,6 +421,7 @@ def _evaluate_environment(
                         "role": role,
                         "job_id": jid,
                         "sha256": job_meta["sha256"],
+                        "extraction_sha256": extraction_sha256,
                         "expected_outcome_digest": expected_outcome_digest,
                         "supplier": row.get("supplier_name"),
                         "invoice_ref": row.get("invoice_number"),
@@ -393,7 +430,8 @@ def _evaluate_environment(
                         "eligibility": "skipped_no_extraction",
                         "original_findings": [],
                         "proposed_findings": [],
-                        "original_destination": row.get("destination"),
+                        "original_destination": None,
+                        "current_destination": row.get("destination"),
                         "proposed_destination": row.get("destination"),
                         "routing_change_required": False,
                         "original_value": row.get("amount"),
@@ -403,6 +441,9 @@ def _evaluate_environment(
                         "evidence": {"no_extraction": True},
                         "supplement_proposed": None,
                         "proposed_decision": None,
+                        "historical_original_decision": None,
+                        "current_decision": previous_decision,
+                        "current_decision_digest": _decision_fingerprint(previous_decision),
                         "proposed_decision_digest": None,
                         "idempotency_key": None,
                         "additional_ai_required": False,
@@ -413,8 +454,6 @@ def _evaluate_environment(
 
                 summary_counts["eligible"] += 1
                 extraction = json.loads(job_meta["extraction_json"])
-                previous_decision = outcome.get("decision") or {}
-                baseline_decision = outcome.get("original_decision") or previous_decision
 
                 pdf_bytes: bytes | None = None
                 if role == "admin":
@@ -535,9 +574,10 @@ def _evaluate_environment(
                 if role == "admin":
                     admin_proposed_dest[jid] = new_decision.get("folder")
 
-                orig_dest = previous_decision.get("folder")
+                historical_original_dest = baseline_decision.get("folder")
+                current_dest = previous_decision.get("folder")
                 prop_dest = new_decision.get("folder")
-                routing_changed = orig_dest != prop_dest
+                routing_changed = current_dest != prop_dest
                 if routing_changed:
                     summary_counts["routing_changes_required"] += 1
 
@@ -557,11 +597,12 @@ def _evaluate_environment(
                 ).hexdigest()[:16]
                 dec_digest = _decision_fingerprint(new_decision)
                 idem_key = hashlib.sha256(
-                    f"{workspace}:{jid}:{job_meta['sha256']}:v{VALIDATION_VERSION}:{supp_digest}:{dec_digest}".encode("utf-8")
+                    f"{workspace}:{jid}:{job_meta['sha256']}:{extraction_sha256}:v{VALIDATION_VERSION}:{supp_digest}:{dec_digest}".encode("utf-8")
                 ).hexdigest()
 
                 evidence_payload = {
                     "sha256": job_meta["sha256"],
+                    "extraction_sha256": extraction_sha256,
                     "pdf_verified": pdf_bytes is not None,
                     "supplement_source": merged_supplement["source"] if merged_supplement else None,
                     "supplement_text": merged_supplement["supporting_text"] if merged_supplement else None,
@@ -575,6 +616,7 @@ def _evaluate_environment(
                     "role": role,
                     "job_id": jid,
                     "sha256": job_meta["sha256"],
+                    "extraction_sha256": extraction_sha256,
                     "expected_outcome_digest": expected_outcome_digest,
                     "supplier": extraction.get("supplier_name"),
                     "invoice_ref": extraction.get("invoice_number"),
@@ -582,11 +624,13 @@ def _evaluate_environment(
                     "original_processed_at_wat": _format_wat_ms(row.get("processed_at_ms"), zone),
                     "eligibility": "eligible",
                     "original_arithmetic": baseline_decision.get("arithmetic"),
+                    "current_arithmetic": previous_decision.get("arithmetic"),
                     "proposed_arithmetic": new_decision.get("arithmetic"),
                     "proposed_check_states": new_decision.get("check_states"),
                     "original_reason_codes": baseline_decision.get("reason_codes", []),
                     "proposed_reason_codes": new_decision.get("reason_codes", []),
                     "original_findings": baseline_decision.get("reasons", []),
+                    "current_findings": previous_decision.get("reasons", []),
                     "proposed_findings": new_decision.get("reasons", []),
                     "proposed_structured_findings": new_decision.get("findings", []),
                     "document_classification": new_decision.get("document_classification"),
@@ -595,7 +639,8 @@ def _evaluate_environment(
                     "payment_reference": new_decision.get("payment_reference"),
                     "payment_restriction": new_decision.get("payment_restriction"),
                     "review_priority": new_decision.get("review_priority"),
-                    "original_destination": orig_dest,
+                    "original_destination": historical_original_dest,
+                    "current_destination": current_dest,
                     "proposed_destination": prop_dest,
                     "routing_change_required": routing_changed,
                     "original_value": extraction.get("total"),
@@ -606,6 +651,9 @@ def _evaluate_environment(
                     "supplement_proposed": norm_supp,
                     "supplements_proposed": norm_supps_list,
                     "supplement_is_new": bool(new_supplements_to_save),
+                    "historical_original_decision": baseline_decision,
+                    "current_decision": previous_decision,
+                    "current_decision_digest": _decision_fingerprint(previous_decision),
                     "proposed_decision": new_decision,
                     "proposed_decision_digest": dec_digest,
                     "idempotency_key": idem_key,
@@ -637,7 +685,7 @@ def _evaluate_environment(
         "synthetic_policy": synthetic_policy(
             os.environ.get("INVOICE_SYNTHETIC_POLICY") or settings.synthetic_policy
         ),
-        "release_commit": _resolve_release_commit(),
+        "release_commit": release_commit,
         "created_at_utc": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
         "executed_at_wat": datetime.fromtimestamp(now, tz=zone).strftime("%d %b %Y, %I:%M:%S %p WAT"),
         "target_workspaces": target_workspaces,
@@ -720,6 +768,16 @@ def apply_reviewed_plan(
             f"Plan validation_version {plan.get('validation_version')!r} does not match engine version {VALIDATION_VERSION}"
         )
 
+    executing_release = _resolve_release_commit()
+    planned_release = plan.get("release_commit")
+    if not isinstance(planned_release, str) or not RELEASE_COMMIT_PATTERN.fullmatch(planned_release):
+        raise PlanValidationError("Reviewed plan is missing a valid full release commit identity.")
+    if planned_release.lower() != executing_release:
+        raise PlanValidationError(
+            "Reviewed plan release commit does not match the executing application release.",
+            reasons=[f"Plan release {planned_release.lower()} differs from executing release {executing_release}."],
+        )
+
     recorded_digest = str(plan.get("plan_digest") or "").strip().lower()
     computed_digest = compute_plan_digest(plan)
     if not recorded_digest or computed_digest != recorded_digest:
@@ -790,6 +848,9 @@ def apply_reviewed_plan(
     if set(live_by_key) != set(plan_by_key):
         preflight_errors.append("Invoice set mismatch between reviewed plan and live workspaces.")
 
+    if live.get("release_commit") != planned_release.lower():
+        preflight_errors.append("Executing release identity changed during read-only preflight.")
+
     per_ws_plan_items: dict[tuple[str, str], list[dict]] = {
         (ws["role"], ws["workspace"]): [] for ws in live["target_workspaces"]
     }
@@ -812,8 +873,30 @@ def apply_reviewed_plan(
                     f"({planned['eligibility']} -> {current['eligibility']})."
                 )
                 continue
-
+            planned_extraction_hash = planned.get("extraction_sha256")
+            if planned["eligibility"] == "eligible" and (
+                not isinstance(planned_extraction_hash, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", planned_extraction_hash)
+            ):
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: reviewed plan has a missing or malformed extraction payload hash."
+                )
+                continue
+            if current.get("extraction_sha256") != planned_extraction_hash:
+                preflight_errors.append(f"{role}:{workspace}#{jid}: extraction payload changed since dry-run.")
+                continue
             if planned["eligibility"] != "eligible" or not planned.get("changed"):
+                continue
+
+            current_decision_hash = planned.get("current_decision_digest")
+            if (
+                not isinstance(planned.get("current_decision"), dict)
+                or not isinstance(current_decision_hash, str)
+                or _decision_fingerprint(planned["current_decision"]) != current_decision_hash
+            ):
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: reviewed plan current decision is missing or malformed."
+                )
                 continue
 
             idem_key = planned.get("idempotency_key")
@@ -849,6 +932,7 @@ def apply_reviewed_plan(
                     "job_id": jid,
                     "workspace": workspace,
                     "expected_sha256": planned["sha256"],
+                    "expected_extraction_sha256": planned["extraction_sha256"],
                     "expected_outcome_digest": planned["expected_outcome_digest"],
                     "validation_version": VALIDATION_VERSION,
                     "new_decision": planned["proposed_decision"],
@@ -861,6 +945,12 @@ def apply_reviewed_plan(
                     "supplement": planned.get("supplement_proposed"),
                     "supplements": planned.get("supplements_proposed"),
                 })
+                continue
+
+            if current.get("current_decision_digest") != current_decision_hash:
+                preflight_errors.append(
+                    f"{role}:{workspace}#{jid}: current persisted decision changed since dry-run."
+                )
                 continue
 
             # Not yet applied: outcome digest, supplement, and proposed decision MUST match reviewed plan strictly.
@@ -889,6 +979,7 @@ def apply_reviewed_plan(
                 "job_id": jid,
                 "workspace": workspace,
                 "expected_sha256": planned["sha256"],
+                "expected_extraction_sha256": planned["extraction_sha256"],
                 "expected_outcome_digest": planned["expected_outcome_digest"],
                 "validation_version": VALIDATION_VERSION,
                 "new_decision": planned["proposed_decision"],
