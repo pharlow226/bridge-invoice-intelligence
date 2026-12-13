@@ -1,5 +1,6 @@
 """Atomic global and workspace expenditure safeguards and inference ledger."""
 
+import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -43,6 +44,29 @@ CREATE TABLE IF NOT EXISTS batch_charge_audit (
     recorded_at INTEGER NOT NULL,
     source TEXT NOT NULL CHECK(source IN ('batch_status','historical_batch_status'))
 );
+CREATE TABLE IF NOT EXISTS compatibility_runs (
+    run_id TEXT PRIMARY KEY,
+    stage TEXT NOT NULL UNIQUE,
+    workspace TEXT NOT NULL,
+    account TEXT NOT NULL,
+    fixture_id TEXT NOT NULL,
+    fixture_sha256 TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    model TEXT NOT NULL,
+    job_id INTEGER,
+    attempt TEXT UNIQUE,
+    reservation_minor INTEGER NOT NULL CHECK(reservation_minor > 0),
+    state TEXT NOT NULL CHECK(state IN ('running','uncertain','completed','failed')),
+    gate_active INTEGER NOT NULL CHECK(gate_active IN (0,1)),
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    guest_key_id TEXT,
+    guest_key_revoked INTEGER NOT NULL DEFAULT 0 CHECK(guest_key_revoked IN (0,1)),
+    request_id TEXT,
+    result_json TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_compatibility_run
+ON compatibility_runs(gate_active) WHERE gate_active=1;
 """
 
 PLATFORM_CAPACITY_MESSAGE = (
@@ -137,9 +161,15 @@ class UsageLedger:
                     ("response_model", "TEXT"),
                     ("estimated_cost", "INTEGER"),
                     ("settled_at", "INTEGER"),
+                    ("compatibility_run_id", "TEXT"),
                 ):
                     if name not in columns:
                         db.execute(f"ALTER TABLE usage_attempts ADD COLUMN {name} {definition}")
+                compatibility_columns = {row["name"] for row in db.execute("PRAGMA table_info(compatibility_runs)")}
+                if compatibility_columns and "guest_key_id" not in compatibility_columns:
+                    db.execute("ALTER TABLE compatibility_runs ADD COLUMN guest_key_id TEXT")
+                if compatibility_columns and "guest_key_revoked" not in compatibility_columns:
+                    db.execute("ALTER TABLE compatibility_runs ADD COLUMN guest_key_revoked INTEGER NOT NULL DEFAULT 0")
                 db.execute(
                     "CREATE INDEX IF NOT EXISTS usage_attempts_admission "
                     "ON usage_attempts(state,role,workspace,day)"
@@ -169,6 +199,138 @@ class UsageLedger:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("UPDATE demo_control SET paused=? WHERE id=1", (int(paused),))
+
+    @staticmethod
+    def _assert_compatibility_gate(db, gate_id=None):
+        active = db.execute("SELECT run_id FROM compatibility_runs WHERE gate_active=1").fetchone()
+        if active and active[0] != gate_id:
+            raise AdmissionDenied(
+                "COMPATIBILITY_RUN_ACTIVE", "Platform inference is held for an operator compatibility run",
+                scope="global", reason_code="COMPATIBILITY_RUN_ACTIVE",
+            )
+        if gate_id is not None:
+            owned = db.execute(
+                "SELECT 1 FROM compatibility_runs WHERE run_id=? AND gate_active=1 AND state='running'",
+                (gate_id,),
+            ).fetchone()
+            if not owned:
+                raise AdmissionDenied(
+                    "COMPATIBILITY_RUN_NOT_ACTIVE", "Operator compatibility admission is not active",
+                    scope="global", reason_code="COMPATIBILITY_RUN_NOT_ACTIVE",
+                )
+
+    def begin_compatibility_run(self, *, run_id, stage, workspace, account, fixture_id, fixture_sha256,
+                                prompt_version, model, reservation_minor):
+        """Acquire the durable global inference gate before preparing one operator-only run."""
+        if (not all(isinstance(value, str) and value.strip() for value in
+                    (run_id, stage, workspace, account, fixture_id, fixture_sha256, prompt_version, model))
+                or len(fixture_sha256) != 64 or type(reservation_minor) is not int or reservation_minor <= 0):
+            raise ValueError("Compatibility run provenance and a positive reservation are required")
+        now = int(self.clock())
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT state FROM compatibility_runs WHERE stage=?", (stage,)).fetchone()
+            if existing:
+                raise ValueError("This compatibility stage already exists; replay is blocked")
+            active = db.execute("SELECT run_id FROM compatibility_runs WHERE gate_active=1").fetchone()
+            if active:
+                raise AdmissionDenied(
+                    "COMPATIBILITY_RUN_ACTIVE", "Another operator compatibility run owns the platform gate",
+                    scope="global", reason_code="COMPATIBILITY_RUN_ACTIVE",
+                )
+            unresolved = db.execute(
+                "SELECT 1 FROM usage_attempts WHERE state IN ('reserved','uncertain','unpriced') LIMIT 1"
+            ).fetchone()
+            if unresolved:
+                raise AdmissionDenied(
+                    "UNRESOLVED_COMMITMENT", "Inference is held until existing billing commitments are reconciled",
+                    scope="global", reason_code="UNRESOLVED_COMMITMENT",
+                )
+            db.execute("""INSERT INTO compatibility_runs
+                (run_id,stage,workspace,account,fixture_id,fixture_sha256,prompt_version,model,
+                 reservation_minor,state,gate_active,started_at)
+                VALUES (?,?,?,?,?,?,?,?,?,'running',1,?)""",
+                (run_id, stage, workspace, account, fixture_id, fixture_sha256, prompt_version, model,
+                 reservation_minor, now))
+        return run_id
+
+    def bind_compatibility_job(self, run_id, *, job_id, attempt):
+        if type(job_id) is not int or job_id < 0 or not isinstance(attempt, str) or not attempt:
+            raise ValueError("Compatibility job and attempt identity are invalid")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            updated = db.execute("""UPDATE compatibility_runs SET job_id=?,attempt=?
+                WHERE run_id=? AND gate_active=1 AND state='running' AND job_id IS NULL AND attempt IS NULL""",
+                (job_id, attempt, run_id)).rowcount
+            if updated != 1:
+                raise ValueError("Compatibility run identity is already bound or no longer active")
+
+    def bind_compatibility_guest_key(self, run_id, key_id):
+        if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
+            raise ValueError("Compatibility guest key identity is invalid")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            updated = db.execute("""UPDATE compatibility_runs SET guest_key_id=?
+                WHERE run_id=? AND gate_active=1 AND state='running' AND guest_key_id IS NULL""",
+                (key_id, run_id)).rowcount
+            if updated != 1:
+                raise ValueError("Compatibility guest key identity is already bound or run is inactive")
+
+    def note_compatibility_guest_key_revoked(self, run_id):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            return db.execute("""UPDATE compatibility_runs SET guest_key_revoked=1
+                WHERE run_id=? AND guest_key_id IS NOT NULL""", (run_id,)).rowcount == 1
+
+    def compatibility_run(self, run_id):
+        with closing(self.connect()) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute("SELECT * FROM compatibility_runs WHERE run_id=?", (run_id,)).fetchone()
+            return dict(row) if row else None
+
+    def compatibility_run_for_stage(self, stage):
+        with closing(self.connect()) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute("SELECT * FROM compatibility_runs WHERE stage=?", (stage,)).fetchone()
+            return dict(row) if row else None
+
+    def compatibility_attempt_state(self, run_id):
+        with closing(self.connect()) as db:
+            row = db.execute("""SELECT a.state,a.reported,a.estimated_cost,a.request_id,a.input_tokens,
+                a.output_tokens,a.total_tokens FROM usage_attempts a
+                WHERE a.compatibility_run_id=?""", (run_id,)).fetchone()
+            return dict(row) if row else None
+
+    def mark_compatibility_uncertain(self, run_id):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            return db.execute("""UPDATE compatibility_runs SET state='uncertain'
+                WHERE run_id=? AND gate_active=1 AND state IN ('running','uncertain')""", (run_id,)).rowcount == 1
+
+    def finish_compatibility_run(self, run_id, *, state, result=None, request_id=None):
+        """Release the global gate only after the run has no unsettled ledger attempt."""
+        if state not in {"completed", "failed"}:
+            raise ValueError("Compatibility run must finish as completed or failed")
+        now = int(self.clock())
+        encoded = json.dumps(result, sort_keys=True, allow_nan=False) if result is not None else None
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT state,gate_active FROM compatibility_runs WHERE run_id=?", (run_id,)).fetchone()
+            if row is None:
+                raise ValueError("Unknown compatibility run")
+            unsettled = db.execute("""SELECT 1 FROM usage_attempts
+                WHERE compatibility_run_id=? AND state IN ('reserved','uncertain','unpriced') LIMIT 1""",
+                (run_id,)).fetchone()
+            if unsettled:
+                db.execute("UPDATE compatibility_runs SET state='uncertain' WHERE run_id=?", (run_id,))
+                return False
+            attempt = db.execute("SELECT state FROM usage_attempts WHERE compatibility_run_id=?", (run_id,)).fetchone()
+            if state == "completed" and (attempt is None or attempt[0] not in {"reported", "reconciled"}):
+                raise ValueError("A compatibility run cannot complete without settled usage")
+            db.execute("""UPDATE compatibility_runs SET state=?,gate_active=0,finished_at=?,
+                request_id=COALESCE(?,request_id),result_json=COALESCE(?,result_json) WHERE run_id=?""",
+                (state, now, request_id, encoded, run_id))
+            return True
 
     def _scope_metrics(self, db, today, month, *, role=None, workspace=None, account=None):
         clauses = ["state!='released'"]
@@ -257,7 +419,8 @@ class UsageLedger:
             raise ValueError("Administrator attempt requires admin role")
         return role
 
-    def _check_admission_locked(self, db, today, month, *, role, workspace, mode, count=1):
+    def _check_admission_locked(self, db, today, month, *, role, workspace, mode, count=1,
+                                reservation_kobo=None):
         settings = self.settings
         if role == "reviewer":
             if (not settings.enabled or not settings.live_inference
@@ -284,6 +447,11 @@ class UsageLedger:
             ws_daily_quota = settings.daily_files
             role_max_conc = settings.max_concurrent
             reserve_kobo = settings.demo_reserve_kobo
+
+        if reservation_kobo is not None:
+            if type(reservation_kobo) is not int or reservation_kobo <= 0:
+                raise ValueError("Reservation must be a positive integer number of kobo")
+            reserve_kobo = reservation_kobo
 
         if ws_m["documents_today"] + count > ws_daily_quota:
             if role == "admin":
@@ -347,7 +515,8 @@ class UsageLedger:
             )
         return None
 
-    def check_admission(self, *, workspace, role, mode, job=None, count=1):
+    def check_admission(self, *, workspace, role, mode, job=None, count=1, gate_id=None,
+                        reservation_kobo=None):
         """Read-only admission preflight to avoid wasted external work when already blocked."""
         if role not in {"admin", "reviewer"} or mode not in {"direct", "batch"}:
             raise ValueError("Invalid admission scope")
@@ -358,6 +527,7 @@ class UsageLedger:
         month = today[:7]
         with closing(self.connect()) as db:
             db.execute("BEGIN")
+            self._assert_compatibility_gate(db, gate_id)
             if job is not None and db.execute(
                 "SELECT 1 FROM usage_attempts WHERE workspace=? AND job=? AND state!='released'",
                 (workspace, job),
@@ -367,14 +537,16 @@ class UsageLedger:
                     scope="workspace", reason_code="DUPLICATE_ATTEMPT",
                 )
             return self._check_admission_locked(db, today, month, role=role, workspace=workspace,
-                                                mode=mode, count=count)
+                                                mode=mode, count=count,
+                                                reservation_kobo=reservation_kobo)
 
     def _insert_reservation(self, db, *, attempt, workspace, account, job, model, source, mode,
-                            day, timestamp, reserve_kobo, role):
+                            day, timestamp, reserve_kobo, role, compatibility_run_id=None):
         updated = db.execute("""
             INSERT INTO usage_attempts
-                (attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,role)
-            VALUES (?,?,?,?,?,?,?,?,?,'reserved',?,?)
+                (attempt,workspace,account,job,model,source,mode,day,created_at,state,estimate,role,
+                 compatibility_run_id)
+            VALUES (?,?,?,?,?,?,?,?,?,'reserved',?,?,?)
             ON CONFLICT(attempt) DO UPDATE SET
                 workspace=excluded.workspace, account=excluded.account, job=excluded.job,
                 model=excluded.model, source=excluded.source, mode=excluded.mode,
@@ -382,26 +554,34 @@ class UsageLedger:
                 estimate=excluded.estimate, role=excluded.role,
                 reported=NULL, reconciled=NULL, estimated_cost=NULL,
                 request_id=NULL, batch_id=NULL, input_tokens=NULL, output_tokens=NULL,
-                total_tokens=NULL, latency_ms=NULL, response_model=NULL, settled_at=NULL
+                total_tokens=NULL, latency_ms=NULL, response_model=NULL, settled_at=NULL,
+                compatibility_run_id=excluded.compatibility_run_id
             WHERE usage_attempts.state='released'
-        """, (attempt, workspace, account, job, model, source, mode, day, timestamp, reserve_kobo, role)).rowcount
+        """, (attempt, workspace, account, job, model, source, mode, day, timestamp, reserve_kobo, role,
+              compatibility_run_id)).rowcount
         if updated != 1:
             raise AdmissionDenied("DUPLICATE_ATTEMPT", "This invoice already has an inference attempt",
                                   scope="workspace", reason_code="DUPLICATE_ATTEMPT")
 
-    def reserve(self, *, attempt, workspace, account, job, model, source, mode, role=None):
+    def reserve(self, *, attempt, workspace, account, job, model, source, mode, role=None, gate_id=None,
+                compatibility_run_id=None, reservation_kobo=None):
         if mode not in {"direct", "batch"} or source not in {"portal", "drive", "gmail"}:
             raise ValueError("Invalid inference provenance")
         if not attempt or not workspace or not account or type(job) is not int or job < 0:
             raise ValueError("Valid attempt, workspace, account and canonical job are required")
         resolved_role = self._resolve_role(attempt, role)
-        reserve_kobo = (self.settings.admin_reserve_kobo if resolved_role == "admin"
-                        else self.settings.demo_reserve_kobo)
+        reserve_kobo = ((self.settings.admin_reserve_kobo if resolved_role == "admin"
+                         else self.settings.demo_reserve_kobo) if reservation_kobo is None else reservation_kobo)
+        if type(reserve_kobo) is not int or reserve_kobo <= 0:
+            raise ValueError("Reservation must be a positive integer number of kobo")
+        if compatibility_run_id is not None and compatibility_run_id != gate_id:
+            raise ValueError("Compatibility reservation must own the active inference gate")
         timestamp = int(self.clock())
         today = self.day(timestamp)
         month = today[:7]
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._assert_compatibility_gate(db, gate_id)
             if resolved_role == "reviewer":
                 if (not self.settings.enabled or not self.settings.live_inference
                         or (mode == "batch" and not self.settings.batch_enabled)
@@ -422,13 +602,15 @@ class UsageLedger:
                     scope="workspace", reason_code="DUPLICATE_ATTEMPT",
                 )
             denial = self._check_admission_locked(db, today, month, role=resolved_role,
-                                                  workspace=workspace, mode=mode, count=1)
+                                                  workspace=workspace, mode=mode, count=1,
+                                                  reservation_kobo=reserve_kobo)
             if denial is not None:
                 raise denial
             self._insert_reservation(
                 db, attempt=attempt, workspace=workspace, account=account, job=job,
                 model=model, source=source, mode=mode, day=today, timestamp=timestamp,
                 reserve_kobo=reserve_kobo, role=resolved_role,
+                compatibility_run_id=compatibility_run_id,
             )
 
     def reserve_admin(self, *, attempt, workspace, account, job, model, source, mode):
@@ -463,6 +645,7 @@ class UsageLedger:
         month = today[:7]
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._assert_compatibility_gate(db, None)
             if role == "reviewer":
                 if (not self.settings.enabled or not self.settings.live_inference
                         or not self.settings.batch_enabled

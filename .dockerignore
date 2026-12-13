@@ -18,3 +18,6 @@ evaluation/demo/**
 !evaluation/metadata/
 evaluation/metadata/**
 !evaluation/metadata/cases.json
+!evaluation/practice/
+!evaluation/practice/documents/
+!evaluation/practice/documents/invoice-016.pdf

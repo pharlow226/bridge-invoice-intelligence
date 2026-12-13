@@ -30,7 +30,8 @@
   },
   "expected_folder": "04_Human_Review",
   "expected_reason_codes": [
-    "ARITHMETIC_MISMATCH"
+    "ARITHMETIC_MISMATCH",
+    "SYNTHETIC_DOCUMENT"
   ],
   "expected_total_difference": "2000.00",
   "sha256": "f195cb06862416e137094037e05f1998f2ce79811fd75bb46e4e6c970ef77e69"

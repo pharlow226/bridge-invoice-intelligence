@@ -1,6 +1,6 @@
 # Historical Zero-Inference Revalidation Runbook
 
-**Document status:** Operator-only runbook (**11 December 2026; V2 production instructions and V3 local-candidate appendix**)
+**Document status:** Operator-only runbook (**updated 13 December 2026; historical V2 record plus deployed V3 schema v2 procedure**)
 **Target module:** `app/historical_revalidation.py`  
 **Provider cost:** **`₦0.00`** (`0` Bridge API calls; strictly deterministic local/SQLite execution)  
 **Scope:** Revalidates canonical historical invoices across Administrator (`drive-state.sqlite`) and Reviewer (`jobs.sqlite`) workspaces using existing `extraction_json`, SHA-256-verified canonical PDF bytes (Option A discount supplement and `NOT_PAYABLE_MARKING` verification), and read-only `usage.sqlite` ledger costs.
@@ -28,7 +28,9 @@ Before running `--apply` against production `/data`:
 
 ---
 
-## 2. Exact Operator Execution Sequence (Verified CLI Commands)
+## 2. Historical V2 Operator Execution Sequence (Verified CLI Commands)
+
+This section records the already-completed V2 correction procedure and its historical plan contract. Do not reuse its schema/version assertions or digest for the current V3 plan. The current deployed V3 plan contract and approval boundary are recorded in the Stage 9B appendix below.
 
 All commands below match `app/historical_revalidation.py` verbatim and have been verified against isolated test databases. Run inside the deployed worker container (or an isolated local copy of `/data` first).
 
@@ -128,7 +130,7 @@ docker exec -i <worker-container> rm -f /tmp/reval-plan.json
 - **Mandatory idempotent replay outcome:** `overall_status = "already_current"`, `applied = 0`, `already_current = 7`, `supplements_recorded = 0`, `revalidation_history = 7` (`0` duplicates), `extraction_supplements = 1` (`0` duplicates).
 - **Post-apply verification & cleanup:** `usage.sqlite` byte-identical (`9` attempts, `10,084` tokens, `₦13.39`), `extraction_json` byte-identical across all 7 admin jobs, `6/6` SQLite DBs `PRAGMA integrity_check = ok`, live HTTPS APIs verified (Revalo `6/6` passed & `₦0.87`, Tavren `+₦1,500.00` VAT diff, Zaveli `+₦2,140.00` VAT diff, Gmail Review `₦457,590.00` with `0` unavailable, not double-counted), and `/tmp/reval-plan.json` securely removed.
 
-## Stage 9B V3 Local Candidate (Not Deployed)
+## Stage 9B V3 Procedure (corrective release deployed; Stage 9B.9 correction applied)
 
 ### Stage 9B.8A plan integrity correction (12 December 2026)
 
@@ -138,7 +140,7 @@ Plan schema version 2 binds the exact release identity and each eligible job's o
 
 Plan invoice fields distinguish `historical_original_decision` (preserved pre-V2 decision), `current_decision` and `current_decision_digest` (persisted effective state), and `proposed_decision`. Corresponding `original_*`, `current_*` and `proposed_*` result fields follow those meanings. Routing-change detection compares current effective routing with proposed routing. Existing V2 history and original extraction bytes are preserved.
 
-The rejected Stage 9B.8 V3 plan is schema version 1 and lacks both required bindings. Schema version 2 rejects it before writes even if its old digest is supplied. Historical V2 records remain readable and unchanged; no old digest is treated as approval of a regenerated plan. The rejected digest and its audit details remain in private records. No production correction has been authorized or applied. This candidate still requires a new isolated production-snapshot plan after its release is deployed and accepted; an isolated test plan is never a production approval plan.
+The rejected Stage 9B.8 V3 plan is schema version 1 and lacks both required bindings. Schema version 2 rejects it before writes even if its old digest is supplied. Historical V2 records remain readable and unchanged; no old digest is treated as approval of a regenerated plan. The rejected digest and its audit details remain in private records. At the 8A checkpoint, the candidate still required deployment and a fresh production-snapshot plan; that gate is now complete as recorded below. The isolated test plan is never a production approval plan.
 
 ### Required apply preflight additions
 
@@ -150,4 +152,15 @@ Do not apply the rejected Stage 9B.8 digest. Generate a fresh exact plan only fr
 
 The local candidate `68911ff` uses `VALIDATION_VERSION = 3` and adds hash-bound V3 evidence supplements while retaining the V2 discount supplement independently. It does not add a Bridge V3 activation switch: the worker still constructs the provider client with `PROMPT_V2`, and startup does not apply historical plans. V3 evidence is derived from existing canonical PDF bytes only during an explicitly invoked local historical dry run. The verified Zaveli PDF prints VAT `₦8,025.00` and a levy `₦2,140.00`; the local V3 supplement reconciles those components to extracted tax `₦10,165.00` and the printed total. This does not claim legal tax treatment. The production V2 result remains historically recorded until any separately authorized V3 plan is reviewed and applied.
 
-Before future production use, deploy the reviewed candidate and inspect its generated plan. Require `plan_schema_version == 1`, `validation_version == 3`, the expected synthetic policy, canonical inventory and hashes, supplement kinds and outcomes, no unapproved routing changes, zero Bridge calls, and zero additional expenditure. Apply only a separately approved exact plan digest. Do not substitute a V3 plan into the V2 production procedure above. Hosted compatibility, production readiness, fresh backup, V3 plan review, and any V3 application remain pending.
+Historical at Stage 9B.8B: the fresh schema v2 / validation v3 production plan bound the complete release identity, per-record canonical PDF and original extraction hashes, workspace/job identity, current and proposed decisions, verified supplement provenance, retention eligibility, inventory and financial invariants. That exact plan was later explicitly approved and applied under Stage 9B.9 after a fresh WAL-safe backup and unchanged-input preflight. Seven eligible Administrator updates, seven V3 evidence supplements and one internal routing change were applied; two expired Reviewer tombstones remained excluded. The plan made zero Bridge calls and incurred no additional inference. Do not reuse rejected or isolated-test digests. Live provider compatibility and PROMPT_V3 activation remain pending separate authorization.
+
+
+## Stage 9B.9 production correction record (13 December 2026)
+
+The exact digest-approved schema v2 plan was applied to the production release after a fresh restricted WAL-safe backup and successful full-input preflight. Seven eligible Administrator records were updated, seven V3 history rows and seven verified evidence supplements were recorded, existing V2 history and the verified discount supplement were preserved, and two expired Reviewer tombstones remained excluded. One internal route changed; the CLI did not move a physical Drive file. Six databases passed integrity and foreign-key checks. Exact-plan replay returned already_current without duplicate writes or additional inference. The plan digest, source evidence and backup location are retained only in private project records. The operation is atomic per workspace database; it does not provide cross-database distributed atomicity. Authenticated hosted UI verification and live V3 provider compatibility remain separate checks.
+
+## Stage 9C combined-candidate planner correction (13 December 2026)
+
+The dry-run planner supports an additional version 2 discount-evidence case. If the persisted decision marks `discount_matches` as `uncheckable`, the extraction contains discount terms, and the canonical PDF bytes are available and hash-verified, the planner may propose a separate deterministic PDF supplement. It requires the parsed PDF and extraction to agree on discount total, item count, amount, kind, application, and percentage rate. A failed check, conflicting value, unsupported or missing term, or absent original PDF does not produce a supplement. The original extraction and provider receipt remain unchanged. This zero-inference path is covered by `test_historical_revalidation_plans_verified_v2_pre_tax_discount`.
+
+On 13 December 2026, the isolated fresh six-database snapshot produced a hash-bound plan for 12 canonical records: 10 Administrator records and two retention-expired Reviewer tombstones. It proposed no routing changes, preserved the expired tombstones, and recorded zero additional inference expenditure. Kestrel's original PDF supplied an explicit 10% pre-tax discount; the isolated plan passed all six arithmetic checks and retained Human Review because the document is synthetic. The plan was not applied. Its digest and invoice-level material remain in the ignored private interview folder. The candidate is now committed locally and the isolated plan was regenerated against that candidate release identity. Its digest and invoice-level material remain private. Regenerate if the candidate commit changes or before applying against a different runtime release. This result does not authorize a production write.

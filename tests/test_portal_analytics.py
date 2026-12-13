@@ -147,7 +147,6 @@ def test_canonical_inventory_matches_production_shape_in_both_workspaces(tmp_pat
                 job, _ = personal.register_document("portal", f"reviewer-{number}-{i}", "1", content,
                                                     filename=f"reviewer-{number}.pdf")
             route(personal, job, "03_Processed", "25", "NGN")
-
         with patch("app.bridge_client.BridgeClient.complete", side_effect=AssertionError("No inference")):
             for client, expected, uploads in ((admin, [4, 3, 2, 1], 6), (reviewer, [2, 1], 6)):
                 rows = client.get("/portal/state").json()
@@ -156,6 +155,7 @@ def test_canonical_inventory_matches_production_shape_in_both_workspaces(tmp_pat
                 assert [row["job_id"] for row in client.get("/portal/state?offset=1").json()["records"]] == expected[1:]
                 assert [row["job_id"] for row in client.get("/portal/analytics/invoices").json()["records"]] == expected
                 assert [int(row["Job"]) for row in csv.DictReader(io.StringIO(client.get("/portal/report").text))] == expected
+                report_rows = list(csv.DictReader(io.StringIO(client.get("/portal/report").text)))
                 assert len(client.get("/portal/uploads/history").json()["records"]) == uploads
             assert admin.get("/portal/state?source=portal&q=original").json()["total"] == 1
             assert admin.get("/portal/state?source=portal&q=alternate").json()["total"] == 0
@@ -174,6 +174,48 @@ def test_canonical_inventory_matches_production_shape_in_both_workspaces(tmp_pat
             assert reviewer.get("/portal/duplicates?category=recheck").json()["records"] == []
             assert len(reviewer.get("/portal/duplicates?category=duplicate").json()["records"]) == 4
             assert admin.get("/portal/admin/usage").json()["totals"]["known_requests"] == 0
+
+
+def test_review_context_and_csv_are_workspace_scoped(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_SHARED_DRIVE_QUEUE", "true")
+    monkeypatch.setenv("DRIVE_STATE_FILE", str(tmp_path / "drive.json"))
+    app = create_portal(tmp_path)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as admin, TestClient(app, base_url=LOCAL_ORIGIN) as reviewer:
+        admin_scope = session(app, admin, "admin-context", "admin")
+        reviewer_scope = session(app, reviewer, "reviewer-context")
+        for client, scope, filename, label in (
+            (admin, admin_scope, "admin-synthetic.pdf", "Administrator synthetic finding"),
+            (reviewer, reviewer_scope, "reviewer-synthetic.pdf", "Reviewer synthetic finding"),
+        ):
+            path = (tmp_path / "drive.sqlite" if scope["role"] == "admin"
+                    else tmp_path / scope["workspace"] / "jobs.sqlite")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            repo = InvoiceJobRepository(path)
+            job, _ = repo.register_document("portal", filename, "1", filename.encode(), filename=filename)
+            fence = repo.claim(job, "fixture", 100, 60)
+            assert repo.start_submission(job, "fixture", fence, 101)
+            extraction = {"supplier_name": "Fixture supplier", "invoice_number": filename,
+                          "currency": "NGN", "subtotal": "100", "tax": "7.5", "tax_rate": "7.5%", "total": "107.5"}
+            assert repo.record_extraction(job, "fixture", fence, 102, extraction, outcome={
+                "receipt": {"extraction": extraction}, "decision": {
+                    "folder": "04_Human_Review", "document_classification": "SYNTHETIC",
+                    "reason_codes": ["SYNTHETIC_DOCUMENT"],
+                    "findings": [{"code": "SYNTHETIC_DOCUMENT_CLASSIFICATION", "label": label}],
+                    "check_states": {"total_matches": "passed"},
+                },
+            })
+            assert repo.mark_routed(job)
+            state_row = client.get("/portal/state", params={"q": filename}).json()["records"][0]
+            assert state_row["financial_validation"] == "Passed"
+            assert state_row["document_classification_label"] == "Synthetic"
+            assert state_row["review_reasons"] == ["The active synthetic document safety policy requires Human Review.", label]
+            csv_row = next(row for row in csv.DictReader(io.StringIO(client.get("/portal/report").text))
+                           if row["Filename"] == filename)
+            assert csv_row["Processing status"] == "Needs Review"
+            assert csv_row["Financial validation"] == "Passed"
+            assert csv_row["Reason for review"] == "The active synthetic document safety policy requires Human Review.; " + label
+        assert admin.get("/portal/state", params={"q": "reviewer-synthetic.pdf"}).json()["records"] == []
+        assert reviewer.get("/portal/state", params={"q": "admin-synthetic.pdf"}).json()["records"] == []
 
 
 def test_reviewer_discovery_pagination_and_isolation(tmp_path):

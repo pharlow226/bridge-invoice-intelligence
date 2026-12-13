@@ -2,6 +2,7 @@
 
 import os
 import json
+import re
 from dataclasses import dataclass, field, replace
 from zoneinfo import ZoneInfo
 
@@ -56,6 +57,7 @@ class RuntimeSettings:
     retry_minutes: int = 30
     admin_admission: str = "demo"
     synthetic_policy: str = "review"
+    admin_demo_synthetic_sha256_allowlist: frozenset[str] = frozenset()
     global_daily_kobo: int = 10000
     global_monthly_kobo: int = 100000
     global_max_concurrent: int = 1
@@ -120,6 +122,10 @@ class RuntimeSettings:
             raise ValueError("ADMIN_INVOICE_ADMISSION must be demo or authorized")
         raw_synthetic = (env.get("INVOICE_SYNTHETIC_POLICY") or "review").strip().lower()
         synthetic = raw_synthetic if raw_synthetic in {"review", "allow_demo"} else "review"
+        raw_demo_hashes = env.get("ADMIN_DEMO_SYNTHETIC_SHA256_ALLOWLIST") or ""
+        demo_hashes = frozenset(value.strip().lower() for value in raw_demo_hashes.split(",") if value.strip())
+        if len(demo_hashes) > 100 or any(not re.fullmatch(r"[a-f0-9]{64}", value) for value in demo_hashes):
+            raise ValueError("ADMIN_DEMO_SYNTHETIC_SHA256_ALLOWLIST must contain at most 100 SHA-256 digests")
         global_daily = integer(env, "GLOBAL_DAILY_BUDGET_NGN", 100, 1, 100000)
         global_monthly = integer(env, "GLOBAL_MONTHLY_BUDGET_NGN", 1000, global_daily, 1000000)
         global_concurrent = integer(env, "GLOBAL_MAX_CONCURRENT_JOBS", 1, 1, 100)
@@ -132,6 +138,7 @@ class RuntimeSettings:
         return cls(
             admin_admission=admission,
             synthetic_policy=synthetic,
+            admin_demo_synthetic_sha256_allowlist=demo_hashes,
             global_daily_kobo=global_daily * 100,
             global_monthly_kobo=global_monthly * 100,
             global_max_concurrent=global_concurrent,

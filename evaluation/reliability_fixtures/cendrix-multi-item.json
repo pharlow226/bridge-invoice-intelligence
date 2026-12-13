@@ -40,7 +40,7 @@
     "review_required": false,
     "review_reasons": []
   },
-  "expected_folder": "03_Processed",
-  "expected_reason_codes": [],
+  "expected_folder": "04_Human_Review",
+  "expected_reason_codes": ["SYNTHETIC_DOCUMENT"],
   "sha256": "3bfcea7e5dd94e004f718244288e09d6f1e679bea460b6a5b3c6c1cb5cdbe744"
 }

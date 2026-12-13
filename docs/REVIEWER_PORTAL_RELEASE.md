@@ -1,5 +1,9 @@
 # Reviewer portal and release controls
 
+## Stage 9B.9B hosted visual acceptance — closed 13 December 2026
+
+Authenticated Reviewer screenshots were captured locally at 390, 768 and 1440 px. The overview, empty active-invoice state, scoped expenditure, analytics and Under the Hood views rendered without sampled page-level horizontal overflow. The overview/expenditure panels show zero active invoices and two expired invoices, with historical expenditure preserved. A targeted 390 px follow-up verified authenticated `GET /portal/executions/history` returned 200 and settled to “No matching records are available,” the expected empty state. The 401 was the protected `/portal/state` bootstrap before sign-in. The 404 was Chromium's automatic `/favicon.ico` request; the missing tab icon is cosmetic and does not affect portal functionality, authentication, retention or financial behavior. No post-authentication 401, other 404, or page-level JavaScript exception was observed. Sanitized screenshots and the redacted response report remain in ignored private evidence at `data/interview/stage9b9b-visual/`. The visual gate is closed with the favicon omission recorded as nonblocking; no app code changed.
+
 > **Historical stage note (10 December 2026):** This document preserves Stage 6B local verification (102 tests) and initial reviewer scope freeze. Authenticated administrator and reviewer portals, isolated reviewer Drive storage, protected downloads, and continuous inference are now deployed and production-verified (`1e29aa3`), and per-workspace reviewer expenditure limits (`₦35`/`₦350`/`₦7` reserve) plus global safeguards are locally verified awaiting rollout. See [Capability Matrix](CAPABILITY_MATRIX.md), [Portal Runtime and Billing](PORTAL_RUNTIME_AND_BILLING.md), and [Global Expenditure Safeguards](GLOBAL_EXPENDITURE_SAFEGUARDS.md).
 
 ## Stage 6B local verification

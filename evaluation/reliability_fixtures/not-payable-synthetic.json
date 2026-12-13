@@ -30,7 +30,8 @@
   },
   "expected_folder": "04_Human_Review",
   "expected_reason_codes": [
-    "NOT_PAYABLE_MARKING"
+    "NOT_PAYABLE_MARKING",
+    "SYNTHETIC_DOCUMENT"
   ],
   "sha256": "5f75019c5be9506ea5558b036cec4385a9fbd20e4abb9028ff107db7e9fb86bf"
 }

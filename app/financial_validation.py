@@ -37,6 +37,79 @@ def _merge_discount_inputs(extraction: dict, supplement: dict | None, contract_v
     return ([], None, None, "extraction_v1")
 
 
+def _verified_discount_conflicts(extraction: dict, supplement: dict | None) -> bool:
+    """Detect conflicting model discount observations before verified PDF evidence is applied."""
+    if not isinstance(supplement, dict) or not (
+        supplement.get("discounts") or supplement.get("discount_total") is not None
+    ):
+        return False
+    source_discounts = list(supplement.get("discounts") or [])
+    model_discounts = list(extraction.get("discounts") or [])
+    if model_discounts and len(model_discounts) != len(source_discounts):
+        return True
+
+    def money(value):
+        if value is None:
+            return None
+        try:
+            return parse_money(value, expected_currency=normalize_currency(extraction.get("currency")),
+                              allow_negative=True).amount.copy_abs()
+        except (NormalizationError, AttributeError, TypeError):
+            return None
+
+    def rate_number(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            return parse_percentage(value)
+        except NormalizationError:
+            # A model may preserve the digits while dropping the printed percent mark.
+            token = value.strip().casefold().removesuffix("percent").removesuffix("%").strip()
+            try:
+                return Decimal(token) if token and token.isascii() else None
+            except Exception:
+                return None
+
+    for model, source in zip(model_discounts, source_discounts):
+        if not isinstance(model, dict) or not isinstance(source, dict):
+            return True
+        model_kind, source_kind = model.get("kind"), source.get("kind")
+        if model_kind not in (None, "unknown", source_kind):
+            return True
+        model_amount, source_amount = money(model.get("amount")), money(source.get("amount"))
+        if model.get("amount") is not None and source.get("amount") is not None:
+            if model_amount is None or source_amount is None or model_amount != source_amount:
+                return True
+        model_rate, source_rate = model.get("rate"), source.get("rate")
+        if model_rate is not None and source_rate is not None:
+            parsed_model_rate, parsed_source_rate = rate_number(model_rate), rate_number(source_rate)
+            if parsed_model_rate is None or parsed_source_rate is None or parsed_model_rate != parsed_source_rate:
+                return True
+        model_application, source_application = model.get("application"), source.get("application")
+        if (model_application not in (None, "unknown")
+                and source_application not in (None, "unknown")
+                and model_application != source_application):
+            return True
+
+    model_total = money(extraction.get("discount_total"))
+    source_total = money(supplement.get("discount_total"))
+    if extraction.get("discount_total") is not None and supplement.get("discount_total") is not None:
+        if model_total is None or source_total is None or model_total != source_total:
+            return True
+    if (extraction.get("discount_total") is not None and supplement.get("discount_total") is None
+            and source_discounts):
+        source = source_discounts[0]
+        if source.get("kind") == "percentage" and source.get("rate") is not None:
+            subtotal = money(extraction.get("subtotal"))
+            rate = rate_number(source.get("rate"))
+            if subtotal is None or rate is None:
+                return True
+            calculated = round_money(subtotal * rate / Decimal("100"))
+            if model_total is None or model_total != calculated:
+                return True
+    return False
+
+
 def evaluate_financial_validation(
     extraction: dict,
     *,
@@ -159,6 +232,7 @@ def evaluate_financial_validation(
     discounts_list, discount_total_raw, taxable_raw, discount_source = _merge_discount_inputs(
         extraction, supplement, contract_version,
     )
+    verified_discount_conflict = _verified_discount_conflicts(extraction, supplement)
     printed_taxable = try_money("taxable_amount", taxable_raw) if taxable_raw is not None else None
     raw_tax_rate = extraction.get("tax_rate")
     tax_rate: Decimal | None = None
@@ -299,6 +373,12 @@ def evaluate_financial_validation(
                     discount_state = "failed"
                 else:
                     discount_state = "passed"
+
+    if verified_discount_conflict:
+        discount_status = "ambiguous"
+        discount_ambiguous = True
+        discount_state = "uncheckable"
+        uncheckable_reasons.append("Verified PDF discount evidence conflicts with the AI extraction")
 
     # Compute taxable base when unambiguous
     taxable_amount: Decimal | None = None

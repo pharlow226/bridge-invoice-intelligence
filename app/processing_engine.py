@@ -7,6 +7,7 @@ from app.bridge_client import BridgeClient, BridgeError
 from app.execution_events import stamp
 from app.usage_ledger import AdmissionDenied
 from app.invoice_policy import decide, invalid_response, invoice_identity
+from app.source_evidence import persist_verified_discount
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,11 @@ class ReviewerAdmission:
     source: str
     role: str | None = None
     trusted_demo_context: bool = False
+    gate_id: str | None = None
+    compatibility_run_id: str | None = None
+    reservation_kobo: int | None = None
+    synthetic_policy_override: str | None = None
+    synthetic_demo_authorization: str | None = None
 
     @property
     def effective_role(self):
@@ -46,7 +52,10 @@ class ProcessingEngine:
             try:
                 admission.ledger.reserve(attempt=admission.attempt, workspace=admission.workspace,
                                          account=admission.account, job=job_id, model=bridge.model,
-                                         source=admission.source, mode="direct", role=role)
+                                         source=admission.source, mode="direct", role=role,
+                                         gate_id=admission.gate_id,
+                                         compatibility_run_id=admission.compatibility_run_id,
+                                         reservation_kobo=admission.reservation_kobo)
             except AdmissionDenied as error:
                 trace_code = error.trace_code_for(role)
                 self.jobs.trace(
@@ -114,10 +123,29 @@ class ProcessingEngine:
             receipt = asdict(reply)
             self.jobs.trace(execution, "bridge_reply", job=job_id, started=bridge_started,
                             duration=reply.latency_ms, once=True)
+            supplement = (
+                self.jobs.merged_evidence_supplement(job_id)
+                if hasattr(self.jobs, "merged_evidence_supplement") else None
+            )
+            if admission and hasattr(self.jobs, "save_supplement"):
+                supplement = persist_verified_discount(
+                    self.jobs, job_id=job_id, workspace=admission.workspace, sha256=digest,
+                    document=document, extraction=receipt["extraction"], recorded_at=self.clock(),
+                )
+            demo_authorized = bool(admission and admission.synthetic_demo_authorization)
             decision = decide(reply.extraction, lambda stage, **event:
                               self.jobs.trace(execution, stage, job=job_id, once=True, **event),
-                              document_bytes=document,
-                              trusted_demo_context=bool(admission and admission.trusted_demo_context))
+                              supplement=supplement, document_bytes=document,
+                              trusted_demo_context=bool(admission and (
+                                  admission.trusted_demo_context or demo_authorized)),
+                              synthetic_policy_override=(
+                                  "allow_demo" if demo_authorized else
+                                  admission.synthetic_policy_override if admission else None
+                              ),
+                              synthetic_demo_authorization=(
+                                  admission.synthetic_demo_authorization if demo_authorized else None
+                              ),
+                              canonical_document_sha256=digest)
         return self.persist_result(job_id, owner, fence, receipt, decision, admission=admission)
 
     def persist_result(self, job_id, owner, fence, receipt, decision, *, admission=None, batch_id=None):

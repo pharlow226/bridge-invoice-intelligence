@@ -1,5 +1,85 @@
 # Changelog
 
+## 2026-12-13 — Channel policy notices and responsive acceptance follow-up
+
+- Added Gmail and Google Drive scan-control safety notices, shown only when the authenticated Administrator operations response reports the active synthetic policy as `review`. The notice explains that verified synthetic documents route to Human Review despite passing financial checks and that validation does not authorize payment. The API exposes only the policy enum, no allowlist values or credentials.
+- Added regression coverage for `review` and `allow_demo` policy reporting and notice gating. Full combined suite after this change passed **342 tests in 168.08s** with test-only `SOURCE_COMMIT` set to the accepted base revision.
+- Authenticated isolated Chromium verified 44 views at 390/768/1440 px, including manual upload, Gmail and Drive notices. The nested channel links were navigated with keyboard Tab/Enter. No horizontal document overflow or unexpected browser errors; CSV consistency passed; zero provider calls. This is local verification, not hosted production browser evidence.
+- The production snapshot audit, expenditure baseline and isolated Kestrel 10% pre-tax discount plan remain unchanged. The plan was not applied. No production write, paid request, push, deployment or Coolify change occurred.
+
+## 2026-12-13 — Combined candidate release gates
+
+- Updated the historical dry-run planner to propose a SHA-256-bound verified PDF discount supplement for a version 2 extraction only when its existing discount check is uncheckable and the extracted discount amount, type, application and rate agree with the original PDF. Financial discrepancies and conflicts remain uncorrected. Regression coverage verifies the explicit 10% pre-tax sample; the original extraction remains unchanged.
+- Fresh production evidence was read through the authorized scoped SSH path. The isolated six-database snapshot passed integrity and foreign-key checks; the recorded baseline was 12 inference attempts, 14,051 tokens and ₦19.10. The hash-bound 12-record dry-run plan proposes no routing changes, makes zero Bridge requests, preserves two expired Reviewer tombstones and leaves all live records unchanged. Its detailed plan remains private.
+- Earlier combined suite before the channel-notice change: **340 passed in 168.32s**, including the version 2 historical discount-plan regression. The latest suite after the notice change passed 342 tests in 168.08s. The initial run without this test-only identity had 338 passed and one environment-only failure; the targeted test and complete rerun passed after supplying the existing full commit hash.
+- Authenticated local Chromium verification completed 35 Administrator, Reviewer and public-home views at 390/768/1440 px: zero horizontal document overflow, no unexpected browser errors, CSV consistency passed and zero provider calls. Gmail and Drive scan controls still lack synthetic-policy notices; release acceptance remains blocked.
+- No production revalidation was applied; no live inference, commit, push, deployment or Coolify change occurred.
+
+## 2026-12-13 — Human Review communication follow-up (local candidate)
+
+- Separated processing status, financial validation, document classification, saved review findings, and next actions in invoice interpretation. Verified synthetic invoices can explain passed arithmetic plus policy-required Human Review; mixed cases retain each recorded genuine reason.
+- Added a concise synthetic/demo safety note to manual uploads and contextual review reasons in inventory rows, invoice details, Under the Hood summaries, and CSV exports. Administrator and Reviewer explanations derive from persisted workspace-scoped evidence; absent classification remains Unknown.
+- Regression verification: `python -m py_compile app/invoice_interpretation.py app/portal_analytics.py app/portal.py tests/test_portal_analytics.py` passed; `python -m pytest tests/test_invoice_interpretation.py tests/test_portal_analytics.py -q` passed (**15 passed in 16.40s**); `python -m pytest tests/test_financial_reliability.py -q` passed (**29 passed in 28.55s**); `git diff --check` found no whitespace errors (only existing line-ending warnings).
+- No policy/routing changes, historical revalidation writes, provider calls, deployment, or push. Full regression and updated authenticated responsive screenshots remain pending release approval. No configured local browser harness was found in this checkout; prior screenshots predate this candidate.
+
+## 2026-12-13 — local candidate: live PDF discount evidence and scoped Admin synthetic demo
+
+- Reused the deterministic PDF discount parser in shared direct and native-batch processing. Explicit percentage rates, fixed amounts and pre-/post-tax placement are persisted as separate hash-bound source supplements; original Bridge extraction and receipts are preserved. Ambiguous/conflicting evidence remains uncheckable and reviewable.
+- Added a worker-only optional SHA-256 allowlist for exact synthetic fixture bytes in authenticated Administrator processing. Default synthetic policy remains `review`; Not Payable, financial discrepancies, missing/ambiguous fields and conflicting evidence retain Human Review precedence. Synthetic status stays visible, and Processed is explicitly not payment authorization.
+- Explicit “Synthetic development fixture” markings are now recognized by the deterministic source classifier. Synthetic fixture expected outcomes were updated to reflect the unchanged safe default policy.
+- Updated the public homepage source to state the deployed/local boundary and payment-authorization limitation; local Playwright layout checks at 390, 768 and 1440 px showed no horizontal overflow. No site deployment or push occurred.
+- Focused integration/financial/policy/UI tests: **69 passed**; focused fixture/Drive recovery rerun: **8 passed**; final full suite with existing `.venv/stage4a`: **336 passed in 248.60s**. Direct and native batch tests use mocked provider responses only.
+- Local only. No provider request, reservation, production write/revalidation, environment update, deployment, GitHub push or Coolify change. Production remains PROMPT_V2; the three Gmail rehearsal records and Kestrel outcome are unchanged pending a separate approved nonbillable revalidation plan.
+
+## 2026-12-13 — Stage 9C.2A guarded direct compatibility runner (local; not deployed)
+
+- Added a private worker CLI command for a single direct V3 call using the hash-allowlisted synthetic Zaveli fixture. The command binds a per-run V3 prompt/model, configures a one-request ₦10 Bridge guest key, checks the returned restriction fields before sending the PDF, and uses a no-retry HTTP transport.
+- Added a durable global inference gate in the existing usage ledger. Normal direct and native-batch checks/reservations are blocked atomically while the operator run is active. Existing usage reservation, settlement, validation, audit, quarantine and recovery paths are reused; the test attempt is linked to a compatibility run and uses an isolated job database.
+- Added one-shot stage identity, provider request identity, guest-key revocation evidence, safe pre-dispatch recovery, and fail-closed uncertain billing recovery. No native batch dispatch path was added. Normal worker prompt stays `PROMPT_V2`.
+- Mocked tests: **74 focused tests passed**. Full regression with the existing `.venv/stage4a` environment: **329 passed in 157.60s**. Initial system-Python run had 326 passed / 2 failed because `google_auth_oauthlib` was unavailable; no dependency was installed. Local-only changes; no key creation, paid inference, reservation, production write, environment modification, push or deployment.
+- Limitation: these mocks verify request configuration and application behavior only. They do not verify Bridge guest-key enforcement, single-request overshoot, actual tokenization, or actual charges. Stage 9C.2B must remain blocked until the provider-side ₦10 cap is verified as sufficient for the specific request. The ₦20 total authorization remains unchanged; ₦10 direct allocation is not spent and ₦10 remains unallocated for batch investigation.
+
+## 2026-12-13 — Stage 9B.9B post-correction visual acceptance
+
+- Captured 50 sanitized Administrator and Reviewer Playwright screenshots across 390, 768 and 1440 px. Sampled page-level overflow checks passed.
+- Administrator details visually showed the corrected Zaveli components, retained Tavren discrepancy, Revalo discount and Ilavon missing-tax state; Rivermark displayed Needs review. Reviewer overview and expenditure showed zero active and two expired invoices with historical usage preserved.
+- A targeted 390 px follow-up waited for the authenticated Reviewer execution-history endpoint, which returned 200 and rendered the expected empty state. The 401 was the protected `/portal/state` pre-authentication probe; the 404 was Chromium's missing `/favicon.ico` request, a cosmetic tab-icon issue with no portal impact. Stage 9B visual acceptance is closed with that nonblocking issue recorded. No application code or production configuration changed; `PROMPT_V2` remains active.
+- Prepared, but did not execute, the Stage 9C plan for one direct and one one-item native batch V3 compatibility call on a synthetic multi-tax PDF. Current rate estimate is about ₦9.42 total based on historical token use; it is not a hard ceiling. Explicit spend authorization, reservation/balance preflight, receipt settlement and stop conditions are required before any paid request.
+
+## 2026-12-13 — Stage 9C.1 controlled V3 preflight (blocked before dispatch)
+
+- Verified the one-page synthetic Zaveli fixture hash and expected source evidence; read-only production checks confirmed healthy web/worker, ten healthy scheduled tasks, zero restarts, no queued jobs or open ledger commitments, unchanged ₦13.39 / 9 attempts / 10,084 tokens, and `PROMPT_V2` active. Bridge wallet, usage and model-list GETs succeeded; the model is available and spendable balance was ₦1,967.58.
+- Recomputed exposure from published rates and the model's 1,048,576-token context with the current 1,500 output-token cap: approximately ₦500.12 maximum direct plus ₦250.06 maximum one-item batch at half price. This documented-context bound is not controlled by an input-token parameter; the configured ₦7 reservation is not a provider cap, and the ₦100 global daily limit does not cover it. The proposed ₦20 combined ceiling could not be established as safe.
+- No inference POST, reservation, production record, application/runtime change, retry, deployment, push or Coolify change occurred. Live V3 compatibility remains unverified; no guarded Stage 9C V3 selector exists while `PROMPT_V2` remains the production prompt. See [Bridge contract verification](docs/BRIDGE_CONTRACT_VERIFICATION.md).
+
+## 2026-12-13 — Stage 9C.1A provider exposure and guarded-path investigation
+
+- Corrected the interpretation of the ₦750.18 full-context calculation: it is a gross model-capacity scenario, not a cost estimate for the 2,247-byte synthetic fixture. The local V3 request body is 5,859 bytes and sends a 2,518-character prompt plus PDF with `max_tokens=1500`; the V3 schema is locally validated and not sent. No official pre-inference PDF token counter or chat cost estimator was found.
+- Verified current Bridge docs for provider limits: guest-key `max_spend` can cap direct chat, but the guest-key API refuses batch use. Key/app monthly limits and native batch output-token holds are not documented as a full PDF input-plus-output cap. The ₦20 pair ceiling remains unestablished; no requests or reservations were made.
+- Inspected the worker and ledger: normal worker prompt remains `PROMPT_V2`; no operator-only V3 runner exists. Existing ₦7 atomic holds, batch intent, settlement and quarantine are reusable but do not establish a price ceiling or hold a global gate across the direct-to-batch gap. Recommended a worker-only, hash-allowlisted V3 runner with a durable global admission gate and provider-confirmed batch exposure cap. Design only; no code/runtime/environment change, inference, push or deployment. See [Bridge contract verification](docs/BRIDGE_CONTRACT_VERIFICATION.md).
+
+## 2026-12-13 — Stage 9B.9 production historical correction
+
+- Applied the exact digest-approved schema v2 / validation v3 historical plan after live input checks and a fresh restricted WAL-safe backup.
+- Updated seven eligible Administrator records and recorded seven V3 history rows and seven verified evidence supplements; preserved all seven V2 history rows and the existing Revalo discount supplement. Two expired Reviewer tombstones remained excluded and unchanged.
+- Changed Rivermark's internal route to Human Review. All seven Administrator records now require Human Review; no Google Drive file was moved.
+- The exact plan replay returned already_current with no duplicate writes. Six production databases passed integrity and foreign-key checks. Usage remains nine settled attempts, 10,084 tokens and ₦13.39; zero provider requests and ₦0.00 additional inference.
+- Financial outcomes are source-supported: Zaveli reconciles with ₦0 discrepancy; Tavren's genuine ₦1,500 tax discrepancy remains; Revalo's ₦6,000 discount and ₦0 discrepancy remain; Ilavon's missing-tax checks remain uncheckable.
+- PROMPT_V2 remains active. Authenticated hosted UI checks were not completed in this production-correction pass; Stage 9B.9B subsequently completed post-correction visual acceptance. Live V3 provider compatibility remains unverified.
+
+## 2026-12-13 — Stage 9B.9A closeout
+
+- Reconciled only Rivermark through the existing `DriveClient.move` helper after live identity, route, parent, destination, content hash and permission preflight. Verified unchanged file identity/bytes/size/MD5/permissions, idempotent replay, and persisted routing start/completion events. No processing pipeline or inference ran.
+- Authenticated hosted API checks passed for both roles, financial interpretations, seven Human Review invoices, six payment restrictions, CSV consistency, trace history, expenditure, Reviewer isolation and retention. Fresh runtime checks passed for both services, ten scheduled tasks, six database integrity/FK checks, seven V2/V3 histories, nine attempts, 10,084 tokens and ₦13.39. `PROMPT_V2` remains active.
+- Responsive authenticated browser screenshots remain open: desktop Chrome was signed out and production containers have no browser runtime. Credentials were not copied into the local browser. No deployment, push, Coolify/environment change, additional inference or other Drive movement occurred; live V3 compatibility remains ahead.
+
+## 2026-12-13 — Stage 9B.8B hosted verification
+
+- Deployed the historical plan-integrity correction and verified both services healthy, the full runtime release identity, ten healthy scheduled tasks, six clean snapshot databases, scoped credential mounts, preserved Reviewer retention and unchanged accounting.
+- Reused the accepted **319-test full regression** and **31-test focused suite**; ARM64 web/worker builds, five-minute isolated runtime soak, and isolated dry-run/apply/replay passed before publication.
+- The production schema v2 dry-run proposed seven Administrator updates and seven PDF-verified V3 evidence supplements, excluded two expired Reviewer tombstones, and proposed one routing change. It made zero provider requests and incurred ₦0.00 additional inference cost.
+- No historical correction was applied. The private approval digest awaits explicit review; `PROMPT_V2` remains active. Live V3 provider compatibility is still unverified.
+
 ## 2026-12-12 — Stage 9B production release
 
 - Deployed release `98dcd83815e201dad1d7d9a2999f0e48f0199b7f` to Coolify through the approved GitHub webhook.
@@ -361,3 +441,9 @@
 - Restored the established read-only OCI SSH path and confirmed the hosted release. Created a restricted six-database SQLite online-backup snapshot and ran the deployed V3 default dry-run only against that snapshot. All six database integrity checks passed; snapshot database hashes remained unchanged across dry-run. Seven Administrator source PDFs matched their canonical SHA-256 values; two expired Reviewer records remained content-free and excluded.
 - The result reconciles nine recorded attempts, 10,084 tokens and ₦13.39 with ₦0.00 additional inference expenditure. Seven Administrator changes were proposed; no production correction, inference, Drive operation or deployment occurred.
 - The generated plan is **not approval-ready**: source review found expected-outcome differences, and the plan omits original-extraction hashes while recording only a truncated release commit. See the private Stage 9B.8 review record; the digest and invoice evidence are intentionally not published.
+
+## 2026-12-13 — Combined release preparation verification
+
+- Fresh combined full suite: **339 passed in 251.34s**. Isolated authenticated Chromium acceptance: **35 views** across both roles and the public homepage at 390/768/1440 px; zero overflow, zero unexpected browser errors, CSV consistency passed, zero provider calls.
+- Configuration audit confirms `INVOICE_SYNTHETIC_POLICY=review`; `.env.example` has an empty allowlist and `.env.coolify.final` has no allowlist override. Manual upload notice exists; Gmail/Drive scan controls lack explicit policy notices. Repeat browser runs for exact-copy assertions timed out locally; behavior remains covered by API/unit tests.
+- Current production inventory and expenditure audit, fresh production snapshot, snapshot-bound Kestrel revalidation plan, and final release approval remain pending. Available snapshots predate the latest Gmail rehearsal. No production changes, paid requests, commit, push, deployment or Coolify operation occurred.

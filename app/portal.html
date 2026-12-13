@@ -67,6 +67,11 @@ main:not(:has(#workspace:not([hidden]))) #workspaceTitle {text-align:center;marg
 #uploadZone {display:grid;gap:8px;padding:14px;background:var(--canvas);border:1px dashed var(--border-control);border-radius:var(--radius);font-weight:650}
 #uploadZone[data-drop] {background:var(--tint);border-color:var(--action)}
 #uploadZone input {background:transparent;border:0;padding:0;font-weight:400}
+.policy-note {margin:0;color:var(--secondary);font-size:.88rem;padding:8px 11px;border-left:2px solid var(--border-control);background:var(--canvas)}
+.review-context {display:inline-block;max-width:240px;color:var(--secondary);font-size:.78rem;line-height:1.35;overflow-wrap:anywhere}
+#invoiceResultsTable {max-width:100%}
+#invoiceResultsTable table {min-width:1080px}
+#invoiceResultsTable .review-status {min-width:290px;max-width:360px}
 :is(#filter,#usageFilter,#personalUsageFilter,#historyFilter,#duplicateFilter) {display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 :is(#filter,#usageFilter,#personalUsageFilter,#historyFilter,#duplicateFilter) label {display:grid;gap:4px;margin:0;font-size:.82rem;font-weight:650}
 #filter input {width:min(270px,100%)}
@@ -300,6 +305,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 </form><div id="duplicateResults" aria-live="polite"></div></section>
 <section id="uploadPanel" hidden><h2>Upload invoices</h2><p id="limits"></p><form id="upload">
 <label id="uploadZone"><strong>Drop PDF invoices here</strong><span class="button button-secondary">Choose PDF files</span><input type="file" name="files" accept="application/pdf,.pdf" multiple required></label>
+<p class="policy-note"><strong>Using sample or demonstration invoices?</strong> Documents identified as synthetic or demonstration invoices are routed to Human Review under the default safety policy, even when all financial checks pass. Successful financial validation does not authorize payment.</p>
 <ul id="selectedFiles" aria-label="Selected documents" hidden></ul><p id="uploadAllowance"></p>
 <label>Processing mode <select id="processingMode" name="mode"><option value="direct">Process immediately</option><option id="batchMode" value="batch" disabled>Next scheduled batch</option></select></label>
 <p id="batchAvailability"></p>
@@ -315,7 +321,7 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <label>Order <select id="invoiceSort" name="sort"><option value="">Default (newest job)</option><option value="processed_at_desc">Processed at (newest first)</option><option value="processed_at_asc">Processed at (oldest first)</option></select></label>
 <button>Filter</button></form>
 <p id="reviewerListScope" hidden></p><p id="reviewerListEmpty" hidden>No matching documents on this page.</p>
-<p id="channelEmpty" hidden>No attributed invoices on this page.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Invoice results"><table aria-label="Invoice results"><thead><tr><th scope="col">Supplier</th><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Invoice date</th><th scope="col">Due date</th><th class="money" scope="col">Amount</th><th scope="col"><button id="sortProcessedAt" class="sort-button" type="button" title="Sort by processing completion time">Processed at (WAT)</button></th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
+<p id="channelEmpty" hidden>No attributed invoices on this page.</p><div id="invoiceResultsTable" class="table-wrap" tabindex="0" role="region" aria-label="Invoice results"><table aria-label="Invoice results"><thead><tr><th scope="col">Supplier</th><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Invoice date</th><th scope="col">Due date</th><th class="money" scope="col">Amount</th><th scope="col"><button id="sortProcessedAt" class="sort-button" type="button" title="Sort by processing completion time">Processed at (WAT)</button></th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody id="records"></tbody></table></div><div class="row"><button id="previous" type="button">Previous</button><button id="next" type="button">Next</button></div>
 <div id="detail" tabindex="-1" hidden><h3 id="detailTitle"></h3><div id="businessDetails"></div><div class="row"><button id="detailInspector" class="button-secondary" type="button" aria-controls="inspector" aria-expanded="false">Under the Hood</button><a id="preview" target="_blank" rel="noopener">Open original PDF</a><a id="pdf" download>Download original PDF</a></div><details id="invoiceTechnical"><summary>Advanced technical details</summary><pre id="json"></pre></details></div>
 </section>
 <section id="settingsPanel" hidden><h2 id="operationsTitle"></h2><p id="operationsPurpose"></p><p id="settings"></p><ul id="integrationAvailability"></ul><div id="schedulerStatus"></div>
@@ -540,6 +546,16 @@ function renderInvoice(data){
     const classBadge=element("p","Document classification: "+(view.document_classification==="SAMPLE"?"Sample document":"Synthetic demonstration document"));
     classBadge.className="state-badge";classBadge.dataset.tone="neutral";
     result.append(classBadge);
+    if(view.synthetic_demo_authorization==="admin_sha256_allowlist"&&view.status==="Processed"){
+      result.append(element("p","Processed under the restricted administrator demonstration policy after configured checks passed. This synthetic invoice is not approved for payment."));
+    }
+  }
+  if(view.status==="Needs review"){
+    result.append(element("h4","Reason for review"),element("p",view.reason_for_review||"The saved decision requires review. Check the original document and recorded processing details."));
+    if(view.document_classification==="SYNTHETIC"||view.document_classification==="SAMPLE"){
+      const states=Object.values(view.check_states||{});
+      if(view.financial_validation==="Passed")result.append(element("p","No financial discrepancy was detected. Human Review is required by the active synthetic document safety policy."));
+    }
   }
   if(view.invoice_amount){
     const amount=element("p",formatMoney(invoice.total,normalized.currency||invoice.currency));amount.className="report-amount";
@@ -1352,6 +1368,12 @@ async function loadOperations(){
         key==="gmail"&&scheduledCounts?formatGmailCounts(scheduledCounts):"",
       ].filter(Boolean).join(" · ")),
     ];
+    if(["drive","gmail"].includes(key)&&data.synthetic_policy==="review"){
+      const note=element("p","Synthetic or demonstration invoices identified by the active document safety policy are routed to Human Review, even when all financial checks pass. Financial validation does not authorize payment.");
+      note.className="policy-note";
+      note.setAttribute("role","note");
+      lines.push(note);
+    }
     if(task?.manual_succeeded_at!=null||manualCounts){
       lines.push(element("p",[
         "Last manual scan: "+time(task?.manual_succeeded_at),
@@ -1489,7 +1511,11 @@ async function load({background=false}={}){
       row.insertCell().textContent=value||"—";
     row.cells[5].className="money";
     row.cells[6].className="timestamp-cell";
-    row.insertCell().append(badge);
+    const statusCell=row.insertCell();statusCell.className="review-status";statusCell.append(badge);
+    if(record.destination==="04_Human_Review"){
+      const details=element("small",`Validation: ${record.financial_validation||"Uncheckable"} · Document: ${record.document_classification_label||"Unknown"} · Reason: ${(record.review_reasons||[]).join("; ")||"Check recorded findings"}`);
+      details.className="review-context";statusCell.append(element("br",""),details);
+    }
     const button=element("button","Details");
     button.onclick=()=>openInvoiceDetails(record).catch(error=>message(error.message));
     const inspect=element("button",executionLabel);

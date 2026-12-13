@@ -84,6 +84,18 @@ def login(client, email, password):
     return client.get("/portal/state").json()["csrf"]
 
 
+@pytest.mark.parametrize("policy", ["review", "allow_demo"])
+def test_admin_operations_reports_active_synthetic_policy_for_channel_notice(tmp_path, policy):
+    settings = portal_settings(synthetic_policy=policy)
+    app = create_portal(tmp_path / policy, settings=settings)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        login(client, settings.admin_email, settings.admin_password)
+        assert client.get("/portal/admin/operations").json()["synthetic_policy"] == policy
+        html = client.get("/portal").text
+        assert 'data.synthetic_policy==="review"' in html
+        assert "Synthetic or demonstration invoices identified by the active document safety policy" in html
+
+
 # ---------------------------------------------------------------------------
 # 1. Configuration defaults & validation
 # ---------------------------------------------------------------------------
@@ -1195,6 +1207,10 @@ def test_reviewer_isolation_and_admin_expenditure_protection_api(tmp_path):
         ops = client.get("/portal/admin/operations").json()
         assert ops["global_active_jobs"] == 0
         assert ops["global_max_concurrent"] == 1
+        assert ops["synthetic_policy"] == settings.synthetic_policy
+        portal_html = client.get("/portal").text
+        assert 'data.synthetic_policy==="review"' in portal_html
+        assert "Synthetic or demonstration invoices identified by the active document safety policy" in portal_html
 
 
 def test_malformed_extraction_with_billing_evidence_settles_actual_charge_and_routes_failed(tmp_path):

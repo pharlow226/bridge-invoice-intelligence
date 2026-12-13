@@ -28,7 +28,7 @@
     "review_required": false,
     "review_reasons": []
   },
-  "expected_folder": "03_Processed",
-  "expected_reason_codes": [],
+  "expected_folder": "04_Human_Review",
+  "expected_reason_codes": ["SYNTHETIC_DOCUMENT"],
   "sha256": "bf0ff3f8e191a396ef5e3e940a14712d5c1a66537a563a27cd5828bc0fec1c8e"
 }

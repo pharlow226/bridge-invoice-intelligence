@@ -37,6 +37,7 @@ from app.financial_normalization import (
     format_decimal,
     normalize_currency,
     parse_money,
+    parse_percentage,
 )
 from app.invoice_policy import VALIDATION_VERSION, add_business_duplicate, decide, synthetic_policy
 from app.job_repository import InvoiceJobRepository
@@ -236,6 +237,46 @@ def _normalize_supplements_list(supplements: list[dict] | None) -> list[dict]:
         if isinstance(s, dict)
     ]
     return sorted([i for i in items if i is not None], key=lambda s: str(s.get("kind") or ""))
+
+
+def _verified_discount_matches_extraction(extraction: dict, supplement: dict) -> bool:
+    """Allow a verified PDF supplement to clarify an uncheckable V2 discount only when it agrees."""
+    try:
+        currency = extraction.get("currency")
+        extracted_total = parse_money(extraction.get("discount_total"), expected_currency=currency,
+                                      allow_negative=False).amount
+        verified_total = parse_money(supplement.get("discount_total"), expected_currency=currency,
+                                     allow_negative=False).amount
+        extracted_discounts = extraction.get("discounts")
+        verified_discounts = supplement.get("discounts")
+        if extracted_total != verified_total or not isinstance(extracted_discounts, list):
+            return False
+        if not isinstance(verified_discounts, list) or len(extracted_discounts) != len(verified_discounts):
+            return False
+        for extracted, verified in zip(extracted_discounts, verified_discounts):
+            if not isinstance(extracted, dict) or not isinstance(verified, dict):
+                return False
+            extracted_amount = parse_money(extracted.get("amount"), expected_currency=currency,
+                                           allow_negative=False).amount
+            verified_amount = parse_money(verified.get("amount"), expected_currency=currency,
+                                          allow_negative=False).amount
+            if extracted_amount != verified_amount or extracted.get("application") != verified.get("application"):
+                return False
+            if extracted.get("kind") != verified.get("kind"):
+                return False
+            if extracted.get("kind") == "percentage":
+                try:
+                    extracted_rate = parse_percentage(extracted.get("rate"))
+                except NormalizationError:
+                    raw_rate = Decimal(str(extracted.get("rate")).strip())
+                    if not raw_rate.is_finite() or raw_rate < 0 or raw_rate > 100:
+                        return False
+                    extracted_rate = raw_rate
+                if extracted_rate != parse_percentage(verified.get("rate")):
+                    return False
+        return True
+    except (NormalizationError, TypeError, ValueError):
+        return False
 
 
 def _merge_supplements(discount_supp: dict | None, v3_supp: dict | None) -> dict | None:
@@ -512,16 +553,28 @@ def _evaluate_environment(
                     and "discounts" not in extraction
                     and "discount_total" not in extraction
                 )
+                has_ambiguous_v2_discount = (
+                    extraction.get("contract_version") == 2
+                    and isinstance(extraction.get("discounts"), list)
+                    and bool(extraction.get("discounts"))
+                    and extraction.get("discount_total") is not None
+                    and (previous_decision.get("check_states") or {}).get("discount_matches") == "uncheckable"
+                )
                 if (
                     proposed_discount_supp is None
                     and allow_pdf_supplements
-                    and is_v1_extraction
+                    and (is_v1_extraction or has_ambiguous_v2_discount)
                     and pdf_bytes is not None
                 ):
                     extracted_disc = extract_verified_pdf_discount(
                         pdf_bytes, expected_currency=extraction.get("currency"),
                     )
-                    if extracted_disc is not None:
+                    v2_evidence_agrees = (
+                        not has_ambiguous_v2_discount
+                        or extracted_disc is not None
+                        and _verified_discount_matches_extraction(extraction, extracted_disc)
+                    )
+                    if extracted_disc is not None and v2_evidence_agrees:
                         proposed_discount_supp = {
                             "kind": "discount",
                             "source": "verified_pdf_text",

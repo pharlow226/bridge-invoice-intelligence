@@ -27,6 +27,7 @@ from app.gmail_intake import GmailIntake
 from app.invoice_contract import CATEGORIES, PROMPT_V2
 from app.job_repository import InvoiceJobRepository
 from app.native_batches import NativeBatches
+from app.synthetic_demo import admin_synthetic_demo_authorization
 from app.provider_account import ProviderAccount
 from app.operator_requests import ACTIONS, REVIEWER_PROCESS, OperatorRequests
 from app.portal_accounts import PortalAccounts
@@ -36,6 +37,7 @@ from app.reviewer_drive_storage import ReviewerDriveStorage
 from app.runtime_settings import RuntimeSettings, flag, integer
 from app.scan_history import SCAN_CHANNELS, ScanHistory, scan_counts
 from app.usage_ledger import AdmissionDenied, UsageLedger
+from app.v3_compatibility import CompatibilityRunError, DirectCompatibilityRunner
 
 
 def read_status(root, now):
@@ -354,12 +356,15 @@ class PortalQueue:
                 return None
         designated_demo = (account["role"] == "reviewer" and
                            account["email"].casefold() == self.settings.demo_email.casefold())
+        demo_authorization = admin_synthetic_demo_authorization(self.settings, account["role"], document)
         admission = (ReviewerAdmission(self.usage, uuid4().hex, account["workspace"],
                                        account["email"], "portal", role="reviewer",
                                        trusted_demo_context=designated_demo)
                      if account["role"] == "reviewer" else ReviewerAdmission(
                          self.usage, f"admin:{account['workspace']}:{job}:{owner}", account["workspace"],
-                         account["email"], "portal", role="admin"))
+                         account["email"], "portal", role="admin",
+                         synthetic_policy_override="allow_demo" if demo_authorization else None,
+                         synthetic_demo_authorization=demo_authorization))
         try:
             outcome = ProcessingEngine(jobs, lambda: int(self.clock())).submit(
                 job, owner, fence, document, bridge, admission=admission,
@@ -435,7 +440,9 @@ def tasks_for(root, settings, bridge):
                     runner = drive_runner()
                     handoff_portal(jobs, runner.drive, runner.journal)
                     with closing(runner.batch_candidates()) as candidates:
-                        if native.submit({**account, "trusted_demo_context": False}, jobs, candidates):
+                        if native.submit({**account, "trusted_demo_context": False,
+                                          "admin_demo_synthetic_sha256_allowlist": sorted(
+                                              settings.admin_demo_synthetic_sha256_allowlist)}, jobs, candidates):
                             submitted += 1
                     continue
                 queued_rows = []
@@ -467,6 +474,9 @@ def tasks_for(root, settings, bridge):
                 account = {**account, "trusted_demo_context": (
                     account["role"] == "reviewer" and
                     account["email"].casefold() == settings.demo_email.casefold()
+                ), "admin_demo_synthetic_sha256_allowlist": (
+                    sorted(settings.admin_demo_synthetic_sha256_allowlist)
+                    if account["role"] == "admin" else []
                 )}
                 if native.submit(account, jobs, candidates):
                     submitted += 1
@@ -551,7 +561,13 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(os.getenv("PORTAL_DATA_DIR") or ROOT / "data/portal"))
     parser.add_argument("--reconcile-batch", type=Path, help="Read approved batch attribution from a private JSON file")
     parser.add_argument("--apply-batch-charge", action="store_true", help="Apply the verified reconciliation")
+    parser.add_argument("--run-v3-direct-compatibility", action="store_true",
+                        help="Run the single hash-allowlisted operator-only V3 direct compatibility request")
+    parser.add_argument("--recover-v3-direct-compatibility", metavar="RUN_ID",
+                        help="Recover a prior direct compatibility run without resubmitting it")
     args = parser.parse_args()
+    if args.run_v3_direct_compatibility and args.recover_v3_direct_compatibility:
+        parser.error("Choose either --run-v3-direct-compatibility or --recover-v3-direct-compatibility")
     if args.apply_batch_charge and not args.reconcile_batch:
         parser.error("--apply-batch-charge requires --reconcile-batch")
     load_dotenv(ROOT / ".env", override=False, encoding="utf-8-sig", interpolate=False)
@@ -578,6 +594,44 @@ def main():
             except ValueError:
                 if inference or args.reconcile_batch:
                     parser.exit(2, "Wekoya worker configuration is unavailable.\n")
+        if args.run_v3_direct_compatibility:
+            if not mounted_key:
+                parser.exit(2, "The compatibility runner requires the worker-scoped Bridge credential mount.\n")
+            if not flag(os.environ, "WORKER_DIRECT_ENABLED") or bridge is None:
+                parser.exit(2, "The existing worker direct-inference gate is disabled.\n")
+            queue = PortalQueue(args.root, settings)
+            try:
+                with FileLock(str(args.root / "worker.lock"), timeout=0):
+                    runner = DirectCompatibilityRunner(
+                        root=args.root, usage=queue.usage, master_bridge=bridge,
+                        admin_email=settings.admin_email, clock=time.time,
+                    )
+                    result = runner.run()
+            except Timeout:
+                parser.exit(2, "The private worker is busy; no compatibility request was started.\n")
+            except CompatibilityRunError as error:
+                parser.exit(2, f"Compatibility run stopped: {error}\n")
+            except Exception:
+                parser.exit(2, "Compatibility run failed safely; inspect the private worker ledger.\n")
+            print(json.dumps(result, sort_keys=True, allow_nan=False))
+            return
+        if args.recover_v3_direct_compatibility:
+            queue = PortalQueue(args.root, settings)
+            try:
+                with FileLock(str(args.root / "worker.lock"), timeout=0):
+                    runner = DirectCompatibilityRunner(
+                        root=args.root, usage=queue.usage, master_bridge=None,
+                        admin_email=settings.admin_email, clock=time.time,
+                    )
+                    result = runner.recover(args.recover_v3_direct_compatibility)
+            except Timeout:
+                parser.exit(2, "The private worker is busy; compatibility recovery did not run.\n")
+            except CompatibilityRunError as error:
+                parser.exit(2, f"Compatibility recovery stopped: {error}\n")
+            except Exception:
+                parser.exit(2, "Compatibility recovery failed safely; the durable gate remains authoritative.\n")
+            print(json.dumps(result, sort_keys=True, allow_nan=False))
+            return
         if args.reconcile_batch:
             try:
                 evidence = json.loads(args.reconcile_batch.read_bytes())

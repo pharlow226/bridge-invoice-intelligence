@@ -1186,7 +1186,9 @@ class InvoiceJobRepository:
                              code="DUPLICATE_INVOICE_NUMBER" if decision.get("matching_jobs") else None,
                              status="completed" if identity else "skipped", once=True)
                 insert_event(db, execution, "decision", job=job_id,
-                             metadata={"destination": decision["folder"]}, once=True)
+                             metadata={"destination": decision["folder"],
+                                       "synthetic_demo_authorization": decision.get(
+                                           "synthetic_demo_authorization")}, once=True)
                 insert_event(db, execution, "persisted", job=job_id, once=True)
             return updated == 1
 

@@ -129,6 +129,9 @@ WITH portal_seen AS (
                     json_extract(outcome,'$.receipt.extraction.payment_reference')) AS payment_reference,
            json_extract(outcome,'$.decision.document_classification') AS document_classification,
            json_extract(outcome,'$.decision.tax_status') AS tax_status,
+           json_extract(outcome,'$.decision.reason_codes') AS reason_codes_json,
+           json_extract(outcome,'$.decision.findings') AS findings_json,
+           json_extract(outcome,'$.decision.check_states') AS check_states_json,
            visible.received_at_ms,visible.processing_started_at_ms,visible.processed_at_ms,
            visible.routed_at_ms,visible.revalidated_at
     FROM visible
@@ -152,7 +155,7 @@ WITH portal_seen AS (
         (e.stage='drive_link' AND e.source='drive' AND json_extract(e.metadata,'$.internal_transfer')=1)
 )
 """
-FIELDS = "job_id,state,filename,mode,source,destination,supplier_name,invoice_number,invoice_date,due_date,purchase_order_number,payment_reference,document_classification,tax_status,currency,amount,received_at_ms,processing_started_at_ms,processed_at_ms,routed_at_ms,revalidated_at"
+FIELDS = "job_id,state,filename,mode,source,destination,supplier_name,invoice_number,invoice_date,due_date,purchase_order_number,payment_reference,document_classification,tax_status,reason_codes_json,findings_json,check_states_json,currency,amount,received_at_ms,processing_started_at_ms,processed_at_ms,routed_at_ms,revalidated_at"
 SEARCH = """instr(casefold(COALESCE(filename,'') || ' ' || COALESCE(supplier_name,'') || ' '
     || COALESCE(invoice_number,'') || ' ' || COALESCE(purchase_order_number,'') || ' '
     || COALESCE(payment_reference,'')),casefold(:q))>0"""
@@ -214,6 +217,38 @@ def record_amount(row):
 
 
 def _enrich_row(row: dict) -> dict:
+    try:
+        codes = json.loads(row.pop("reason_codes_json", None) or "[]")
+    except (TypeError, ValueError):
+        codes = []
+    try:
+        findings = json.loads(row.pop("findings_json", None) or "[]")
+    except (TypeError, ValueError):
+        findings = []
+    try:
+        checks = json.loads(row.pop("check_states_json", None) or "null")
+    except (TypeError, ValueError):
+        checks = None
+    from app.finding_registry import recommended_actions_from_findings
+    review_reasons = [item.get("label") for item in findings if isinstance(item, dict) and item.get("label")]
+    if not review_reasons and row.get("destination") == REVIEW:
+        review_reasons = recommended_actions_from_findings([], codes)
+    if row.get("destination") == REVIEW and row.get("document_classification") in {"SYNTHETIC", "SAMPLE"}:
+        policy_reason = "The active synthetic document safety policy requires Human Review."
+        if not any("synthetic document safety policy" in reason.lower() for reason in review_reasons):
+            review_reasons.insert(0, policy_reason)
+    row["reason_codes"] = codes
+    row["review_reasons"] = review_reasons
+    row["financial_validation"] = (
+        "Failed" if isinstance(checks, dict) and "failed" in checks.values()
+        else "Uncheckable" if not isinstance(checks, dict) or "uncheckable" in checks.values()
+        else "Passed"
+    )
+    if "INVALID_AI_RESPONSE" in codes:
+        row["financial_validation"] = "Uncheckable"
+    row["document_classification_label"] = {
+        "SYNTHETIC": "Synthetic", "SAMPLE": "Synthetic", "STANDARD": "Standard"
+    }.get(row.get("document_classification") or "UNKNOWN", "Unknown")
     currency = normalize_currency(row.get("currency"))
     amount_raw = row.get("amount")
     normalized_amount = None

@@ -15,6 +15,7 @@ from app.drive_state import DriveState
 from app.execution_events import TRIGGER, source_execution, stamp
 from app.job_repository import InvoiceJobRepository
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
+from app.synthetic_demo import admin_synthetic_demo_authorization
 from app.usage_ledger import AdmissionDenied
 from app.scan_history import scan_counts, scan_increment
 
@@ -310,9 +311,14 @@ class DemoRun:
         admission = None
         if self.usage is not None:
             workspace = self.admin_workspace
+            demo_authorization = admin_synthetic_demo_authorization(
+                self.usage.settings, "admin", document,
+            )
             admission = ReviewerAdmission(self.usage, f"admin:{workspace}:{job_id}:{owner}", workspace,
                                           self.admin_account, self.jobs.first_source(job_id) or "drive",
-                                          role="admin")
+                                          role="admin",
+                                          synthetic_policy_override="allow_demo" if demo_authorization else None,
+                                          synthetic_demo_authorization=demo_authorization)
         try:
             outcome = self.engine.submit(job_id, owner, fence, document, bridge, admission=admission)
         except AdmissionDenied as error:

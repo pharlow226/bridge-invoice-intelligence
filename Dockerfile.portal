@@ -4,6 +4,7 @@ COPY pyproject.toml ./
 COPY app ./app
 COPY evaluation/demo ./evaluation/demo
 COPY evaluation/metadata/cases.json ./evaluation/metadata/cases.json
+COPY evaluation/practice/documents/invoice-016.pdf ./evaluation/practice/documents/invoice-016.pdf
 RUN pip install --no-cache-dir '.[portal,drive]' && mkdir -p /data && chown 10001:10001 /data && chmod 0700 /data
 USER 10001:10001
 ENV PORTAL_DATA_DIR=/data/portal

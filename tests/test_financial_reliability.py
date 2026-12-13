@@ -862,9 +862,10 @@ def test_direct_and_native_batch_v2_pipeline_nonbillable(tmp_path):
         jid, _ = engine.receive("portal", "u1", "1", pdf_bytes, filename="kestrel.pdf")
         fence = repo.claim(jid, "w", 100, 300)
         out = engine.submit(jid, "w", fence, pdf_bytes, bridge)
-    assert out["decision"]["folder"] == PROCESSED
+    assert out["decision"]["folder"] == REVIEW
     assert out["decision"]["contract_version"] == 2
     assert out["decision"]["check_states"]["discount_matches"] == "passed"
+    assert out["decision"]["document_classification"] == "SYNTHETIC"
 
     # Native batch v2 path through NativeBatches mock
     batch_repo = InvoiceJobRepository(tmp_path / "batch.sqlite")
@@ -904,8 +905,9 @@ def test_direct_and_native_batch_v2_pipeline_nonbillable(tmp_path):
         assert remote == "batch_v2_ok"
         assert batches.poll({"ws-adm": batch_repo}) == 1
     batch_out = batch_repo.processing_outcome(bj)
-    assert batch_out["decision"]["folder"] == PROCESSED
+    assert batch_out["decision"]["folder"] == REVIEW
     assert batch_out["decision"]["contract_version"] == 2
+    assert batch_out["decision"]["document_classification"] == "SYNTHETIC"
     assert usage.job_expenditure(role="admin", workspace="ws-adm", job=bj)["reported_minor"] == 87
 
 
@@ -1460,3 +1462,48 @@ def test_extraction_mutation_between_preflight_and_transaction_rolls_back_worksp
     reviewer_result = next(x for x in result["per_workspace_results"] if x["role"] == "reviewer")
     assert reviewer_result["status"] == "applied"
     assert len(rev_repo.revalidation_history(rj)) == 1
+
+
+def test_historical_revalidation_plans_verified_v2_pre_tax_discount(tmp_path):
+    fixture = ROOT / "evaluation" / "reliability_fixtures" / "percentage-discount-pretax.json"
+    pdf_path = ROOT / "evaluation" / "reliability_fixtures" / "percentage-discount-pretax.pdf"
+    extraction = json.loads(fixture.read_text(encoding="utf-8"))["extraction"]
+    extraction["discounts"][0]["rate"] = "10"
+    extraction["review_required"] = True
+    extraction["review_reasons"] = ["Synthetic test document warning"]
+    pdf_bytes = pdf_path.read_bytes()
+    now = int(time.time())
+    root = tmp_path / "portal"
+    root.mkdir(parents=True)
+    drive_state = tmp_path / "drive-state.json"
+    settings = RuntimeSettings(synthetic_policy="review")
+    repo = InvoiceJobRepository(drive_state.with_suffix(".sqlite"))
+    job_id, _ = repo.register_document("drive", "verified-v2-discount", "1", pdf_bytes)
+    repo.save_administrator_drive_original(job_id, pdf_bytes)
+    fence = repo.claim(job_id, "test-worker", now - 10, 600)
+    repo.start_submission(job_id, "test-worker", fence, now - 9)
+    decision = decide(extraction, document_bytes=pdf_bytes, synthetic_policy_override="review")
+    repo.record_extraction(
+        job_id, "test-worker", fence, now, extraction, request_id="test-request", cost_ngn="0.00",
+        outcome={"receipt": {"extraction": extraction, "request_id": "test-request", "cost_ngn": "0.00"},
+                 "decision": decision},
+    )
+    repo.mark_routed(job_id)
+
+    plan = build_revalidation_plan(
+        root=root, drive_state_file=drive_state, shared_admin=True, settings=settings, clock=lambda: now,
+    )
+    invoice = next(item for item in plan["invoices"] if item["job_id"] == job_id)
+    discount = next(s for s in invoice["supplements_proposed"] if s["kind"] == "discount")
+    assert discount["source"] == "verified_pdf_text"
+    assert discount["verification_method"] == "pypdfium2_exact_line_parse"
+    assert discount["discount_total"] == "10000.00"
+    assert discount["discounts"][0]["rate"] == "10%"
+    assert discount["discounts"][0]["application"] == "pre_tax"
+    assert invoice["proposed_check_states"] == {
+        "lines_match": "passed", "subtotal_matches": "passed", "discount_matches": "passed",
+        "taxable_amount_matches": "passed", "tax_matches": "passed", "total_matches": "passed",
+    }
+    assert invoice["proposed_destination"] == REVIEW
+    assert plan["summary"]["bridge_calls"] == 0
+    assert plan["financial_reconciliation"]["additional_inference_cost_ngn"] == "0.00"

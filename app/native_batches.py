@@ -20,6 +20,8 @@ from app.financial_normalization import (
 )
 from app.invoice_policy import decide, invalid_response
 from app.processing_engine import ProcessingEngine, ReviewerAdmission
+from app.source_evidence import persist_verified_discount
+from app.synthetic_demo import admin_synthetic_demo_authorization_from_hashes
 from app.usage_ledger import AdmissionDenied, minor_units
 
 SCHEMA = """
@@ -104,6 +106,10 @@ class NativeBatches:
             # Preserve minimal hash-bound payment-restriction evidence before batch settlement
             # (essential when reviewer staged PDF bytes are cleared after Drive handoff).
             if hasattr(jobs, "save_supplement"):
+                persist_verified_discount(
+                    jobs, job_id=job, workspace=workspace, sha256=digest, document=document,
+                    extraction={}, recorded_at=int(self.clock()),
+                )
                 evidence = extract_verified_not_payable_evidence(document)
                 jobs.save_supplement(
                     job_id=job,
@@ -156,6 +162,9 @@ class NativeBatches:
                 "source": jobs.first_source(job) or "portal", "digest": digest,
                 "request": request, "execution": execution,
                 "trusted_demo_context": bool(account.get("trusted_demo_context") is True),
+                "synthetic_demo_authorization": admin_synthetic_demo_authorization_from_hashes(
+                    role, document, account.get("admin_demo_synthetic_sha256_allowlist"),
+                ),
             })
         if not prepared:
             return None
@@ -186,6 +195,7 @@ class NativeBatches:
             jobs.trace(entry["execution"], "quota", job=entry["job"], once=True)
             items[entry["key"]] = {"fence": entry["fence"], "attempt": entry["attempt"],
                                     "trusted_demo_context": entry["trusted_demo_context"],
+                                    "synthetic_demo_authorization": entry["synthetic_demo_authorization"],
                                     "sha256": entry["digest"]}
             digests[entry["key"]] = entry["digest"]
             requested.append(entry["request"])
@@ -342,7 +352,10 @@ class NativeBatches:
         engine = ProcessingEngine(jobs, lambda: int(self.clock()))
         attempt = binding["attempt"]
         admission = (ReviewerAdmission(self.usage, attempt, batch["workspace"], batch["account"], "portal",
-                                       role=batch["role"])
+                                       role=batch["role"],
+                                       synthetic_policy_override=("allow_demo" if binding.get(
+                                           "synthetic_demo_authorization") else None),
+                                       synthetic_demo_authorization=binding.get("synthetic_demo_authorization"))
                      if attempt else None)
         response = item.get("response") if item else None
         response = response if isinstance(response, dict) else {}
@@ -382,7 +395,10 @@ class NativeBatches:
                     document_bytes=original_bytes,
                     verified_restriction=verified_restriction,
                     require_document_evidence=(original_bytes is None),
-                    trusted_demo_context=bool(binding.get("trusted_demo_context") is True),
+                    trusted_demo_context=bool(binding.get("trusted_demo_context") is True
+                                              or binding.get("synthetic_demo_authorization")),
+                    synthetic_policy_override=("allow_demo" if binding.get("synthetic_demo_authorization") else None),
+                    synthetic_demo_authorization=binding.get("synthetic_demo_authorization"),
                     canonical_document_sha256=binding.get("sha256"),
                     supplement=(jobs.merged_evidence_supplement(job)
                                 if hasattr(jobs, "merged_evidence_supplement") else None),

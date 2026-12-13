@@ -174,10 +174,11 @@ def test_short_circuit_preserves_changed_versions_new_files_routing_recovery_and
     velmora_spec = json.loads((ROOT / "evaluation/reliability_fixtures/velmora-standard.json").read_text(encoding="utf-8"))
     bridge = MockBridge(velmora_spec["extraction"])
 
-    # A. Unresolved routing failure (job in 'extracted' state, not yet 'routed') MUST NOT be suppressed
+    # A. This explicitly synthetic fixture correctly routes to Human Review; an unresolved
+    # move to that destination must remain retryable and must not be suppressed.
     drive.upload("unrouted-item", velmora_bytes, rev="v1")
     assert worker.enqueue("direct") == 1
-    drive.fail_move = PROCESSED
+    drive.fail_move = REVIEW
     try:
         worker.drain(bridge)
     except RuntimeError:
@@ -189,7 +190,7 @@ def test_short_circuit_preserves_changed_versions_new_files_routing_recovery_and
     assert worker.drain(bridge) == 0
     assert bridge.calls == 1
     assert worker.jobs.demo_snapshot()["jobs"][0]["state"] == "routed"
-    assert drive.documents["unrouted-item"][1] == PROCESSED
+    assert drive.documents["unrouted-item"][1] == REVIEW
 
     # B. Terminal duplicate in 01_Incoming short-circuits, then file is modified in place (new modifiedTime + new content) -> detected!
     drive.upload("editable-file", velmora_bytes, rev="v1")

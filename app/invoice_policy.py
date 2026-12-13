@@ -77,6 +77,7 @@ def decide(
     require_document_evidence=False,
     synthetic_policy_override=None,
     trusted_demo_context=False,
+    synthetic_demo_authorization=None,
     canonical_document_sha256=None,
 ):
     started = stamp()
@@ -270,6 +271,8 @@ def decide(
                                         "verification_provenance": "verified_evidence_supplement",
                                         "supplement_id": supplement.get("id")})
     policy = synthetic_policy(synthetic_policy_override)
+    if synthetic_demo_authorization not in {None, "admin_sha256_allowlist"}:
+        synthetic_demo_authorization = None
     if classification["classification"] == "UNKNOWN" and classification.get("model_observations"):
         codes.add("SYNTHETIC_EVIDENCE_UNVERIFIED")
         reasons.append("Model reported a synthetic or sample marking, but source-document evidence could not verify it")
@@ -394,6 +397,10 @@ def decide(
         "classification_evidence": classified_evidence,
         "classification_indicators": classification["supporting_indicators"],
         "synthetic_policy": policy,
+        "synthetic_demo_authorization": (
+            synthetic_demo_authorization
+            if allow_synthetic and classification["classification"] in {"SYNTHETIC", "SAMPLE"} else None
+        ),
         "review_priority": ("high" if "NOT_PAYABLE_MARKING" in codes else "normal") if codes else None,
     }
 

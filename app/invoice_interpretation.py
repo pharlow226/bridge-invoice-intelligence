@@ -274,6 +274,32 @@ def interpret_invoice(
             if norm_label and norm_label not in backend_findings:
                 backend_findings.append(norm_label)
 
+    # Plain-language reasons are a projection of the persisted policy decision.
+    # Keep financial validation independent: synthetic policy can require review
+    # even when every applicable arithmetic check passed.
+    reason_codes = list(decision.get("reason_codes") or [])
+    review_reasons = list(backend_findings)
+    if not review_reasons:
+        review_reasons = list(dict.fromkeys(ACTIONS[code] for code in reason_codes if code in ACTIONS))
+    if destination == REVIEW and not review_reasons:
+        review_reasons = ["The saved decision requires review; check the original document and recorded processing details."]
+    check_values = list((check_states or {}).values())
+    financial_validation = (
+        "Failed" if any(value == "failed" for value in check_values)
+        else "Uncheckable" if not check_values or any(value == "uncheckable" for value in check_values)
+        else "Passed"
+    )
+    if "INVALID_AI_RESPONSE" in codes:
+        financial_validation = "Uncheckable"
+    classification = decision.get("document_classification") or "UNKNOWN"
+    classification_label = {"SYNTHETIC": "Synthetic", "SAMPLE": "Synthetic", "STANDARD": "Standard"}.get(
+        classification, "Unknown"
+    )
+    if destination == REVIEW and classification in {"SYNTHETIC", "SAMPLE"}:
+        synthetic_reason = "The active synthetic document safety policy requires Human Review."
+        if not any("synthetic document safety policy" in reason.lower() for reason in review_reasons):
+            review_reasons.insert(0, synthetic_reason)
+
     tax_components = (
         extraction.get("tax_components")
         or ((supplement or {}).get("tax_components") if isinstance(supplement, dict) else None)
@@ -303,6 +329,11 @@ def interpret_invoice(
 
     return {
         "status": status,
+        "processing_status": status,
+        "financial_validation": financial_validation,
+        "document_classification_label": classification_label,
+        "review_reasons": review_reasons if destination == REVIEW else [],
+        "reason_for_review": " ".join(review_reasons) if destination == REVIEW else None,
         "next_actions": next_actions,
         "destination": destination if state == "routed" else None,
         "summary": invoice_summary(extraction, checks, status, deferral=deferral, normalized=normalized),
@@ -316,6 +347,7 @@ def interpret_invoice(
         "tax_status": tax_status,
         "subtotal_equals_total": bool(subtotal_equals_total),
         "document_classification": decision.get("document_classification"),
+        "synthetic_demo_authorization": decision.get("synthetic_demo_authorization"),
         "classification_evidence": decision.get("classification_evidence") or [],
         "financial_checks": checks,
         "check_states": check_states,

@@ -120,6 +120,8 @@ def safe_metadata(data):
         clean["relevance"] = values["relevance"]
     if values.get("mode") in ("direct", "batch"):
         clean["mode"] = values["mode"]
+    if values.get("synthetic_demo_authorization") == "admin_sha256_allowlist":
+        clean["synthetic_demo_authorization"] = values["synthetic_demo_authorization"]
     if safe_identifier(values.get("trigger_id")):
         clean["trigger_id"] = values["trigger_id"]
     for key in ("requested_at", "execution_started_at", "queue_wait_ms"):

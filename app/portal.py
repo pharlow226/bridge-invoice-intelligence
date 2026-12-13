@@ -511,6 +511,22 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         invoice_number = invoice.get("invoice_number")
         if isinstance(invoice_number, str) and safe_identifier(invoice_number.replace("/", "-")) is None:
             invoice_number = None
+        from app.finding_registry import recommended_actions_from_findings
+        finding_rows = decision.get("findings") or []
+        codes = decision.get("reason_codes") or []
+        checks = decision.get("check_states")
+        reasons = [item.get("label") for item in finding_rows if isinstance(item, dict) and item.get("label")]
+        if not reasons and decision.get("folder") == "04_Human_Review":
+            reasons = recommended_actions_from_findings([], codes)
+        if decision.get("folder") == "04_Human_Review" and decision.get("document_classification") in {"SYNTHETIC", "SAMPLE"}:
+            policy_reason = "The active synthetic document safety policy requires Human Review."
+            if not any("synthetic document safety policy" in reason.lower() for reason in reasons):
+                reasons.insert(0, policy_reason)
+        validation = ("Failed" if isinstance(checks, dict) and "failed" in checks.values()
+                      else "Uncheckable" if not isinstance(checks, dict) or "uncheckable" in checks.values()
+                      else "Passed")
+        if "INVALID_AI_RESPONSE" in codes:
+            validation = "Uncheckable"
         return {"state": summary["state"], "sources": summary["sources"], "mode": mode,
                 "invoice_number": invoice_number if isinstance(invoice_number, str) else None,
                 "model": safe_identifier(receipt.get("model")),
@@ -519,7 +535,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "input_tokens": usage_data.get("prompt_tokens"), "output_tokens": usage_data.get("completion_tokens"),
                 "reported_minor": reported, "estimated_minor": estimated, "latency_ms": receipt.get("latency_ms"),
                 "destination": safe_identifier(decision.get("folder")),
-                "reason_codes": [code for code in decision.get("reason_codes", []) if safe_identifier(code)],
+                "reason_codes": [code for code in codes if safe_identifier(code)],
+                "review_reasons": reasons, "financial_validation": validation,
+                "document_classification": decision.get("document_classification") or "UNKNOWN",
                 "arithmetic_passed": all(decision["arithmetic"].values()) if decision.get("arithmetic") else None}
 
     def analytics(session, *, include_expired=False):
@@ -762,7 +780,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                               "check_states", "discount_status", "normalized", "normalized_dates",
                               "purchase_order_number", "payment_reference", "tax_status",
                               "subtotal_equals_total", "document_classification", "classification_evidence",
-                              "synthetic_policy", "payment_restriction", "review_priority",
+                              "synthetic_policy", "synthetic_demo_authorization", "payment_restriction", "review_priority",
                               "findings", "reason_codes", "reasons") if key in decision},
             }
             if "original_decision" in outcome:
@@ -920,6 +938,13 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 return ""
             return datetime.fromtimestamp(ms / 1000, tz=wat).strftime("%d %b %Y, %I:%M %p WAT")
 
+        def processing_label(row):
+            if row.get("state") == "routed":
+                return {"03_Processed": "Processed", "04_Human_Review": "Needs Review",
+                        "05_Failed": "Failed"}.get(row.get("destination"), "Routed")
+            return {"queued": "Pending", "claimed": "Processing", "submitting": "Processing",
+                    "extracted": "Processing", "uncertain": "Needs reconciliation"}.get(row.get("state"), row.get("state", ""))
+
         def fmt_wat_sec(sec):
             if sec is None:
                 return ""
@@ -938,7 +963,8 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         writer.writerow(("Filename", "Job", "State", "Reported cost NGN", "Received", "Processed at (WAT)",
                          "Revalidated at (WAT)", "Original source",
                          "Duplicate submissions", "Internal Drive transfers", "Routine scan rechecks",
-                         "Purchase order", "Payment reference", "Document classification"))
+                         "Purchase order", "Payment reference", "Processing status", "Financial validation",
+                         "Document classification", "Reason for review", "Required next action"))
         for row in records:
             name = csv_safe(row["filename"])
             cost_entry = ledger_costs.get(row["job_id"])
@@ -953,7 +979,11 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 row["source"], row["duplicate_sightings"], row["internal_transfers"], row["scan_rechecks"],
                 csv_safe(row.get("purchase_order_number")),
                 csv_safe(row.get("payment_reference")),
+                processing_label(row),
+                csv_safe(row.get("financial_validation")),
                 csv_safe(row.get("document_classification")),
+                csv_safe("; ".join(row.get("review_reasons") or [])),
+                csv_safe("; ".join(row.get("review_reasons") or [])),
             ))
         return Response(buffer.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="invoice-report.csv"'})
@@ -973,6 +1003,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 "actions": ACTIONS, "active_jobs": summary["active"],
                 "global_active_jobs": summary["global_active"],
                 "global_max_concurrent": settings.global_max_concurrent,
+                "synthetic_policy": settings.synthetic_policy,
                 "timezone": settings.timezone}
 
     @portal.post("/portal/admin/operations/{action}", status_code=202)

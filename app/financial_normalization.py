@@ -505,9 +505,10 @@ def extract_pdf_pages(document: bytes) -> list[str]:
 
 
 PDF_DISCOUNT_LINE_RE = re.compile(
-    r"^\s*(?P<label>(?:trade\s+|early\s+payment\s+|volume\s+|commercial\s+)?discount(?:\s*\([^)\n]{1,32}\))?)\s*[:\-]?\s*(?P<value>[^\r\n]+?)\s*$",
+    r"^\s*(?P<label>(?:(?:pre|post)[- ]tax\s+|[A-Za-z][A-Za-z0-9 &'/-]{0,40}\s+)?discount(?:\s*\([^)\n]{1,32}\))?)\s*[:\-]?\s*(?P<value>[^\r\n]+?)\s*$",
     re.IGNORECASE,
 )
+PDF_DISCOUNT_RATE_RE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:%|percent)(?![A-Za-z])", re.IGNORECASE)
 PDF_SUBTOTAL_LINE_RE = re.compile(r"^\s*(?:gross\s+)?subtotal\b", re.IGNORECASE)
 PDF_TAX_LINE_RE = re.compile(r"^\s*(?:vat\b|tax(?!\s*id\b)(?:\s+rate|\s+amount|\s+total)?\b)", re.IGNORECASE)
 PDF_TOTAL_LINE_RE = re.compile(r"^\s*(?:grand\s+|invoice\s+)?total\b", re.IGNORECASE)
@@ -518,12 +519,10 @@ def extract_verified_pdf_discount(
     *,
     expected_currency: str | None = None,
 ) -> dict | None:
-    """Extract an explicit printed invoice-level Discount line from a verified PDF.
+    """Extract an explicit printed invoice-level discount rate, amount and placement.
 
-    Returns evidence metadata including page, supporting text, parsed amount, and
-    structural pre_tax/post_tax position (determined strictly by explicit line order
-    between Subtotal and Tax/VAT vs after Tax). Never infers an undocumented discount
-    from arithmetic differences.
+    Placement comes from explicit pre/post-tax wording or structural line order.
+    Arithmetic differences never establish a discount.
     """
     pages = extract_pdf_pages(document)
     if not pages:
@@ -541,25 +540,44 @@ def extract_verified_pdf_discount(
             if not found:
                 continue
             raw_val = found.group("value").strip()
+            rates = list(dict.fromkeys(
+                match.group(0).strip().replace(" ", "")
+                for match in PDF_DISCOUNT_RATE_RE.finditer(f"{found.group('label')} {raw_val}")
+            ))
+            if len(rates) > 1:
+                continue
+            rate = rates[0] if rates else None
             try:
                 parsed = parse_money(raw_val, expected_currency=expected_currency, allow_negative=True)
             except NormalizationError:
-                continue
-            amount = abs(parsed.amount)
-            # Determine pre_tax vs post_tax strictly from explicit line order on the PDF.
-            if subtotal_idx is not None and tax_idx is not None and subtotal_idx < idx < tax_idx:
-                application = "pre_tax"
-            elif tax_idx is not None and total_idx is not None and tax_idx < idx < total_idx:
-                application = "post_tax"
+                residual = PDF_DISCOUNT_RATE_RE.sub("", raw_val).strip(" :()=-")
+                if not rate or residual:
+                    continue
+                amount = None
             else:
-                application = "unknown"
+                amount = abs(parsed.amount)
+            # Determine pre_tax vs post_tax strictly from explicit line order on the PDF.
+            label = found.group("label")
+            stated_application = (
+                "pre_tax" if re.search(r"\bpre[- ]tax\b", label, re.IGNORECASE) else
+                "post_tax" if re.search(r"\bpost[- ]tax\b", label, re.IGNORECASE) else None
+            )
+            if subtotal_idx is not None and tax_idx is not None and subtotal_idx < idx < tax_idx:
+                structural_application = "pre_tax"
+            elif tax_idx is not None and total_idx is not None and tax_idx < idx < total_idx:
+                structural_application = "post_tax"
+            else:
+                structural_application = None
+            if stated_application and structural_application and stated_application != structural_application:
+                continue
+            application = stated_application or structural_application or "unknown"
             matches.append({
                 "page": page_index,
                 "supporting_text": line[:240],
-                "description": found.group("label").strip(),
-                "kind": "fixed",
-                "rate": None,
-                "amount": format_decimal(amount),
+                "description": label.strip(),
+                "kind": "percentage" if rate else "fixed",
+                "rate": rate,
+                "amount": format_decimal(amount) if amount is not None else None,
                 "raw_amount": raw_val,
                 "application": application,
             })
@@ -622,6 +640,7 @@ def extract_verified_not_payable_evidence(document: bytes) -> dict:
 
 SYNTHETIC_PATTERNS = (
     re.compile(r"\bsynthetic\s+(?:demonstration|demo|fixture|test)\b", re.IGNORECASE),
+    re.compile(r"\bsynthetic\s+development\s+fixture\b", re.IGNORECASE),
     re.compile(r"\bdemonstration\s+only\b", re.IGNORECASE),
     re.compile(r"\bfictional(?:\s+\w+)?\s+supplier\b", re.IGNORECASE),
     re.compile(r"\ball\s+parties\s+and\s+transaction\s+details\s+are\s+fictional\b", re.IGNORECASE),

@@ -88,7 +88,11 @@ def test_invalid_policy_override_defaults_to_review():
 
 
 def test_demo_like_identifiers_without_evidence_process_normally():
-    result = decide(single_vat(), document_bytes=VERIFIED_STANDARD_PDF, synthetic_policy_override="review")
+    plain_pdf = build_simple_pdf([
+        "Invoice", "Supplier: Rivermark Office Demo Ltd", "Supplier tax ID: DEMO-TAX-005",
+        "Total: 53750.00",
+    ])
+    result = decide(single_vat(), document_bytes=plain_pdf, synthetic_policy_override="review")
     assert result["folder"] == PROCESSED and result["document_classification"] == "STANDARD"
 
 
@@ -273,9 +277,9 @@ def test_mocked_direct_and_native_batch_v3_contract_parity(tmp_path):
         fence = repo.claim(jid, "w", 100, 300)
         out = engine.submit(jid, "w", fence, pdf_bytes, bridge)
     assert out["decision"]["contract_version"] == 3
-    assert out["decision"]["folder"] == PROCESSED
+    assert out["decision"]["folder"] == REVIEW
     assert out["decision"]["check_states"]["tax_components_match"] == "passed"
-    assert out["decision"]["document_classification"] == "STANDARD"
+    assert out["decision"]["document_classification"] == "SYNTHETIC"
 
     batch_repo = InvoiceJobRepository(tmp_path / "v3-batch.sqlite")
     settings = RuntimeSettings(admin_email="a@example.com", demo_email="r@example.com", live_inference=True, batch_enabled=True)
@@ -316,5 +320,6 @@ def test_mocked_direct_and_native_batch_v3_contract_parity(tmp_path):
         assert batches.poll({"ws-adm": batch_repo}) == 1
     b_out = batch_repo.processing_outcome(bj)
     assert b_out["decision"]["contract_version"] == 3
-    assert b_out["decision"]["folder"] == PROCESSED
+    assert b_out["decision"]["folder"] == REVIEW
     assert b_out["decision"]["check_states"]["tax_components_match"] == "passed"
+    assert b_out["decision"]["document_classification"] == "SYNTHETIC"
