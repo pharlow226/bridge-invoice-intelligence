@@ -239,13 +239,40 @@ class InvoiceJobRepository:
     def events(self, *, job=None, execution=None, after=0):
         with closing(self._connect()) as db:
             db.row_factory = sqlite3.Row
-            rows = db.execute("""SELECT id,execution,job,document,source,stage,status,started_ms,
-                                 completed_ms,duration_ms,code,metadata FROM execution_events
-                                 WHERE id>? AND ((? IS NOT NULL AND job=?) OR execution=?
-                                     OR json_extract(metadata,'$.trigger_id')=?)
-                                 ORDER BY id LIMIT 200""", (after, job, job, execution, execution))
+            rows = db.execute("""WITH anchors AS (
+                                    SELECT job,MIN(id) AS first_id FROM execution_events
+                                    WHERE job IS NOT NULL AND (execution=? OR json_extract(metadata,'$.trigger_id')=?)
+                                    GROUP BY job
+                                ), terminals AS (
+                                    SELECT e.job,MIN(e.id) AS terminal_id FROM execution_events e
+                                    JOIN anchors a ON a.job=e.job AND e.id>=a.first_id
+                                    WHERE e.stage IN ('completed','failure','batch_partial','batch_failed')
+                                    GROUP BY e.job
+                                )
+                                SELECT e.id,e.execution,e.job,e.document,e.source,e.stage,e.status,e.started_ms,
+                                       e.completed_ms,e.duration_ms,e.code,e.metadata FROM execution_events e
+                                WHERE e.id>? AND (
+                                    (? IS NOT NULL AND e.job=?) OR e.execution=?
+                                    OR json_extract(e.metadata,'$.trigger_id')=?
+                                    OR (?=1 AND EXISTS (
+                                        SELECT 1 FROM anchors a LEFT JOIN terminals t ON t.job=a.job
+                                        WHERE e.job=a.job AND e.id>=a.first_id
+                                          AND (t.terminal_id IS NULL OR e.id<=t.terminal_id)
+                                    ))
+                                ) ORDER BY e.id LIMIT 200""",
+                              (execution, execution, after, job, job, execution, execution,
+                               int(bool(execution and execution.startswith("op:")))))
             return [{**dict(row), "metadata": json.loads(row["metadata"]), "summary": LABELS[row["stage"]]}
                     for row in rows]
+
+    def operation_job_ids(self, execution):
+        """Return workspace-local jobs sighted during the named operation."""
+        with closing(self._connect()) as db:
+            return [row[0] for row in db.execute(
+                """SELECT DISTINCT job FROM execution_events
+                   WHERE job IS NOT NULL AND (execution=? OR json_extract(metadata,'$.trigger_id')=?)
+                   ORDER BY job""", (execution, execution),
+            )]
 
     def trace_summary(self, job):
         with closing(self._connect()) as db:

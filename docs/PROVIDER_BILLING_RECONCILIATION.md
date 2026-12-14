@@ -42,3 +42,9 @@ Wekoya documents company-key access with the `usage` scope to `GET /v1/wallet` a
 4. Keep account-level reconciliation administrator-only. Keep credentials and raw evidence in the private job. Use app labels prospectively if approved. Keep the process read-only and independent of inference and admission.
 
 See [release and reconciliation procedure](NATIVE_BATCH_ACCOUNTING_RELEASE.md) for automatic batch settlement, the historical operation and the worker-only account snapshot. No automated attribution from account records is available yet.
+
+## Provider snapshot freshness review — 14 December 2026
+
+The administrator account snapshot is a separate, read-only view of the worker credential's provider balance and 30-day usage. Successful refreshes are coalesced for 15 minutes; the portal labels a snapshot current when its observation is at most 30 minutes old. Failed refreshes preserve the last successful figures while marking availability unavailable. Reviewer access is denied. The application ledger remains the source for this application's request-level tokens and reported settlement costs; provider account usage must not be added to or substituted for that ledger.
+
+For the 14 December operator-reported rehearsal, the dashboard initially showed a 07:59:32 WAT snapshot while the three Drive invoices settled at approximately 08:02. A subsequent refresh at 08:15:11 WAT matched the Wekoya console (₦1,955.66 available, ₦44.34 30-day expenditure, 21 requests). This supplied chronology supports a delayed scheduled refresh, not a confirmed persistent polling failure. Existing mocked tests cover coalescing, stale/failure status, retention of prior figures, response redaction and admin-only access. No provider polling or accounting-code change was needed for this review, and no additional inference was requested.

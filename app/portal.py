@@ -484,6 +484,34 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 return {"execution": ref}, repo.trace_summary(job) if job else None
         raise HTTPException(404, "Execution not found in this workspace.")
 
+    def operation_snapshot(repo, ref, session):
+        saved = requests.get(ref, session["workspace"])
+        if saved is None:
+            raise HTTPException(404, "Execution not found in this workspace.")
+        events = repo.events(execution=ref)
+        job_ids = repo.operation_job_ids(ref)
+        terminal_jobs = {"routed", "uncertain"}
+        pending = sum((repo.trace_summary(job) or {}).get("state") not in terminal_jobs for job in job_ids)
+        finished_event = any(row["stage"] in {"operation_finished", "operation_interrupted"} for row in events)
+        inference_jobs = {row["job"] for row in events if row["job"] is not None
+                          and row["stage"] in {"bridge_start", "batch_reconcile"}}
+        shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
+        job_costs = usage.workspace_job_costs(role=session["role"], workspace=session["workspace"],
+                                              shared_admin=shared_admin)
+        measured = [job_costs[job] for job in inference_jobs if job in job_costs]
+        reported = [row["reported_minor"] for row in measured if row["reported_minor"] is not None]
+        token_values = [row["total_tokens"] for row in measured if row["total_tokens"] is not None]
+        return {key: saved[key] for key in ("action", "state", "requested", "started", "finished", "count")} | {
+            "worker_online": worker_status().get("online", False),
+            "pending_jobs": pending,
+            "terminal": saved["state"] in {"completed", "failed", "interrupted"} and pending == 0 and finished_event,
+            "inference_attempts": len(inference_jobs),
+            "priced_attempts": len(reported),
+            "reported_minor": sum(reported) if reported else None,
+            "token_attempts": len(token_values),
+            "total_tokens": sum(token_values) if token_values else None,
+        }
+
     def summary_view(summary, *, session=None, job_id=None):
         if summary is None:
             return None
@@ -655,9 +683,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
         selector, summary = trace_selection(repo, ref, session)
         operation = None
         if ref.startswith("op:"):
-            saved = requests.get(ref, session["workspace"])
-            operation = {key: saved[key] for key in ("action", "state", "requested", "started", "finished")}
-            operation["worker_online"] = worker_status().get("online", False)
+            operation = operation_snapshot(repo, ref, session)
         rows = repo.events(**selector, after=min(max(0, after), 2**63 - 1))
         trace_job = selector.get("job") or (rows[-1]["job"] if rows else None)
         return {"events": analytics(session).annotate_intake(rows),
@@ -692,14 +718,18 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 if rows:
                     trace_job = selector.get("job") or rows[-1]["job"]
                     yield f"event: summary\ndata: {json.dumps(summary_view(summary, session=session, job_id=trace_job))}\n\n"
-                    command_terminal = rows[-1]["stage"] in {"operation_finished", "operation_interrupted"}
                     trace_terminal = (summary and summary["state"] in {"routed", "uncertain"}
                                       or selector.get("execution") and rows[-1]["status"] in {"failed", "skipped"})
-                    if len(rows) < 200 and (command_terminal if ref.startswith("op:") else trace_terminal):
+                    if len(rows) < 200 and not ref.startswith("op:") and trace_terminal:
                         yield "event: finished\ndata: {}\n\n"
                         return
                 elif position:
                     yield ": heartbeat\n\n"
+                if ref.startswith("op:"):
+                    operation = await asyncio.to_thread(operation_snapshot, repo, ref, session)
+                    if operation["terminal"] and len(rows) < 200:
+                        yield "event: finished\ndata: {}\n\n"
+                        return
                 await asyncio.sleep(1)
 
         return StreamingResponse(events(), media_type="text/event-stream",

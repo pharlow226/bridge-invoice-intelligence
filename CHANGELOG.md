@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-14 — Under the Hood live execution inspector (local candidate)
+
+- Fixed the empty default inspector view: opening Under the Hood now follows the latest persisted operation or active job and preserves completed activity. Removed the execution-view and execution selectors.
+- Extended operation event reads from each `trigger_id` sighting through the linked job's recorded terminal event. SSE and polling stay active after discovery until all linked jobs finish. Added visible recorded scan, financial-admission, expenditure, and operation lifecycle stages; no fabricated progress or estimated charge is added.
+- Focused regression: **22 passed in 25.22s** across repository, portal presentation, inspector and operator triggers. Authenticated local Chromium with mocked events showed two correlated Drive job timelines, a completed scan with two jobs still processing, and ledger-backed mock totals (1 attempt, 1,159 tokens, ₦1.74); 390/768/1440 px checks had no horizontal overflow. No Bridge request was made; hosted verification is pending.
+
+## 2026-12-14 — Final rehearsal evidence and local release review
+
+- Operator-provided hosted results for release `791ddea6fb6d108b177258f96911be57cc31da56`: production health and both Bridge containers were reported healthy on the exact release; the corrected CSV was reported consistent against 10 Administrator invoices. The correction's hosted status comes from supplied operator evidence, not a new query in this local review.
+- Operator-provided invoice rehearsal: Gmail 3 unique documents (3,967 tokens, ₦5.71); Drive Cendrix/Solberg/Orvellan 3 unique extractions (4,093 tokens, ₦6.21); three matching manual uploads were duplicates with zero additional inference, tokens or charge. Cendrix passed four checks, Solberg passed five with PDF-verified ₦2,000 post-tax discount, and Orvellan retained the ₦2,000 total discrepancy; all three synthetic documents routed to Human Review.
+- Operator-provided final ledger and Wekoya screenshots: platform 15 attempts / 18,144 tokens / ₦25.31 (Admin ₦22.11; Reviewer ₦3.20), all priced with no active reservations or uncertain holds; Wekoya ₦1,955.66 credit, ₦44.34 30-day expenditure and 21 requests. Duplicate uploads left these figures unchanged. The provider snapshot refreshed at 08:15:11 WAT after a prior 07:59:32 snapshot; evidence supports delayed refresh, not a persistent refresh defect.
+- Full local regression rerun with `.venv/stage4a`, `PYTHONPATH=.venv/stage4a`, and test-only `SOURCE_COMMIT=791ddea6fb6d108b177258f96911be57cc31da56`: **344 passed in 162.86s**. No provider calls or hosted mutations. Changes remain a local candidate; no push or deployment was performed.
+
 ## 2026-12-14 — CSV recommended action correction (local candidate)
 
 - Corrected the Administrator and Reviewer CSV `Required next action` field to use the same persisted invoice interpretation and merged evidence supplements as the dashboard detail view, rather than repeating `Reason for review`.

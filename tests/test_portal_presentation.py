@@ -30,7 +30,13 @@ def test_workspace_navigation_and_technical_disclosures_start_safely():
     assert "hidden" in controls["monitor"][1]
     assert controls["monitor"][1]["aria-controls"] == "inspector"
     assert controls["traceConnection"][1]["role"] == "status"
-    assert controls["traceView"][0] == "select"
+    assert "traceView" not in controls
+    assert "traceSelection" not in controls
+    assert "previousActive" not in controls
+    assert "moreActive" not in controls
+    assert controls["traceBusiness"][0] == "ol"
+    assert "No operation is running" in markup
+    assert "executionChoices(" not in markup
     assert controls["detailInspector"][1]["aria-controls"] == "inspector"
     assert "hidden" in controls["systemNav"][1]
     assert "hidden" in controls["reviewerNav"][1]

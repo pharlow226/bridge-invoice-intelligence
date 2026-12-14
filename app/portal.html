@@ -107,7 +107,6 @@ details {border-top:1px solid var(--line);margin-top:16px;padding-top:10px}
 summary {cursor:pointer;font-weight:650}
 pre {white-space:pre-wrap;overflow-wrap:anywhere}
 #inspector {position:fixed;inset:0 0 0 auto;z-index:5;width:min(520px,100%);height:100dvh;overflow:auto;overscroll-behavior:contain;background:var(--surface);border-left:1px solid var(--line);box-shadow:-8px 0 28px #18181b12;padding:20px 24px}
-#traceSelection {display:block;width:100%;margin-top:5px}
 #traceStatus,#traceElapsed,#traceSummary {color:var(--secondary);font-size:.86rem}
 #traceBusiness {border-left:2px solid var(--line);padding-left:14px}
 #traceBusiness div {padding:5px 0}
@@ -172,7 +171,6 @@ body[data-rail="collapsed"] .channel-links {padding-left:0;margin-left:0;border:
 body[data-rail="collapsed"] .sidebar-account button{justify-content:center;padding-inline:0}
 body[data-rail="collapsed"] .monitor-count{display:none}
 @media(max-width:767px){body[data-rail="collapsed"] .sidebar-account button{justify-content:flex-start;padding-inline:10px}body[data-rail="collapsed"] .monitor-count:not([hidden]){display:inline}}
-#traceView,#traceSelection{display:block;width:100%;margin-top:5px}
 #traceConnection{color:var(--brand);font-weight:700}
 #traceScope{font-size:.83rem}
 #traceBusiness{list-style:none;margin:0;padding:0 0 0 14px}
@@ -363,12 +361,9 @@ body[data-rail="collapsed"] .monitor-count{display:none}
 <aside id="inspector" aria-labelledby="inspectorTitle" hidden>
 <div class="row"><h2 id="inspectorTitle">Under the Hood</h2><button id="closeInspector" type="button">Close inspector</button></div>
 <p id="traceConnection" role="status"></p>
-<label>Execution view <select id="traceView"><option value="active">Active Executions</option><option value="recent">Recent Executions</option></select></label>
-<p id="traceScope" class="muted"></p><button id="previousActive" type="button" hidden>Previous active jobs</button><button id="moreActive" type="button" hidden>Next active jobs</button>
-<label>Execution <select id="traceSelection"><option value="">Select an invoice or intake event</option></select></label>
 <p id="traceStatus" role="status"></p>
 <p id="traceElapsed"></p>
-<h3>Execution overview</h3><p id="traceOutcome"></p><ol id="traceBusiness" aria-label="Recorded activity"></ol><details id="traceTechnical"><summary>Technical execution timeline</summary><p id="traceSummary"></p><ol id="traceList" aria-label="Execution timeline"></ol></details>
+<p id="traceOutcome"></p><ol id="traceBusiness" aria-label="Recorded activity"></ol><details id="traceTechnical"><summary>Technical execution timeline</summary><p id="traceSummary"></p><ol id="traceList" aria-label="Execution timeline"></ol></details>
 </aside>
 <script>
 const find=id=>document.getElementById(id), message=text=>find("message").textContent=text;
@@ -376,7 +371,7 @@ let csrf="", offset=0, paused=false, viewGeneration=0;
 let traces=[], selectedTrace="", traceVersion=0, stream=null, polling=null, cursor=0, seenEvents=new Set();
 let lastGroup="", timing={};
 let inspectorOpener=null;
-let recentExecutions=[], observedTrace=null;
+let recentExecutions=[];
 const activeStates=new Set(["queued","claimed","submitting","extracted"]);
 const channelNames={portal:"Manual Upload",drive:"Google Drive",gmail:"Gmail"};
 let selectedChannel="", usageRows=[], visibleRecords=[], accountLoadedAt=0;
@@ -1461,7 +1456,6 @@ async function load({background=false}={}){
   monitorCount.textContent=activeCount;
   monitor.setAttribute("aria-label","Under the Hood, "+activeCount+" queued or in-progress jobs");
   monitor.title="Under the Hood · "+activeCount+" queued or in progress";
-  if(!find("inspector").hidden)refreshExecutionChoices();
   find("limits").textContent=`Up to ${state.limits.files} PDFs per upload, ${state.limits.size/1000000} MB and ${state.limits.pages} pages each. ${state.limits.concurrent} concurrent inference job(s). ${state.role==="reviewer"?"Original PDFs retained for "+state.limits.retention_hours+" hours.":""}`;
   const service=!state.limits.worker_online
     ? "The worker is offline. Submitted invoices stay queued and processing resumes when the worker returns."
@@ -1671,8 +1665,6 @@ function closeInspector(){
 }
 function renderSummary(summary){
   if(!summary)return;
-  observedTrace=summary;
-  refreshExecutionChoices();
   const batchState=summary.mode!=="batch"?null
     :summary.state==="queued"?"Queued for batch"
     :summary.batch_id&&summary.state==="submitting"?"Native batch submitted":null;
@@ -1721,6 +1713,8 @@ function renderTiming(){
 }
 const businessStages={
   portal_upload:"Invoice received",drive_read:"Invoice received",gmail_attachment:"Invoice received",
+  drive_scan:"Google Drive scan completed",drive_folder_check:"Google Drive folders checked",
+  gmail_query:"Gmail scan started",gmail_message:"Email message discovered",
   validation_started:"Document verification",file_validated:"Document verification",
   fingerprint:"Document identity checked",duplicate_check:"Document identity checked",duplicate:"Duplicate submission",
   stored:"Original stored",reviewer_drive_uploaded:"Original stored",drive_move_processing:"Original stored",
@@ -1731,6 +1725,8 @@ const businessStages={
   completed:"Processing completed",revalidated:"Historical validation updated",failure:"Processing stopped",batch_submit:"Submitting scheduled invoices",
   batch_active:"Waiting for scheduled results",batch_poll:"Waiting for scheduled results",
   batch_reconcile:"Checking scheduled results",batch_partial:"Scheduled processing incomplete",batch_failed:"Scheduled processing stopped",
+  quota:"Financial admission checked",expenditure:"Inference expenditure recorded",
+  operation_running:"Operation started",operation_finished:"Operation completed",
 };
 function appendBusinessStage(event){
   const label=businessStages[event.stage]||(event.status==="failed"?"An operation stopped":null);
@@ -1800,25 +1796,35 @@ function traceDone(summary){
   return summary&&["routed","uncertain"].includes(summary.state);
 }
 function operationDone(data){
-  return ["completed","failed","interrupted"].includes(data.operation?.state);
+  return Boolean(data.operation?.terminal);
 }
 function operationStatus(operation){
   if(!operation)return;
+  const pending=operation.pending_jobs>0?" · "+operation.pending_jobs+" invoice job(s) still processing":"";
+  const recorded=[];
+  if(operation.inference_attempts>0)recorded.push(operation.inference_attempts+" recorded inference attempt(s)");
+  if(operation.total_tokens!=null)recorded.push(operation.total_tokens.toLocaleString()+" tokens across "+
+    operation.token_attempts+"/"+operation.inference_attempts+" attempts");
+  if(operation.reported_minor!=null)recorded.push(naira(operation.reported_minor)+" reported across "+
+    operation.priced_attempts+"/"+operation.inference_attempts+" attempts");
+  if(operation.inference_attempts>operation.priced_attempts)recorded.push(
+    (operation.inference_attempts-operation.priced_attempts)+" attempt(s) without a reported charge yet");
+  find("traceOutcome").textContent=recorded.join(" · ");
   if(!operation.worker_online){
-    find("traceStatus").textContent="Worker offline · Last recorded state: "+operation.state;
+    find("traceStatus").textContent="Worker offline · Last recorded state: "+operation.state+pending;
   }else{
-    find("traceStatus").textContent="Operation "+operation.state;
+    find("traceStatus").textContent="Operation "+operation.state+pending;
   }
 }
 async function inspectTrace(ref){
   stopTrace();
-  selectedTrace=ref;observedTrace=null;cursor=0;seenEvents=new Set();lastGroup="";timing={};
+  selectedTrace=ref;cursor=0;seenEvents=new Set();lastGroup="";timing={};
   find("traceOutcome").textContent="";
   find("traceBusiness").replaceChildren();
   find("traceElapsed").textContent="";
   find("traceList").replaceChildren();find("traceSummary").textContent="";
-  find("traceConnection").textContent=ref?"Loading recorded activity":"No execution selected";
-  if(!ref){find("traceStatus").textContent="Select an execution to inspect.";return;}
+  find("traceConnection").textContent=ref?"Loading recorded activity":"No operation is running";
+  if(!ref){find("traceStatus").textContent="Start a scan or processing operation, or open an invoice’s processing history.";return;}
   const version=traceVersion;
   const path="traces/"+encodeURIComponent(ref);
   async function poll(){
@@ -1829,7 +1835,7 @@ async function inspectTrace(ref){
       find("traceConnection").textContent="Polling for updates";
       data.events.forEach(appendTrace);renderSummary(data.summary);
       operationStatus(data.operation);
-      if((traceDone(data.summary)||operationDone(data)||["operation_finished","operation_interrupted"].includes(data.events.at(-1)?.stage))
+      if((traceDone(data.summary)||operationDone(data))
          &&data.events.length<200){
         find("traceConnection").textContent="Historical replay";
         find("traceStatus").textContent="Saved execution history";
@@ -1849,7 +1855,7 @@ async function inspectTrace(ref){
     if(version!==traceVersion)return;
     data.events.forEach(appendTrace);renderSummary(data.summary);
     const last=data.events.at(-1);
-    if((ref.startsWith("op:") ? operationDone(data)||["operation_finished","operation_interrupted"].includes(last?.stage)
+    if((ref.startsWith("op:") ? operationDone(data)
       : traceDone(data.summary)||(!data.summary&&last?.status==="failed")||last?.stage==="duplicate")&&data.events.length<200){
       find("traceConnection").textContent="Historical replay";
       find("traceStatus").textContent=data.events.length?"Saved execution history":"Saved result. No stage events were recorded for this run.";return;
@@ -1892,53 +1898,13 @@ async function inspectTrace(ref){
     }
   }
 }
-function executionChoices(mode){
-  const choices=new Map();
-  for(const row of (mode==="active"?activeExecutions:traces.filter(row=>!activeStates.has(row.state)))){
-    const ref="job:"+row.job_id;
-    const observation=ref===selectedTrace?observedTrace:null;
-    const currentState=observation?.state||row.state, mode=observation?.mode||row.mode;
-    const state=row.execution_state==="awaiting_batch"?"Awaiting batch results"
-      :mode==="batch"&&currentState==="queued"?"Queued for batch":states[currentState];
-    const label=[invoiceLabel(row),row.supplier_name&&row.filename,sources[row.source],mode==="batch"?"Native batch":mode==="direct"?"Direct":null,state].filter(Boolean).join(" · ");
-    choices.set(ref,label);
-  }
-  if(mode==="recent"){
-    const active=new Set(activeExecutions.map(row=>"job:"+row.job_id));
-    for(const row of recentExecutions){
-      const key=row.job?"job:"+row.job:row.execution;
-      if(!choices.has(key)&&!active.has(key))choices.set(key,row.job?"Invoice execution":"Recorded intake or operation");
-    }
-  }
-  return choices;
-}
-function refreshExecutionChoices(ref=selectedTrace){
-  const mode=find("traceView").value, choices=executionChoices(mode), select=find("traceSelection");
-  const label=choices.get(ref)||executionChoices(mode==="active"?"recent":"active").get(ref)
-    ||Array.from(select.options).find(option=>option.value===ref)?.textContent;
-  if(ref&&!choices.has(ref))choices.set(ref,label||"Selected execution outside this list");
-  const placeholder=mode==="active"?"Select an active execution":"Select a recent execution";
-  const entries=[["",placeholder],...choices];
-  if(JSON.stringify(entries)!==JSON.stringify(Array.from(select.options,option=>[option.value,option.textContent]))){
-    select.replaceChildren(...entries.map(([value,text])=>new Option(text,value)));
-  }
-  select.value=ref;
-  find("moreActive").hidden=mode!=="active"||activeOffset==null;
-  find("previousActive").hidden=mode!=="active"||activePage===0;
-  find("traceScope").textContent=mode==="active"
-    ?(executionChoices("active").size?"Active jobs in this workspace.":"No active executions in this workspace.")
-    :"Saved jobs and the authorized recent execution index.";
-}
 async function loadActiveExecutions(generation,offset=0){
   const result=await api("executions/active?"+new URLSearchParams({offset}));
   if(generation!==viewGeneration||find("inspector").hidden)return;
   activePage=offset;
   activeExecutions=result.records;
   activeOffset=result.next_offset;
-  refreshExecutionChoices();
 }
-find("moreActive").onclick=()=>loadActiveExecutions(viewGeneration,activeOffset).catch(error=>message(error.message));
-find("previousActive").onclick=()=>loadActiveExecutions(viewGeneration,Math.max(0,activePage-100)).catch(error=>message(error.message));
 async function openInspector(ref="",opener=document.activeElement){
   if(find("inspector").hidden){inspectorOpener=opener;find("traceTechnical").open=false;}
   find("inspector").hidden=false;
@@ -1947,20 +1913,15 @@ async function openInspector(ref="",opener=document.activeElement){
   inspectorOpener?.setAttribute("aria-expanded","true");
   find("closeInspector").focus();
   const generation=viewGeneration;
-  if(!ref)await loadActiveExecutions(generation).catch(error=>message(error.message));
-  else loadActiveExecutions(generation).catch(error=>message(error.message));
+  await loadActiveExecutions(generation).catch(error=>message(error.message));
   if(generation!==viewGeneration||find("inspector").hidden)return;
-  const active=executionChoices("active");
-  if(!ref&&selectedTrace&&active.has(selectedTrace))ref=selectedTrace;
-  if(!ref)ref=active.keys().next().value||"";
-  const knownActive=active.has(ref)||traces.some(row=>ref==="job:"+row.job_id&&activeStates.has(row.state));
-  find("traceView").value=ref&&!knownActive&&!ref.startsWith("op:")?"recent":"active";
-  refreshExecutionChoices(ref);
-  api("traces").then(history=>{
-    if(generation!==viewGeneration||find("inspector").hidden)return;
-    recentExecutions=history.traces;
-    refreshExecutionChoices();
-  }).catch(()=>{});
+  if(!ref&&selectedTrace)ref=selectedTrace;
+  const history=await api("traces").catch(()=>({traces:[]}));
+  if(generation!==viewGeneration||find("inspector").hidden)return;
+  recentExecutions=history.traces;
+  if(!ref)ref=recentExecutions.find(row=>row.execution.startsWith("op:"))?.execution||
+    (activeExecutions[0]?"job:"+activeExecutions[0].job_id:
+      recentExecutions[0]?.job?"job:"+recentExecutions[0].job:recentExecutions[0]?.execution)||"";
   await inspectTrace(ref);
 }
 handler("monitor",()=>{
@@ -1968,9 +1929,7 @@ handler("monitor",()=>{
   setMobileNavigation(false);
   return openInspector("",opener);
 });
-find("traceView").onchange=()=>refreshExecutionChoices();
 handler("closeInspector",closeInspector);
-find("traceSelection").onchange=event=>inspectTrace(event.target.value);
 document.addEventListener("keydown",event=>{
   const inspector=find("inspector");
   if(inspector.hidden)return;
