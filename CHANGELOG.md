@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14 — CSV recommended action correction (local candidate)
+
+- Corrected the Administrator and Reviewer CSV `Required next action` field to use the same persisted invoice interpretation and merged evidence supplements as the dashboard detail view, rather than repeating `Reason for review`.
+- Replayed the candidate export against a copy of the ignored isolated six-database production snapshot: all 10 CSV records matched the Administrator state inventory, all 10 review reasons matched, and all 10 recommended actions matched their dashboard details; the columns remained distinct for 10/10 records. Local endpoint response was HTTP 200 with `text/csv` and the attachment header. The snapshot checkpoint says it predates the later historical correction; this check did not repeat or alter that correction.
+- Full regression with the existing ignored `.venv/stage4a` dependency directory and test-only `SOURCE_COMMIT=9f72908a20afc9f3ba958d745bb8f4f36d5b27dc`: **342 passed in 171.93s**. Python compilation and `git diff --check` passed. No provider requests or production writes occurred. Hosted endpoint verification remains pending; the candidate is not deployed.
+
 ## 2026-12-13 — Channel policy notices and responsive acceptance follow-up
 
 - Added Gmail and Google Drive scan-control safety notices, shown only when the authenticated Administrator operations response reports the active synthetic policy as `review`. The notice explains that verified synthetic documents route to Human Review despite passing financial checks and that validation does not authorize payment. The API exposes only the policy enum, no allowlist values or credentials.

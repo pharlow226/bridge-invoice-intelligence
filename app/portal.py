@@ -31,6 +31,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.invoice_interpretation import interpret_invoice
 from app.execution_events import safe_identifier, stamp, triggered
+from app.finding_registry import recommended_actions_from_findings
 from app.job_repository import InvoiceJobRepository
 from app.main import PUBLIC, app as public_app
 from app.operator_requests import ACTIONS, REVIEWER_PROCESS, OperatorRequests
@@ -926,7 +927,9 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
     def report(request: Request):
         session = identity(request)
         shared_admin = session["role"] == "admin" and flag(os.environ, "ADMIN_SHARED_DRIVE_QUEUE")
-        records = [row for row in analytics(session, include_expired=False).inventory()
+        workspace_analytics = analytics(session, include_expired=False)
+        repository = jobs(session)
+        records = [row for row in workspace_analytics.inventory()
                    if not expired(session, row)]
         ledger_costs = usage.workspace_job_costs(
             role=session["role"], workspace=session["workspace"], shared_admin=shared_admin,
@@ -944,6 +947,39 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                         "05_Failed": "Failed"}.get(row.get("destination"), "Routed")
             return {"queued": "Pending", "claimed": "Processing", "submitting": "Processing",
                     "extracted": "Processing", "uncertain": "Needs reconciliation"}.get(row.get("state"), row.get("state", ""))
+
+        def required_next_action(row):
+            try:
+                outcome = repository.processing_outcome(row["job_id"])
+            except (KeyError, ValueError):
+                outcome = None
+            if isinstance(outcome, dict):
+                supplement = (
+                    repository.merged_evidence_supplement(row["job_id"])
+                    if hasattr(repository, "merged_evidence_supplement")
+                    else repository.latest_discount_supplement(row["job_id"])
+                )
+                public_supplement = (
+                    {key: supplement[key] for key in (
+                        "source", "page", "supporting_text", "verification_method",
+                        "correction_version", "recorded_at", "discounts", "discount_total",
+                        "tax_components", "tax_status", "purchase_order_number", "payment_reference",
+                        "document_classification_evidence", "date_disambiguation", "sources",
+                    ) if key in supplement}
+                    if supplement else None
+                )
+                interpretation = interpret_invoice(
+                    outcome, row["state"], row.get("mode"), supplement=public_supplement,
+                    revalidation=outcome.get("revalidation"),
+                    timestamps=workspace_analytics.job_timestamps(row["job_id"]),
+                )
+                actions = interpretation.get("next_actions") or []
+                if actions:
+                    return "; ".join(actions)
+            if row.get("state") == "routed" and row.get("destination") == "04_Human_Review":
+                actions = recommended_actions_from_findings(None, row.get("reason_codes"))
+                return "; ".join(actions) if actions else "Review the saved findings and check the original PDF."
+            return "Check the execution history for the most recent update."
 
         def fmt_wat_sec(sec):
             if sec is None:
@@ -983,7 +1019,7 @@ def create_portal(root: Path, origin=LOCAL_ORIGIN, *, sample_path=None, clock=ti
                 csv_safe(row.get("financial_validation")),
                 csv_safe(row.get("document_classification")),
                 csv_safe("; ".join(row.get("review_reasons") or [])),
-                csv_safe("; ".join(row.get("review_reasons") or [])),
+                csv_safe(required_next_action(row)),
             ))
         return Response(buffer.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="invoice-report.csv"'})

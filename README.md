@@ -143,7 +143,7 @@ Administrator and reviewer workspaces have a Process Now control backed by the s
 
 Hosted web loads account bootstrap passwords and the session signing secret from its private read-only credential mount. The worker loads the Wekoya key from a separate mount. The shared Coolify profile leaves all four credential fields empty.
 
-Invoice lists and CSV exports show one canonical job per workspace. The original intake channel controls inventory totals. Upload history preserves repeat submissions, and Duplicate Activity separates new duplicate sightings from routine scans of known source revisions.
+Invoice lists and CSV exports show one canonical job per workspace. CSV exports keep review reasons separate from recommended next actions, both derived from the same saved invoice interpretation used by dashboard details. The original intake channel controls inventory totals. Upload history preserves repeat submissions, and Duplicate Activity separates new duplicate sightings from routine scans of known source revisions.
 
 ## Historical V3 correction status
 

@@ -595,3 +595,8 @@ Recorded as the next post-freeze engineering milestone in [FUTURE_BRIDGE_LIFECYC
 - [x] Full regression after the final notice/API regression: **342 passed in 168.08s**. Earlier planner-only suite passed 340.
 - [ ] Amend the local candidate commit with the final UI notice and regression, then regenerate the isolated revalidation plan against that exact release identity. The current plan is not to be applied.
 - No live revalidation, inference, push, deployment or Coolify change. Keep release approval blocked until the final regression and commit-bound plan are complete; no production write is authorized.
+### 14 December 2026 — CSV export action field correction (local candidate)
+
+- Corrected the CSV `Required next action` column to use the same saved invoice interpretation and evidence supplements as dashboard details. Review explanations remain separately exported.
+- Existing isolated production snapshot comparison: all 10 Administrator CSV rows match canonical state; review reasons and recommended actions match state/detail views for 10/10 records. Local endpoint contract returned HTTP 200, `text/csv`, and an attachment header. Snapshot files matched all 8 manifest hashes. Its checkpoint predates the separately completed historical correction; this export check did not repeat or alter revalidation.
+- Full regression with existing `.venv/stage4a` on `PYTHONPATH` and test-only `SOURCE_COMMIT=9f72908a20afc9f3ba958d745bb8f4f36d5b27dc`: **342 passed in 171.93s**. No provider request, production write, push or deployment. Hosted endpoint response remains pending.

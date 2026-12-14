@@ -209,11 +209,20 @@ def test_review_context_and_csv_are_workspace_scoped(tmp_path, monkeypatch):
             assert state_row["financial_validation"] == "Passed"
             assert state_row["document_classification_label"] == "Synthetic"
             assert state_row["review_reasons"] == ["The active synthetic document safety policy requires Human Review.", label]
-            csv_row = next(row for row in csv.DictReader(io.StringIO(client.get("/portal/report").text))
+            report_response = client.get("/portal/report")
+            assert report_response.status_code == 200
+            assert "text/csv" in report_response.headers["content-type"]
+            assert 'attachment; filename="invoice-report.csv"' == report_response.headers["content-disposition"]
+            csv_row = next(row for row in csv.DictReader(io.StringIO(report_response.text))
                            if row["Filename"] == filename)
             assert csv_row["Processing status"] == "Needs Review"
             assert csv_row["Financial validation"] == "Passed"
             assert csv_row["Reason for review"] == "The active synthetic document safety policy requires Human Review.; " + label
+            assert csv_row["Required next action"] == (
+                "Confirm demonstration context before allowing synthetic documents into an accounting workflow."
+            )
+            detail = client.get("/portal/documents/" + state_row["document_id"]).json()
+            assert csv_row["Required next action"] == "; ".join(detail["interpretation"]["next_actions"])
         assert admin.get("/portal/state", params={"q": "reviewer-synthetic.pdf"}).json()["records"] == []
         assert reviewer.get("/portal/state", params={"q": "admin-synthetic.pdf"}).json()["records"] == []
 
