@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=65", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "automatrik-financial-core"
+version = "0.1.0"
+description = "Deterministic Decimal-based invoice validation engine"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Source-Available Evaluation License v1.0"}
+authors = [{name = "Automatrik Solutions", email = "contact@automatrik.ai"}]
+keywords = ["invoice", "validation", "financial", "accounting"]
+
+dependencies = [
+    "pydantic>=2.0,<3",
+    "pypdfium2>=4.0,<5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7",
+    "pytest-cov>=4",
+]
+
+[project.urls]
+Homepage = "https://automatrik.ai"
+Repository = "https://github.com/pharlow226/bridge-invoice-intelligence"
+Issues = "https://github.com/pharlow226/bridge-invoice-intelligence/issues"
+
+[tool.setuptools]
+packages = ["financial_core"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
