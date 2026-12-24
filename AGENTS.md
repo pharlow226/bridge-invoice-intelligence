@@ -1,79 +1,612 @@
-# Coding agent instructions — Bridge Invoice Intelligence
-Read `docs/PROJECT_SPEC.md`, `docs/BRIDGE_INTEGRATION_FINDINGS.md` and `docs/IMPLEMENTATION_TRACKER.md` before coding. Keep private preparation, review archives, and held-out evidence out of version control until the final evaluation permits release of held-out material.
+# Strict Rules for AI Agents & Future Development
 
-Build a small invoice-processing demonstration. Bridge is the sole AI inference provider. Use native Bridge evaluation and optimisation. Python owns deterministic financial validation and orchestration. No automatic payments, standalone frontend service, RAG, external OCR, Redis or additional database service. Refine the existing portal under the release gate below. Report only observed benchmarks and verified capabilities.
+**ENFORCE THESE RULES ALWAYS**
 
-Work one stage at a time; inspect existing files before changes. Write tests before marking a stage complete. Record commands, actual outputs, failures and changed files. Never expose API keys, invoice personal data, base64 documents or Google credentials in logs or Git. Use synthetic fixtures by default. Do not run paid evaluations, deploy, or push without approval. Verify current Bridge contracts before implementing uncertain endpoints. Preserve printed values separately from normalized values. Never silently correct financial discrepancies.
+---
 
-Treat idempotency, concurrency and restart recovery as activation gates. Follow the [processing contract](docs/IDEMPOTENCY_AND_CONCURRENCY_CONTRACT.md). Keep automation disabled until its mocked concurrency and failure-injection tests pass. Quarantine uncertain billable submissions and reconcile them before considering a retry.
+## Critical Rule: Never Commit dossier.md
 
-Treat Drive as the shared intake boundary. The optional Gmail module has separate credentials, checkpoints and failure handling. Direct Drive processing must work without Gmail credentials. Preserve email and Drive provenance, deduplicate unchanged bytes across channels, and use one downstream job, extraction, validation, routing and audit pipeline. Verify and release the Drive workflow first.
+```
+⛔ DO NOT COMMIT: dossier.md
+✅ DO COMMIT: DEVELOPER_GUIDE.md (always update it)
+```
 
-## Documentation and GitHub synchronization
+**Why:** 
+- Dossier is working notes (private, ephemeral)
+- Developer guide is permanent architecture (shared knowledge)
+- Dossier gets updated continuously but stays uncommitted
+- Next agent finds it, updates it, leaves it uncommitted
 
-For every significant feature, architectural change, security improvement, integration, bug fix, or verification milestone:
+**How to enforce:**
+1. `.gitignore` already includes `dossier.md`
+2. If you accidentally stage it: `git reset HEAD dossier.md`
+3. At session end: Verify with `git status` (should not show dossier)
 
-1. Update the public README, the dated changelog, the implementation tracker, and the relevant technical evidence.
-2. Run the relevant tests. Record actual results and distinguish local, mocked, and live verification.
-3. Commit the implementation and its documentation together. Push only changes approved for public release. An approved publication milestone remains open until the approved changes are synchronized with GitHub.
+---
 
-Keep the README current on the business problem, architecture, workflow, stack, Bridge and Drive integration, SQLite safeguards, duplicate prevention, failure recovery, financial validation, credential security, verified tests, measured evaluation and inference metrics, demonstration URL, setup and deployment. Identify pending functionality and limitations. Never publish credentials, OAuth tokens, private interview materials, or held-out answers.
+## Mandatory Before Every Commit
 
-Run the Stage 5E dashboard on loopback only. Keep operational endpoints separate from the public FastAPI app. Allow only approved synthetic bytes in demonstration runs and require a fresh preview and explicit live approval. The strict limit is one new Bridge request per run.
+### 1. Update DEVELOPER_GUIDE.md
 
-Preserve the 16-field Bridge schema, saved task configuration, evaluation dataset and verified receipts for the application release. Bridge supplies document observations. Python owns validation, structured business decisions and routing. Processed records have passed configured validation. Payment authorization and execution remain outside scope. Never use uncalibrated model confidence to accept invoices automatically. Future schema changes require versioning, migration, regression tests and fresh approved evaluation.
+**Every time** you make significant changes:
 
-Use the shared Stage 6A processing engine for future Drive, Gmail and portal adapters. Keep workspace scope explicit. Future accounts, model or quota changes require scoped tests and the applicable authorization gate. Do not expose new upload or inference surfaces before reviewer isolation and billing controls are verified.
+```bash
+# Update these sections in docs/DEVELOPER_GUIDE.md:
+1. Release status (Release 1/2/3 progress)
+2. Files Changed This Session
+3. Commits This Session
+4. What's Done vs Pending
+```
 
-Preserve the frozen interactive release scope and the reviewer limits documented in docs/REVIEWER_PORTAL_RELEASE.md. Apply daily document quotas per reviewer and the shared active-job limit across inference modes before enabling billable processing. Keep portal sessions and documents workspace-scoped. Derive operational health from runtime evidence and keep credentials out of the UI.
+**Example:**
+```
+OLD:
+Release 2 (MCP Server) ⏳ PLANNED
+Status: Specification complete, implementation pending
 
-Keep execution traces tied to actual workspace activity and use only approved event metadata. Preserve persisted ordering and cursor resume. Omit unobserved timings and never materialize private credentials, mailbox content, paths or document bytes in the inspector.
+NEW:
+Release 2 (MCP Server) 🔨 IN PROGRESS
+Status: 50% complete
+- ✅ MCP server.py with validate_invoice tool (DONE)
+- ⏳ validate_batch tool (IN PROGRESS)
+- ⏳ Python SDK (PENDING)
+- ⏳ Testing (PENDING)
+```
 
-Use the same private worker and fenced processing paths for manual and scheduled operations. Keep manual commands durable, administrator-only and distinct from provider inference modes. An interrupted command must never bypass submission reconciliation.
+### 2. Update dossier.md
 
-Keep Gmail discovery explicitly scoped and bounded. Filter and screen locally before Bridge. Link administrator Gmail, portal and Drive sightings in their authorized workspace and reuse the canonical reserved Drive ID. Reviewer uploads remain isolated.
+**After session ends:**
 
-Use the separately configured reviewer Drive container only after approval. Verify owner-only permissions and scoped parentage. Keep reviewer Drive IDs and credentials out of browser responses and preserve usage when expiring sensitive originals and results.
+```bash
+# Add session summary in dossier.md:
+## Current Session Summary
 
-Keep portal submission and rendering independent of the scheduler and private worker. Test offline queueing, browser reconnect, manual work with scheduling disabled, and scheduled ingestion without a browser. Distinguish mocked worker restart evidence from a verified Coolify restart.
+**Dates:** [START] to [END]
+**Agent:** [Your model name]
+**Work:** [What you did]
+**Tests:** [Results]
+**Commits:** [Hash and message]
+**Next:** [What's pending]
+```
 
-Keep discovery independent from queue draining. Persist the canonical Drive reference and inference mode before processing. Administrator batch jobs settle through native batch reconciliation and route the persisted original. Preserve the single-request limit for controlled live verification.
+**DO NOT COMMIT IT** - Just leave it updated for next agent.
 
+### 3. Run Test Suite
 
-## Website and private project evidence
+**Before every push:**
 
-For each significant implementation, integration, defect fix, verification milestone or architecture change, synchronize the public website, README, changelog, implementation tracker and relevant public engineering evidence. Include architecture, runtime settings, security and concurrency contracts, release acceptance and deployment instructions when affected. Publish observed test counts and measured costs, usage and latency. Identify whether evidence is local, mocked, live or hosted. Update privacy and terms when data access, processing or retention changes. Preserve responsive layout, developer attribution and public links. Verify responsive layout when website copy or presentation changes.
+```bash
+cd /c/Users/hp/Desktop/automatrik-invoice-intelligence
+python tests/test_batch_processing.py
+```
 
-Update the ignored private dossier, interview preparation notes, short demo script and technical walkthrough. Preserve historical decisions, evidence and limitations. Use only capabilities that have passed the applicable gates in final recordings. Exclude private materials, Google Drive IDs, credentials, secrets and held-out evidence from public assets and version control. Include a documentation synchronization summary in every stage completion report. Push and deploy only after approval.
+**Result must be:**
+```
+RESULTS: 5/5 tests PASSED
 
-## Mandatory portal usability acceptance before release
+[OK] All production readiness tests PASSED
+     [OK] Determinism (idempotency)
+     [OK] Batch processing
+     [OK] Concurrent validation
+     [OK] Retry safety
+     [OK] Edge case handling
+```
 
-Finish the currently approved live backend acceptance gates before implementing the dedicated portal refinement. Refine the existing authenticated portal and preserve the public site's green, white and neutral visual language. Verify accessible keyboard interaction and mobile, tablet and desktop layouts.
+**If ANY test fails:**
+- ❌ DO NOT PUSH
+- ❌ DO NOT COMMIT
+- 🔧 Fix the issue
+- 🧪 Re-run tests
+- ✅ Only then commit
 
-- Reviewer workspace: use plain financial language, status and next actions, grounded invoice totals, searchable history, drag-and-drop PDF upload, immediate or scheduled processing choices, workspace-scoped expenditure, and clear availability and error states. Read all upload, allowance, reset and retention limits from authenticated runtime settings.
-- Administrator workspace: keep operational navigation for invoices, intake, queue, batch, Human Review, expenditure, integration health, scheduling and settings. Enforce administrator permissions on the server.
-- Invoice details: use a structured view with supplier, dates, line items, totals, validation, missing and ambiguous fields, independent AI and backend decisions, and authorized PDF preview or download. Offer optional authorized raw JSON. Describe the multiple-tax example as extracted tax information requiring verification.
-- Under the Hood: default reviewers to a business overview derived from persisted events. Provide a technical view with timestamps, durations, model, tokens, request ID and expenditure. Distinguish queue wait, worker duration and inference latency. Verify live updates, reconnect, history and independent scrolling.
-- Preserve APIs, state machine, role and workspace isolation, credential boundaries, retention, idempotency and quota enforcement. Keep Drive references and internal billing attempt IDs private. Show only measured metrics, recorded events and functioning controls.
-- Before release, verify authentication, uploads, filters, details, PDF access, inspector, expenditure, permissions and responsive layouts. Capture screenshots, run the full regression suite and synchronize public and private project materials.
+### 4. Verify dossier.md Protection
 
-## Mandatory evidence-based invoice interpretation
+**Before committing:**
 
-During the dedicated pre-release portal refinement, make the default administrator and reviewer invoice details explain the invoice and next action in plain language. Derive the interpretation deterministically from the existing structured extraction, validation results and persisted routing outcome. Rendering and regenerating an interpretation must make zero Bridge requests.
+```bash
+git status | grep dossier.md
+# Should show NOTHING (file is in .gitignore)
 
-- Summarize known supplier, line items, dates, category and totals. Show what was checked, missing or ambiguous information, findings, next actions, authorized PDF access and recorded processing expenditure. Offer expandable, workspace-authorized raw JSON, model, tokens, request ID, validation flags, exception codes and execution history.
-- Use the backend decision as the application outcome. Interpret successful, review, duplicate, invalid, uncertain and failed states using the evidence available. Claim reuse or avoided inference cost only when recorded. Use a generic next action where the cause is unknown. Preserve existing API contracts, authorization, retention and the 16-field schema.
-- Show supported arithmetic with extracted values, calculated values and the difference. Distinguish extracted-data inconsistencies from verified source-document errors. For the verified multiple-tax sample, explain the NGN 2,140 discrepancy without claiming the application detected a levy. Avoid invented values, legal conclusions, fraud claims or payment authorization.
-- Require regression coverage for successful processing, multiple-tax discrepancies, missing and ambiguous fields, duplicates, invalid documents, uncertain submissions and processing failures. Assert consistency with persisted decisions and zero provider requests on rendering or regeneration.
+# If dossier.md appears in staging:
+git reset HEAD dossier.md
+# Leave it uncommitted
+```
 
-## Execution timing presentation
+### 4. Idempotency Check
 
-Separate full document history, individual operations and duplicate sightings. Display manual wait, worker duration, provider latency and routing duration only from recorded intervals. Preserve start and completion semantics and label historical results without stage evidence.
+**For any new code that processes invoices:**
 
+```python
+# Test: Same invoice → Same result 3x
+invoice = {...}
+result1 = decide(raw=invoice)
+result2 = decide(raw=invoice)
+result3 = decide(raw=invoice)
 
-## Frontend design rules
+hash1 = hashlib.md5(json.dumps(result1, sort_keys=True).encode()).hexdigest()
+hash2 = hashlib.md5(json.dumps(result2, sort_keys=True).encode()).hexdigest()
+hash3 = hashlib.md5(json.dumps(result3, sort_keys=True).encode()).hexdigest()
 
-Follow [UI design rules](docs/UI_DESIGN_RULES.md) for presentation changes. These rules preserve all backend safety requirements and release gates.
+assert hash1 == hash2 == hash3, "NOT IDEMPOTENT!"
+```
 
+**This is mandatory** - Determinism is core promise.
 
-Keep reviewer presentation at parity with the shared portal design. Use only scoped reviewer data for workload and expenditure. Follow [reviewer workspace UI coverage](docs/REVIEWER_WORKSPACE_UI.md).
+---
+
+## Separation of Concerns: Strict Boundaries
+
+### Private Repo ONLY
+
+**What belongs here:**
+- ✅ Core validation engine (copied from public, independent)
+- ✅ CLI tool (standalone, no FastAPI)
+- ✅ Agent skill (Agensi marketplace)
+- ✅ MCP server (Release 2)
+- ✅ Cloud edition (Release 3)
+- ✅ Pricing & licensing docs
+- ✅ Commercial branding
+
+**What does NOT belong here:**
+- ❌ FastAPI application (use public repo)
+- ❌ Portal UI (use public repo)
+- ❌ Drive/Gmail integration (use public repo)
+- ❌ Wekoya-specific code (use public repo)
+- ❌ Bridge integration (use public repo)
+- ❌ Dashboard/inspector (use public repo)
+
+### Public Repo ONLY
+
+**Location:** https://github.com/pharlow226/bridge-invoice-intelligence
+
+**What belongs here:**
+- ✅ Wekoya partnership demo
+- ✅ FastAPI application
+- ✅ Portal UI
+- ✅ Drive intake workflow
+- ✅ Gmail module (optional)
+- ✅ Bridge integration code
+- ✅ Operational dashboards
+
+**What does NOT belong here:**
+- ❌ Standalone products (use private repo)
+- ❌ Agent skill (use private repo)
+- ❌ MCP server (use private repo)
+- ❌ Automatrik branding (use private repo)
+- ❌ Commercial pricing (use private repo)
+
+---
+
+## Code Changes: What's Allowed vs Forbidden
+
+### ✅ ALLOWED: Release 1 (Skill) Bug Fixes
+
+If you find bugs in Release 1:
+
+```
+Good:
+- Fix incorrect calculation
+- Fix null-handling edge case
+- Improve performance
+- Update documentation
+- Add more tests
+
+✅ FIX and PUSH
+```
+
+### ✅ ALLOWED: Release 2 (MCP) Implementation
+
+If starting Release 2:
+
+```
+Create new files:
+- mcp_server.py (MCP protocol)
+- sdk.py (Python SDK)
+- mcp_cli.py (CLI wrapper)
+
+Update files:
+- docs/MCP_SERVER_SPECIFICATION.md (remove "Planned", update status)
+- docs/DEVELOPER_GUIDE.md (Release 2 section)
+- README.md (mention MCP availability)
+
+✅ NEW CODE and PUSH
+```
+
+### ✅ ALLOWED: Release 3 (Cloud) Implementation
+
+If starting Release 3 (after Release 2 success):
+
+```
+Create new folder:
+- cloud/
+  - api.py (FastAPI endpoints)
+  - models.py (database schemas)
+  - auth.py (authentication)
+  - billing.py (payments)
+  - ui/ (dashboard frontend)
+
+✅ NEW FOLDER and PUSH
+```
+
+### ❌ FORBIDDEN: Break Release 1
+
+```
+Bad:
+- Change 16-field schema (frozen in Release 1)
+- Modify core validation logic without tests
+- Remove test suite
+- Add Wekoya dependencies
+- Use floating-point instead of Decimal
+- Commit dossier file
+- Leave code uncommitted locally
+- Break idempotency guarantee
+
+❌ DO NOT DO THIS
+```
+
+### ❌ FORBIDDEN: Duplicate Code
+
+```
+Bad:
+- Copy code from public repo without testing compatibility
+- Modify core logic in private AND public separately
+- Change imports without updating all references
+
+Good:
+- Pull changes from public → test in private → commit
+- Keep core logic synchronized (copy-based, not shared)
+- Test all imports work before committing
+
+✅ DO THIS
+```
+
+---
+
+## Git Workflow: Mandatory
+
+### Before Every Commit
+
+```bash
+# 1. Check status
+git status
+# Should show only the files YOU changed, NOT dossier
+
+# 2. Review changes
+git diff --stat
+
+# 3. Run tests
+python tests/test_batch_processing.py
+# Must pass: 5/5
+
+# 4. Update DEVELOPER_GUIDE.md
+# (Edit docs/DEVELOPER_GUIDE.md manually)
+
+# 5. Stage changes (NOT dossier)
+git add core/ cli.py tests/ docs/ skill/ README.md
+# NOT: git add TECHNICAL_WORK_DOSSIER.md
+
+# 6. Commit with meaningful message
+git commit -m "feat: [what you did]
+
+[Longer explanation if needed]
+
+Test: [What you tested]
+Status: [What works, what doesn't]"
+
+# 7. Push immediately (no local accumulation)
+git push
+```
+
+### No Accumulation Rule
+
+**USER REQUIREMENT:** "test each milestone if its passes push to github immediatley do not compile alot of work locally"
+
+**This means:**
+
+✅ Build feature → Test thoroughly → Commit → Push → Continue
+
+❌ Build feature 1 → Build feature 2 → Build feature 3 → Test all → Commit all
+
+**Rationale:**
+- Each working piece is independently valuable
+- Catch issues early per feature
+- Easier to debug per commit
+- Cleaner git history
+- No lost work if system fails
+
+---
+
+## Testing Mandatory Checklist
+
+### For ANY code change:
+
+```
+Checklist:
+─────────────────────────────────────────
+□ Unit tests pass (5/5 in test_batch_processing.py)
+□ Idempotency verified (3 runs = same hash)
+□ Batch processing works (100+ invoices)
+□ Concurrency tested (15+ parallel calls)
+□ Retry safety verified (3 retries = same result)
+□ Edge cases handled (null, zero, large values)
+□ No secrets in code (grep for API keys, etc.)
+□ Imports are correct (relative, no broken refs)
+□ Documentation updated (DEVELOPER_GUIDE.md)
+□ Git status clean (dossier NOT staged)
+└─ Ready to push
+```
+
+### For Release 2+ work:
+
+```
+Additional:
+──────────────────────────────────────
+□ Works with clean environment (extract, test)
+□ Backward compatible with Release 1 (if applicable)
+□ Performance acceptable (<200ms per invoice)
+□ MCP protocol correct (validate against spec)
+□ Python SDK importable (from setup.py)
+□ CLI tool works standalone
+└─ Ready to push
+```
+
+---
+
+## Documentation Rules: Strict
+
+### DEVELOPER_GUIDE.md: Always Update
+
+**When you change code:**
+
+```markdown
+OLD:
+Release 2 (MCP Server) ⏳ PLANNED
+Status: Specification complete, implementation pending
+
+NEW:
+Release 2 (MCP Server) 🔨 IN PROGRESS (60%)
+Status: MCP tools partially implemented
+
+What needs to be done:
+1. Create `mcp_server.py` with tool definitions ✅ DONE
+   - validate_invoice() ✅
+   - validate_batch() 🔨 IN PROGRESS
+   - get_outcome_explanation() ⏳ PENDING
+
+2. Create MCP protocol wrapper ⏳ PENDING
+3. Create Python SDK ⏳ PENDING
+4. Create CLI for MCP ⏳ PENDING
+5. Update documentation ⏳ PENDING
+6. Test & release ⏳ PENDING
+```
+
+**Update these sections:**
+- Release status (1, 2, or 3)
+- What needs to be done (checklist)
+- Files Changed This Session
+- Commits This Session
+- Pending (what's left)
+
+**DO COMMIT THIS FILE** - It's permanent architecture.
+
+### TECHNICAL_WORK_DOSSIER.md: Never Commit
+
+**At end of session:**
+
+```markdown
+## Current Session Summary
+
+**Dates:** [START] - [END]
+**Agent:** Claude Haiku 4.5
+**Repository:** automatrik-invoice-intelligence
+
+### What Was Accomplished
+- Implemented MCP validate_batch tool
+- Added 50 new tests
+- Increased throughput to 200 invoices/sec
+
+### Tests Passing
+- All 5 existing tests ✅
+- 50 new batch tests ✅
+- Performance benchmarks ✅
+
+### Git Commits
+- abc1234 feat: add validate_batch MCP tool
+- def5678 test: add batch processing tests
+- ghi9012 docs: update performance metrics
+
+### Next Steps
+1. Finish validate_batch error handling
+2. Test MCP protocol wrapper
+3. Release Release 2.0
+```
+
+**DO NOT COMMIT THIS FILE** - It's ephemeral working notes.
+
+---
+
+## Pricing & Throughput: Non-Negotiable
+
+### Release 1 (Agent Skill)
+
+```
+Price: $15 ONE-TIME
+Throughput: 50-100 invoices/second
+Monthly limit: UNLIMITED
+Concurrency: UNLIMITED
+Cost per invoice: $0.015 (at 1,000 uses)
+```
+
+**DO NOT CHANGE** - This is committed to Agensi listing
+
+### Release 2 (MCP Server)
+
+```
+Price: $39-$99 ONE-TIME
+Throughput: 50-100 invoices/second
+Monthly limit: UNLIMITED
+Concurrency: UNLIMITED
+Cost per invoice: ~$0.001 (at 100,000 uses)
+```
+
+**Documented in:** `docs/MCP_SERVER_SPECIFICATION.md`
+
+### Release 3 (Cloud)
+
+```
+Price: $29-$99/MONTH
+Throughput: 50-100 invoices/second
+Monthly limit: 1,000-10,000 (depends on tier)
+Concurrency: Unlimited
+Cost per invoice: $0.03-$0.08 (depending on tier)
+```
+
+**Documented in:** `docs/DEVELOPER_GUIDE.md` (Release 3 section)
+
+**Rule:** These prices are public commitments. Do not change without approval.
+
+---
+
+## Secrets & Security: Absolute
+
+### NEVER COMMIT:
+
+```
+❌ API keys (Bridge, Wekoya, Google, Stripe)
+❌ OAuth tokens (Google Drive, Gmail)
+❌ Database credentials (passwords, connection strings)
+❌ Invoice data (real customer documents)
+❌ PDF binaries (test invoices, yes; real invoices, no)
+❌ Email addresses (from real documents)
+❌ Phone numbers (from real documents)
+❌ Tax IDs (real customer tax IDs)
+```
+
+### How to prevent:
+
+```bash
+# Before commit:
+git diff --cached | grep -i "key\|password\|secret\|token\|credentials"
+# Should return: nothing
+
+# Check .gitignore
+cat .gitignore | grep "TECHNICAL_WORK_DOSSIER"
+# Should exist
+
+# Scan for secrets (optional)
+pip install detect-secrets
+detect-secrets scan --all-files
+```
+
+---
+
+## For Next AI Agent
+
+### On First Read
+
+1. Read `docs/DEVELOPER_GUIDE.md` - Understand architecture
+2. Read this file (AGENTS.md) - Understand rules
+3. Check `TECHNICAL_WORK_DOSSIER.md` - See session status
+4. Run tests: `python tests/test_batch_processing.py` - Verify system
+
+### During Work
+
+1. Update `docs/DEVELOPER_GUIDE.md` (commit it)
+2. Update `TECHNICAL_WORK_DOSSIER.md` (don't commit)
+3. Run test suite before every push
+4. Test idempotency (3x same = same result)
+5. No local accumulation (push per milestone)
+
+### Before Each Commit
+
+```
+Checklist:
+─────────
+□ DEVELOPER_GUIDE.md updated (DO COMMIT)
+□ TECHNICAL_WORK_DOSSIER.md updated (DO NOT COMMIT)
+□ Tests passing (5/5)
+□ No secrets (grep for key, password, token)
+□ TECHNICAL_WORK_DOSSIER.md not staged (git status clean)
+□ Meaningful commit message
+└─ git push
+```
+
+### On Last Day
+
+```
+Final checklist:
+────────────────
+□ All changes committed
+□ TECHNICAL_WORK_DOSSIER.md UPDATED (not committed)
+□ DEVELOPER_GUIDE.md UPDATED (committed)
+□ Tests passing
+□ Next steps documented in dossier
+□ Next agent can pick up and continue
+```
+
+---
+
+## Violation Penalties
+
+**What happens if you:**
+
+```
+❌ Commit TECHNICAL_WORK_DOSSIER.md
+   → Must git reset HEAD TECHNICAL_WORK_DOSSIER.md
+   → Amend commit to remove it
+   → Force push (not ideal but necessary)
+
+❌ Break idempotency
+   → Tests fail
+   → Must fix core logic
+   → Regenerate test data
+   → Re-commit
+
+❌ Accumulate work locally
+   → Risk losing changes
+   → Can't review per-feature
+   → Harder to debug
+
+❌ Commit secrets
+   → Security breach
+   → Must rotate keys
+   → Repo compromise
+   → Very bad
+
+❌ Change Release 1 schema
+   → Breaks compatibility
+   → Breaks Agensi listing
+   → Must revert
+```
+
+---
+
+## Summary: The Three Rules
+
+### Rule 1: Never Commit TECHNICAL_WORK_DOSSIER.md
+
+✅ Update it continuously  
+❌ Never commit it  
+✅ Next agent finds it, continues from there
+
+### Rule 2: Always Update DEVELOPER_GUIDE.md
+
+✅ Commit it every session  
+✅ Update Release status  
+✅ Document what changed  
+❌ Never let it get stale
+
+### Rule 3: Test Before Every Push
+
+✅ Run `python tests/test_batch_processing.py`  
+✅ All 5 tests must pass  
+✅ Verify idempotency (3 runs = same)  
+❌ Never push without passing tests
+
+---
+
+**These rules are non-negotiable. Future AI agents will follow them strictly.**
+
+**Version:** 1.0.0  
+**Last Updated:** 24 December 2026  
+**Status:** Active enforcement

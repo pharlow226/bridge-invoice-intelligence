@@ -1,0 +1,25 @@
+{
+  "supplier_name": "Missing Info Ltd",
+  "supplier_tax_id": null,
+  "invoice_number": "MISS-2026-001",
+  "invoice_date": "2026-12-01",
+  "due_date": null,
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Service",
+      "quantity": "1",
+      "unit_price": "50000.00",
+      "amount": "50000.00"
+    }
+  ],
+  "subtotal": "50000.00",
+  "tax_rate": null,
+  "tax": null,
+  "total": "50000.00",
+  "category": "Services",
+  "missing_fields": ["supplier_tax_id", "due_date", "tax_rate", "tax"],
+  "ambiguous_fields": [],
+  "review_required": true,
+  "review_reasons": ["Missing tax information", "Missing supplier tax ID", "Missing due date"]
+}
