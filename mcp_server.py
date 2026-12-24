@@ -114,6 +114,31 @@ class InvoiceValidator:
             },
         }
 
+    def validate_pdf(self, pdf_base64: str) -> Dict[str, Any]:
+        """Validate PDF invoice (extract then validate)"""
+        try:
+            from pdf_extractor import PDFInvoiceExtractor
+
+            start = time.time()
+            extractor = PDFInvoiceExtractor()
+            invoice_json = extractor.extract_from_base64(pdf_base64)
+
+            # Validate extracted JSON
+            validation_result = self.validate_single(invoice_json)
+            elapsed_ms = int((time.time() - start) * 1000)
+
+            return {
+                "extraction": invoice_json,
+                "validation": validation_result,
+                "total_extraction_time_ms": elapsed_ms,
+                "success": True,
+            }
+        except Exception as e:
+            return {
+                "error": str(e),
+                "success": False,
+            }
+
     def explain_outcome(
         self,
         outcome: str,
@@ -275,6 +300,20 @@ MCP_TOOLS = [
             "required": ["outcome", "findings"],
         },
     },
+    {
+        "name": "validate_pdf",
+        "description": "Extract and validate PDF invoice (Claude Vision + validation)",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pdf_base64": {
+                    "type": "string",
+                    "description": "Base64-encoded PDF file",
+                }
+            },
+            "required": ["pdf_base64"],
+        },
+    },
 ]
 
 
@@ -299,6 +338,9 @@ def handle_tool_call(tool_name: str, tool_input: Dict[str, Any]) -> Dict[str, An
             tool_input.get("findings", []),
             tool_input.get("invoice"),
         )
+
+    elif tool_name == "validate_pdf":
+        return validator.validate_pdf(tool_input.get("pdf_base64", ""))
 
     else:
         return {"error": f"Unknown tool: {tool_name}"}

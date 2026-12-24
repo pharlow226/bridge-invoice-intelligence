@@ -294,3 +294,47 @@ class InvoiceValidator:
         """
         invoices = self.load_from_file(file_path)
         return self.validate_batch(invoices, mode=mode)
+
+    def validate_pdf(self, pdf_path: str) -> Dict[str, Any]:
+        """
+        Validate PDF invoice (extract then validate)
+
+        Args:
+            pdf_path: Path to PDF file
+
+        Returns:
+            {
+                "extraction": {...extracted JSON...},
+                "validation": {
+                    "outcome": "03_Processed" | "04_Human_Review" | "05_Failed",
+                    "findings": [...],
+                    "processing_time_ms": int
+                }
+            }
+        """
+        try:
+            from pdf_extractor import PDFInvoiceExtractor
+
+            # Extract from PDF
+            extractor = PDFInvoiceExtractor()
+            invoice_json = extractor.extract_from_file(pdf_path)
+
+            # Validate extracted JSON
+            result = self.validate(invoice_json)
+
+            return {
+                "extraction": invoice_json,
+                "validation": result,
+                "success": True,
+            }
+        except ImportError:
+            return {
+                "error": "pdf_extractor not available",
+                "message": "PDF extraction requires pdf_extractor.py",
+                "success": False,
+            }
+        except Exception as e:
+            return {
+                "error": str(e),
+                "success": False,
+            }

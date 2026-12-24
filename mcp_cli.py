@@ -104,6 +104,53 @@ def cmd_validate_batch(args):
         return 2
 
 
+def cmd_validate_pdf(args):
+    """Validate PDF invoice"""
+    try:
+        validator = InvoiceValidator()
+
+        # Validate PDF
+        result = validator.validate_pdf(args.pdf_file)
+
+        if not result.get("success"):
+            print(f"Error: {result.get('error')}", file=sys.stderr)
+            return 2
+
+        # Show extraction
+        print("EXTRACTION:")
+        print(json.dumps(result["extraction"], indent=2))
+        print()
+
+        # Show validation
+        validation = result["validation"]
+        print("VALIDATION:")
+        print(f"Outcome: {validation['outcome']}")
+        print(f"Findings: {validation['findings']}")
+        print(f"Time: {validation['processing_time_ms']}ms")
+        print()
+
+        # Save output if requested
+        if args.output:
+            with open(args.output, "w") as f:
+                json.dump(result, f, indent=2)
+            print(f"Results saved to: {args.output}")
+
+        # Exit code
+        if validation["outcome"] == "03_Processed":
+            return 0
+        elif validation["outcome"] == "04_Human_Review":
+            return 1
+        else:
+            return 2
+
+    except FileNotFoundError:
+        print(f"Error: PDF not found: {args.pdf_file}", file=sys.stderr)
+        return 2
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+
+
 def cmd_explain(args):
     """Explain an outcome"""
     try:
@@ -203,6 +250,16 @@ Examples:
         help="Show performance metrics only",
     )
     batch_parser.set_defaults(func=cmd_validate_batch)
+
+    # validate-pdf
+    pdf_parser = subparsers.add_parser(
+        "validate-pdf", help="Validate PDF invoice"
+    )
+    pdf_parser.add_argument("pdf_file", help="Path to PDF invoice file")
+    pdf_parser.add_argument(
+        "-o", "--output", help="Save results to file", metavar="FILE"
+    )
+    pdf_parser.set_defaults(func=cmd_validate_pdf)
 
     # explain
     explain_parser = subparsers.add_parser(
