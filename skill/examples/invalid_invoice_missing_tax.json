@@ -17,7 +17,7 @@
   "tax_rate": null,
   "tax": null,
   "total": "50000.00",
-  "category": "Services",
+  "category": "Professional Services",
   "missing_fields": ["supplier_tax_id", "due_date", "tax_rate", "tax"],
   "ambiguous_fields": [],
   "review_required": true,

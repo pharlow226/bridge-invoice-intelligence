@@ -207,11 +207,37 @@ The validator returns one of three outcomes:
 | `tax_rate` | String or null | No | Rate as printed "7.5%" |
 | `tax` | String or null | No | Decimal string "18750.00" |
 | `total` | String or null | No | Decimal string "268750.00" |
-| `category` | String | No | Classification (Materials, Services, etc.) |
+| `category` | String | No | Classification (see valid categories below) |
 | `missing_fields` | Array | Yes | Fields not found or unreadable |
 | `ambiguous_fields` | Array | Yes | Fields that could not be interpreted |
 | `review_required` | Boolean | Yes | AI model's extraction confidence flag |
 | `review_reasons` | Array | Yes | Why the AI flagged for review |
+
+### Valid Category Values
+
+**Use EXACTLY one of these values for `category`:**
+
+```
+Materials and Stock
+Office Supplies
+IT and Software
+Professional Services
+Utilities
+Transport and Logistics
+Equipment and Machinery
+Maintenance and Repairs
+Rent and Facilities
+Marketing and Advertising
+Other
+Unclassified
+```
+
+**Examples:**
+- ✅ `"Materials and Stock"` - correct
+- ✅ `"Professional Services"` - correct
+- ❌ `"Materials"` - INVALID (missing "and Stock")
+- ❌ `"Services"` - INVALID (should be "Professional Services")
+- ❌ `"Goods"` - INVALID (use "Materials and Stock" or "Office Supplies")
 
 ---
 
