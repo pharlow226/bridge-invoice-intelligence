@@ -202,6 +202,116 @@ class InvoiceValidator:
             }.get(outcome, "Contact support"),
         }
 
+    def validate_and_check_po(
+        self,
+        invoice: Dict[str, Any],
+        po_database: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Validate invoice AND check if PO exists (Bridge v2.1)"""
+        # Step 1: Validate invoice
+        validation = self.validate_single(invoice)
+
+        # Step 2: Try to match PO
+        po_match = None
+        variance = None
+
+        if po_database is None:
+            po_database = []
+
+        # Strategy 1: Exact PO number
+        if "po_number" in invoice:
+            po_match = next(
+                (po for po in po_database if po.get("number") == invoice["po_number"]),
+                None
+            )
+
+        # Strategy 2: Supplier + amount match
+        if not po_match and "supplier_name" in invoice:
+            invoice_amount = Decimal(str(invoice.get("total", 0)))
+            for po in po_database:
+                po_amount = Decimal(str(po.get("amount", 0)))
+                if (po.get("supplier") == invoice["supplier_name"] and
+                    po_amount > 0):
+                    variance_pct = abs(invoice_amount - po_amount) / po_amount
+                    if variance_pct < Decimal("0.10"):  # 10% tolerance
+                        po_match = po
+                        variance = float(variance_pct)
+                        break
+
+        # Step 3: Calculate variance if matched
+        if po_match and variance is None:
+            po_amount = Decimal(str(po_match.get("amount", 0)))
+            invoice_amount = Decimal(str(invoice.get("total", 0)))
+            if po_amount > 0:
+                variance = float(abs(invoice_amount - po_amount) / po_amount)
+
+        # Step 4: Recommend action
+        recommendation = "APPROVE"
+        if validation["outcome"] == "05_Failed":
+            recommendation = "REJECT"
+        elif po_match is None:
+            recommendation = "REVIEW"  # No PO found
+        elif variance and variance > 0.05:
+            recommendation = "REVIEW"  # >5% variance
+        elif validation["outcome"] == "04_Human_Review":
+            recommendation = "REVIEW"
+
+        return {
+            "invoice_validation": validation,
+            "po_match": {
+                "found": po_match is not None,
+                "po_number": po_match.get("number") if po_match else None,
+                "po_amount": float(po_match.get("amount", 0)) if po_match else None,
+                "variance_percentage": round(variance * 100, 2) if variance else None,
+            },
+            "recommendation": recommendation,
+            "next_step": "APPROVE" if recommendation == "APPROVE" else "REVIEW_REQUIRED",
+        }
+
+    def categorize_expense(
+        self,
+        description: str,
+        amount: float,
+    ) -> Dict[str, Any]:
+        """Categorize expense and check policy compliance (Bridge v2.1)"""
+        # Policy limits
+        policy_limits = {
+            "meal": {"limit": 50.0, "daily_limit": 100.0},
+            "taxi": {"limit": 100.0},
+            "hotel": {"limit": 300.0},
+            "travel": {"limit": 500.0},
+            "office": {"limit": 1000.0},
+            "other": {"limit": 10000.0},
+        }
+
+        # Classify description
+        text_lower = description.lower()
+        category = "other"
+
+        if any(w in text_lower for w in ["lunch", "breakfast", "dinner", "food", "restaurant", "meal"]):
+            category = "meal"
+        elif any(w in text_lower for w in ["taxi", "uber", "transport", "drive", "car", "ride"]):
+            category = "taxi"
+        elif any(w in text_lower for w in ["hotel", "motel", "accommodation", "stay", "lodge"]):
+            category = "hotel"
+        elif any(w in text_lower for w in ["office", "supplies", "stationery", "pen", "paper", "desk"]):
+            category = "office"
+        elif any(w in text_lower for w in ["flight", "train", "ticket", "travel", "airline"]):
+            category = "travel"
+
+        limit = policy_limits[category]["limit"]
+        compliant = amount <= limit
+
+        return {
+            "description": description,
+            "amount": amount,
+            "category": category,
+            "policy_limit": limit,
+            "compliant": compliant,
+            "recommendation": "APPROVE" if compliant else "ESCALATE",
+            "message": f"Compliant with {category} limit (₦{limit})" if compliant else f"Over {category} limit by ₦{amount - limit:.2f}",
+        }
+
 
 # MCP Tool Definitions (for Claude Desktop & IDE integration)
 MCP_TOOLS = [
@@ -314,6 +424,50 @@ MCP_TOOLS = [
             "required": ["pdf_base64"],
         },
     },
+    {
+        "name": "validate_and_check_po",
+        "description": "Validate invoice AND check if PO exists (Bridge v2.1 - Intelligence Layer)",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "invoice": {
+                    "type": "object",
+                    "description": "Invoice data with optional po_number",
+                },
+                "po_database": {
+                    "type": "array",
+                    "description": "List of POs to match against",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "number": {"type": "string"},
+                            "supplier": {"type": "string"},
+                            "amount": {"type": "number"},
+                        },
+                    },
+                },
+            },
+            "required": ["invoice"],
+        },
+    },
+    {
+        "name": "categorize_expense",
+        "description": "Categorize expense and check policy compliance (Bridge v2.1 - Intelligence Layer)",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "description": "Expense description (e.g., 'Team lunch at XYZ')",
+                },
+                "amount": {
+                    "type": "number",
+                    "description": "Expense amount in local currency",
+                },
+            },
+            "required": ["description", "amount"],
+        },
+    },
 ]
 
 
@@ -342,6 +496,18 @@ def handle_tool_call(tool_name: str, tool_input: Dict[str, Any]) -> Dict[str, An
     elif tool_name == "validate_pdf":
         return validator.validate_pdf(tool_input.get("pdf_base64", ""))
 
+    elif tool_name == "validate_and_check_po":
+        return validator.validate_and_check_po(
+            tool_input.get("invoice", {}),
+            tool_input.get("po_database"),
+        )
+
+    elif tool_name == "categorize_expense":
+        return validator.categorize_expense(
+            tool_input.get("description", ""),
+            tool_input.get("amount", 0.0),
+        )
+
     else:
         return {"error": f"Unknown tool: {tool_name}"}
 
@@ -351,9 +517,10 @@ def serve_mcp():
     # For now, serve as a simple request-response server
     # In production, use mcp package: from mcp.server import Server
     print("Automatrik Invoice Intelligence MCP Server Ready", file=sys.stderr)
-    print("Version: 2.0.0 (Release 2)", file=sys.stderr)
+    print("Version: 2.1.0 (Release 2 + Bridge Intelligence)", file=sys.stderr)
     print("Transport: Stdio", file=sys.stderr)
     print(f"Tools available: {len(MCP_TOOLS)}", file=sys.stderr)
+    print("New: validate_and_check_po, categorize_expense (Bridge v2.1)", file=sys.stderr)
 
     while True:
         try:

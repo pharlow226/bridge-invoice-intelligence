@@ -1,11 +1,13 @@
 ---
 name: invoice-validation
-description: Check invoice totals, line items, tax amounts, duplicates and policy rules with a deterministic engine. Use when asked to verify or reconcile invoices. Works with any AI extraction.
+description: Invoice intelligence: Validation + PO Matching + Expense Categorization. Check invoices (16-field schema), match against POs, categorize expenses, verify policy compliance. Deterministic, auditable, production-ready.
 ---
 
-# Invoice Financial Validator
+# Automatrik Invoice Intelligence: Bridge v2.1
 
-Validates extracted invoice data using deterministic Decimal arithmetic and policy rules.
+**Invoice Validation + PO Matching + Expense Categorization**
+
+Intelligent financial processing with deterministic validation, PO matching, and expense categorization. Also available as Claude Desktop MCP server.
 
 **Built by Faloye Samuel Oluwaseun**  
 Trading as Automatrik Solutions  
@@ -32,6 +34,38 @@ The validator checks:
 - ✓ Duplicate documents
 
 The validator does **NOT** authorize payment, approve invoices, or claim regulatory compliance.
+
+---
+
+## New in v2.1: Bridge Intelligence Features
+
+**Invoice validation is now expanded with intelligent business logic:**
+
+### 1. PO Matching (New)
+Check invoices against your purchase orders:
+- Exact PO number match
+- Supplier + amount matching
+- Variance detection (flag if >5% over)
+- Recommendation: APPROVE | REVIEW | REJECT
+
+### 2. Expense Categorization (New)
+Automatically categorize and validate expenses:
+- Meal, Taxi, Hotel, Travel, Office categories
+- Policy limit checking
+- Compliance verification
+- Recommendation: APPROVE | ESCALATE
+
+### 3. Unified CLI Commands
+```bash
+# Traditional: Validate invoice
+automatrik-mcp validate invoice.json
+
+# New: Validate invoice + check PO
+automatrik-mcp check-po invoice.json --po-database pos.json
+
+# New: Categorize expense + check policy
+automatrik-mcp categorize "Team lunch at XYZ" 45000
+```
 
 ---
 

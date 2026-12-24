@@ -168,6 +168,92 @@ def cmd_explain(args):
         return 2
 
 
+def cmd_check_po(args):
+    """Validate invoice AND check PO (Bridge v2.1)"""
+    try:
+        with open(args.invoice_file) as f:
+            invoice = json.load(f)
+
+        # Load PO database if provided
+        po_database = []
+        if args.po_database:
+            with open(args.po_database) as f:
+                po_database = json.load(f)
+                if isinstance(po_database, dict):
+                    po_database = po_database.get("pos", [])
+
+        validator = InvoiceValidator()
+        result = validator.validate_and_check_po(invoice, po_database)
+
+        print("=== VALIDATION ===")
+        print(f"Outcome: {result['invoice_validation']['outcome']}")
+        print(f"Findings: {result['invoice_validation']['findings']}")
+        print()
+
+        print("=== PO MATCHING ===")
+        po_match = result["po_match"]
+        print(f"Found: {po_match['found']}")
+        if po_match["found"]:
+            print(f"PO #: {po_match['po_number']}")
+            print(f"PO Amount: {po_match['po_amount']}")
+            print(f"Variance: {po_match['variance_percentage']}%")
+        print()
+
+        print("=== RECOMMENDATION ===")
+        print(f"Action: {result['recommendation']}")
+        print(f"Next Step: {result['next_step']}")
+
+        if args.output:
+            with open(args.output, "w") as f:
+                json.dump(result, f, indent=2)
+            print(f"\nResults saved to: {args.output}")
+
+        return 0 if result["recommendation"] == "APPROVE" else 1
+
+    except FileNotFoundError as e:
+        print(f"Error: File not found: {e}", file=sys.stderr)
+        return 2
+    except json.JSONDecodeError as e:
+        print(f"Error: Invalid JSON: {e}", file=sys.stderr)
+        return 2
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+
+
+def cmd_categorize(args):
+    """Categorize expense and check policy (Bridge v2.1)"""
+    try:
+        validator = InvoiceValidator()
+        result = validator.categorize_expense(args.description, args.amount)
+
+        print("=== EXPENSE CATEGORIZATION ===")
+        print(f"Description: {result['description']}")
+        print(f"Amount: ₦{result['amount']:.2f}")
+        print()
+
+        print("=== ANALYSIS ===")
+        print(f"Category: {result['category']}")
+        print(f"Policy Limit: ₦{result['policy_limit']:.2f}")
+        print(f"Compliant: {result['compliant']}")
+        print(f"Message: {result['message']}")
+        print()
+
+        print("=== RECOMMENDATION ===")
+        print(f"Action: {result['recommendation']}")
+
+        if args.output:
+            with open(args.output, "w") as f:
+                json.dump(result, f, indent=2)
+            print(f"\nResults saved to: {args.output}")
+
+        return 0 if result["compliant"] else 1
+
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+
+
 def cmd_serve(args):
     """Start MCP stdio server"""
     try:
@@ -183,7 +269,7 @@ def cmd_serve(args):
 def main():
     """Main CLI entry point"""
     parser = argparse.ArgumentParser(
-        description="Automatrik Invoice Intelligence CLI (Release 2)",
+        description="Automatrik Invoice Intelligence CLI (Release 2 + Bridge v2.1)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -196,6 +282,12 @@ Examples:
   # Show performance metrics
   automatrik-mcp validate-batch invoices.json --metrics
 
+  # Validate invoice AND check PO (Bridge v2.1)
+  automatrik-mcp check-po invoice.json --po-database pos.json
+
+  # Categorize expense and check policy (Bridge v2.1)
+  automatrik-mcp categorize "Team lunch at XYZ" 45000
+
   # Explain outcome
   automatrik-mcp explain "04_Human_Review" "MISSING_TAX_INFORMATION,AMBIGUOUS_FIELD"
 
@@ -205,7 +297,7 @@ Examples:
     )
 
     parser.add_argument(
-        "--version", action="version", version="%(prog)s 2.0.0 (Release 2)"
+        "--version", action="version", version="%(prog)s 2.1.0 (Release 2 + Bridge Intelligence)"
     )
 
     # Subcommands
@@ -276,6 +368,30 @@ Examples:
         help="Comma-separated findings (e.g., 'MISSING_TAX_INFORMATION,ARITHMETIC_MISMATCH')",
     )
     explain_parser.set_defaults(func=cmd_explain)
+
+    # check-po (Bridge v2.1)
+    po_parser = subparsers.add_parser(
+        "check-po", help="Validate invoice AND check PO (Bridge v2.1)"
+    )
+    po_parser.add_argument("invoice_file", help="Path to invoice.json")
+    po_parser.add_argument(
+        "--po-database", help="Path to PO database JSON", metavar="FILE"
+    )
+    po_parser.add_argument(
+        "-o", "--output", help="Save results to file", metavar="FILE"
+    )
+    po_parser.set_defaults(func=cmd_check_po)
+
+    # categorize (Bridge v2.1)
+    cat_parser = subparsers.add_parser(
+        "categorize", help="Categorize expense and check policy (Bridge v2.1)"
+    )
+    cat_parser.add_argument("description", help="Expense description")
+    cat_parser.add_argument("amount", type=float, help="Expense amount")
+    cat_parser.add_argument(
+        "-o", "--output", help="Save results to file", metavar="FILE"
+    )
+    cat_parser.set_defaults(func=cmd_categorize)
 
     # serve
     serve_parser = subparsers.add_parser("--serve", help="Start MCP server")
