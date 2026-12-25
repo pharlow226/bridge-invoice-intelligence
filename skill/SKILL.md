@@ -52,6 +52,12 @@ The validator does **NOT** authorize payment, approve invoices, or claim regulat
 - ✅ Missing field detection
 - ✅ Duplicate detection
 - ✅ Policy enforcement
+- ✅ **PDF extraction** (Claude Vision API integration)
+
+**How to test with PDF:**
+1. Upload an invoice PDF to Claude
+2. Ask Claude to extract it using the skill
+3. Claude will: extract → validate → return outcome
 
 **Note:** PO matching and expense categorization are in Release 2 (MCP server), not this Agent Skill.
 
