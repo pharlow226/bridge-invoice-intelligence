@@ -34,9 +34,12 @@ class InvoiceValidator:
             result = decide(raw=invoice)
             elapsed_ms = int((time.time() - start) * 1000)
 
+            # Map folder (03_Processed, 04_Human_Review, 05_Failed) to outcome
+            folder = result.get("folder", "05_Failed")
+
             return {
-                "outcome": result.get("outcome", "05_Failed"),
-                "folder": result.get("folder", "05_Failed"),
+                "outcome": folder,  # Use folder value as outcome
+                "folder": folder,
                 "findings": result.get("findings", []),
                 "arithmetic": result.get("arithmetic", {}),
                 "reasons": result.get("reasons", []),
