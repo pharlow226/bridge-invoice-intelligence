@@ -167,6 +167,89 @@ class APIKey(Base):
     workspace = relationship("Workspace", back_populates="api_keys")
 
 
+class AuditLog(Base):
+    """Audit trail for all actions"""
+
+    __tablename__ = "audit_logs"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    workspace_id = Column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+
+    # Action
+    action = Column(String(100), nullable=False)  # invoice_validated, invoice_paid, settings_changed
+    resource_type = Column(String(50))  # invoice, user, subscription
+    resource_id = Column(String(36))
+
+    # Details
+    details = Column(JSON)  # Additional context
+    ip_address = Column(String(45))  # IPv4 or IPv6
+    user_agent = Column(String(500))
+
+    # Timestamps
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    # Relationships
+    workspace = relationship("Workspace")
+    user = relationship("User")
+
+
+class PasswordResetToken(Base):
+    """Secure password reset tokens"""
+
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = Column(String(255), unique=True, nullable=False)  # SHA-256(token)
+    expires_at = Column(DateTime, nullable=False)  # 1 hour expiration
+    used_at = Column(DateTime)  # When the token was used
+    is_revoked = Column(Boolean, default=False)
+
+    # Metadata
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    # Relationships
+    user = relationship("User")
+
+    def is_valid(self) -> bool:
+        """Check if token is still valid"""
+        return (
+            not self.is_revoked
+            and self.used_at is None
+            and self.expires_at > datetime.utcnow()
+        )
+
+
+class TeamMember(Base):
+    """Team members in a workspace"""
+
+    __tablename__ = "team_members"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    workspace_id = Column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+
+    # Role
+    class Role(str, enum.Enum):
+        OWNER = "owner"
+        ADMIN = "admin"
+        FINANCIAL_HEAD = "financial_head"
+        ANALYST = "analyst"
+        VIEWER = "viewer"
+
+    role = Column(Enum(Role), default=Role.ANALYST)
+    is_active = Column(Boolean, default=True)
+
+    # Timestamps
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    workspace = relationship("Workspace")
+    user = relationship("User")
+
+
 # Pricing configuration
 PRICING = {
     SubscriptionTier.STARTER: {
