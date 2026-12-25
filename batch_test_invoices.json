@@ -1,0 +1,1252 @@
+[
+  {
+    "supplier_name": "Supplier Company 1",
+    "supplier_tax_id": "SUPPLIER-001",
+    "invoice_number": "INV-001",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 1",
+        "quantity": "1",
+        "unit_price": "100.00",
+        "amount": "100.00"
+      }
+    ],
+    "subtotal": "100.00",
+    "tax_rate": "7.5%",
+    "tax": "7.50",
+    "total": "107.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 2",
+    "supplier_tax_id": "SUPPLIER-002",
+    "invoice_number": "INV-002",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 2",
+        "quantity": "2",
+        "unit_price": "100.00",
+        "amount": "200.00"
+      }
+    ],
+    "subtotal": "200.00",
+    "tax_rate": "7.5%",
+    "tax": "15.00",
+    "total": "215.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 3",
+    "supplier_tax_id": "SUPPLIER-003",
+    "invoice_number": "INV-003",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 3",
+        "quantity": "3",
+        "unit_price": "100.00",
+        "amount": "300.00"
+      }
+    ],
+    "subtotal": "300.00",
+    "tax_rate": "7.5%",
+    "tax": "22.50",
+    "total": "322.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 4",
+    "supplier_tax_id": "SUPPLIER-004",
+    "invoice_number": "INV-004",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 4",
+        "quantity": "4",
+        "unit_price": "100.00",
+        "amount": "400.00"
+      }
+    ],
+    "subtotal": "400.00",
+    "tax_rate": "7.5%",
+    "tax": "30.00",
+    "total": "430.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 5",
+    "supplier_tax_id": "SUPPLIER-005",
+    "invoice_number": "INV-005",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 5",
+        "quantity": "5",
+        "unit_price": "100.00",
+        "amount": "500.00"
+      }
+    ],
+    "subtotal": "500.00",
+    "tax_rate": "7.5%",
+    "tax": "37.50",
+    "total": "537.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 6",
+    "supplier_tax_id": "SUPPLIER-006",
+    "invoice_number": "INV-006",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 6",
+        "quantity": "6",
+        "unit_price": "100.00",
+        "amount": "600.00"
+      }
+    ],
+    "subtotal": "600.00",
+    "tax_rate": "7.5%",
+    "tax": "45.00",
+    "total": "645.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 7",
+    "supplier_tax_id": "SUPPLIER-007",
+    "invoice_number": "INV-007",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 7",
+        "quantity": "7",
+        "unit_price": "100.00",
+        "amount": "700.00"
+      }
+    ],
+    "subtotal": "700.00",
+    "tax_rate": "7.5%",
+    "tax": "52.50",
+    "total": "752.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 8",
+    "supplier_tax_id": "SUPPLIER-008",
+    "invoice_number": "INV-008",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 8",
+        "quantity": "8",
+        "unit_price": "100.00",
+        "amount": "800.00"
+      }
+    ],
+    "subtotal": "800.00",
+    "tax_rate": "7.5%",
+    "tax": "60.00",
+    "total": "860.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 9",
+    "supplier_tax_id": "SUPPLIER-009",
+    "invoice_number": "INV-009",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 9",
+        "quantity": "9",
+        "unit_price": "100.00",
+        "amount": "900.00"
+      }
+    ],
+    "subtotal": "900.00",
+    "tax_rate": "7.5%",
+    "tax": "67.50",
+    "total": "967.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 10",
+    "supplier_tax_id": "SUPPLIER-010",
+    "invoice_number": "INV-010",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 10",
+        "quantity": "10",
+        "unit_price": "100.00",
+        "amount": "1000.00"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax_rate": "7.5%",
+    "tax": "75.00",
+    "total": "1075.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 11",
+    "supplier_tax_id": "SUPPLIER-011",
+    "invoice_number": "INV-011",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 11",
+        "quantity": "11",
+        "unit_price": "100.00",
+        "amount": "1100.00"
+      }
+    ],
+    "subtotal": "1100.00",
+    "tax_rate": "7.5%",
+    "tax": "82.50",
+    "total": "1182.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 12",
+    "supplier_tax_id": "SUPPLIER-012",
+    "invoice_number": "INV-012",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 12",
+        "quantity": "12",
+        "unit_price": "100.00",
+        "amount": "1200.00"
+      }
+    ],
+    "subtotal": "1200.00",
+    "tax_rate": "7.5%",
+    "tax": "90.00",
+    "total": "1290.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 13",
+    "supplier_tax_id": "SUPPLIER-013",
+    "invoice_number": "INV-013",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 13",
+        "quantity": "13",
+        "unit_price": "100.00",
+        "amount": "1300.00"
+      }
+    ],
+    "subtotal": "1300.00",
+    "tax_rate": "7.5%",
+    "tax": "97.50",
+    "total": "1397.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 14",
+    "supplier_tax_id": "SUPPLIER-014",
+    "invoice_number": "INV-014",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 14",
+        "quantity": "14",
+        "unit_price": "100.00",
+        "amount": "1400.00"
+      }
+    ],
+    "subtotal": "1400.00",
+    "tax_rate": "7.5%",
+    "tax": "105.00",
+    "total": "1505.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 15",
+    "supplier_tax_id": "SUPPLIER-015",
+    "invoice_number": "INV-015",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 15",
+        "quantity": "15",
+        "unit_price": "100.00",
+        "amount": "1500.00"
+      }
+    ],
+    "subtotal": "1500.00",
+    "tax_rate": "7.5%",
+    "tax": "112.50",
+    "total": "1612.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 16",
+    "supplier_tax_id": "SUPPLIER-016",
+    "invoice_number": "INV-016",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 16",
+        "quantity": "16",
+        "unit_price": "100.00",
+        "amount": "1600.00"
+      }
+    ],
+    "subtotal": "1600.00",
+    "tax_rate": "7.5%",
+    "tax": "120.00",
+    "total": "1720.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 17",
+    "supplier_tax_id": "SUPPLIER-017",
+    "invoice_number": "INV-017",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 17",
+        "quantity": "17",
+        "unit_price": "100.00",
+        "amount": "1700.00"
+      }
+    ],
+    "subtotal": "1700.00",
+    "tax_rate": "7.5%",
+    "tax": "127.50",
+    "total": "1827.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 18",
+    "supplier_tax_id": "SUPPLIER-018",
+    "invoice_number": "INV-018",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 18",
+        "quantity": "18",
+        "unit_price": "100.00",
+        "amount": "1800.00"
+      }
+    ],
+    "subtotal": "1800.00",
+    "tax_rate": "7.5%",
+    "tax": "135.00",
+    "total": "1935.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 19",
+    "supplier_tax_id": "SUPPLIER-019",
+    "invoice_number": "INV-019",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 19",
+        "quantity": "19",
+        "unit_price": "100.00",
+        "amount": "1900.00"
+      }
+    ],
+    "subtotal": "1900.00",
+    "tax_rate": "7.5%",
+    "tax": "142.50",
+    "total": "2042.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 20",
+    "supplier_tax_id": "SUPPLIER-020",
+    "invoice_number": "INV-020",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 20",
+        "quantity": "20",
+        "unit_price": "100.00",
+        "amount": "2000.00"
+      }
+    ],
+    "subtotal": "2000.00",
+    "tax_rate": "7.5%",
+    "tax": "150.00",
+    "total": "2150.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 21",
+    "supplier_tax_id": "SUPPLIER-021",
+    "invoice_number": "INV-021",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 21",
+        "quantity": "21",
+        "unit_price": "100.00",
+        "amount": "2100.00"
+      }
+    ],
+    "subtotal": "2100.00",
+    "tax_rate": "7.5%",
+    "tax": "157.50",
+    "total": "2257.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 22",
+    "supplier_tax_id": "SUPPLIER-022",
+    "invoice_number": "INV-022",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 22",
+        "quantity": "22",
+        "unit_price": "100.00",
+        "amount": "2200.00"
+      }
+    ],
+    "subtotal": "2200.00",
+    "tax_rate": "7.5%",
+    "tax": "165.00",
+    "total": "2365.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 23",
+    "supplier_tax_id": "SUPPLIER-023",
+    "invoice_number": "INV-023",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 23",
+        "quantity": "23",
+        "unit_price": "100.00",
+        "amount": "2300.00"
+      }
+    ],
+    "subtotal": "2300.00",
+    "tax_rate": "7.5%",
+    "tax": "172.50",
+    "total": "2472.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 24",
+    "supplier_tax_id": "SUPPLIER-024",
+    "invoice_number": "INV-024",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 24",
+        "quantity": "24",
+        "unit_price": "100.00",
+        "amount": "2400.00"
+      }
+    ],
+    "subtotal": "2400.00",
+    "tax_rate": "7.5%",
+    "tax": "180.00",
+    "total": "2580.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 25",
+    "supplier_tax_id": "SUPPLIER-025",
+    "invoice_number": "INV-025",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 25",
+        "quantity": "25",
+        "unit_price": "100.00",
+        "amount": "2500.00"
+      }
+    ],
+    "subtotal": "2500.00",
+    "tax_rate": "7.5%",
+    "tax": "187.50",
+    "total": "2687.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 26",
+    "supplier_tax_id": "SUPPLIER-026",
+    "invoice_number": "INV-026",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 26",
+        "quantity": "26",
+        "unit_price": "100.00",
+        "amount": "2600.00"
+      }
+    ],
+    "subtotal": "2600.00",
+    "tax_rate": "7.5%",
+    "tax": "195.00",
+    "total": "2795.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 27",
+    "supplier_tax_id": "SUPPLIER-027",
+    "invoice_number": "INV-027",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 27",
+        "quantity": "27",
+        "unit_price": "100.00",
+        "amount": "2700.00"
+      }
+    ],
+    "subtotal": "2700.00",
+    "tax_rate": "7.5%",
+    "tax": "202.50",
+    "total": "2902.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 28",
+    "supplier_tax_id": "SUPPLIER-028",
+    "invoice_number": "INV-028",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 28",
+        "quantity": "28",
+        "unit_price": "100.00",
+        "amount": "2800.00"
+      }
+    ],
+    "subtotal": "2800.00",
+    "tax_rate": "7.5%",
+    "tax": "210.00",
+    "total": "3010.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 29",
+    "supplier_tax_id": "SUPPLIER-029",
+    "invoice_number": "INV-029",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 29",
+        "quantity": "29",
+        "unit_price": "100.00",
+        "amount": "2900.00"
+      }
+    ],
+    "subtotal": "2900.00",
+    "tax_rate": "7.5%",
+    "tax": "217.50",
+    "total": "3117.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 30",
+    "supplier_tax_id": "SUPPLIER-030",
+    "invoice_number": "INV-030",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 30",
+        "quantity": "30",
+        "unit_price": "100.00",
+        "amount": "3000.00"
+      }
+    ],
+    "subtotal": "3000.00",
+    "tax_rate": "7.5%",
+    "tax": "225.00",
+    "total": "3225.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 31",
+    "supplier_tax_id": "SUPPLIER-031",
+    "invoice_number": "INV-031",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 31",
+        "quantity": "31",
+        "unit_price": "100.00",
+        "amount": "3100.00"
+      }
+    ],
+    "subtotal": "3100.00",
+    "tax_rate": "7.5%",
+    "tax": "232.50",
+    "total": "3332.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 32",
+    "supplier_tax_id": "SUPPLIER-032",
+    "invoice_number": "INV-032",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 32",
+        "quantity": "32",
+        "unit_price": "100.00",
+        "amount": "3200.00"
+      }
+    ],
+    "subtotal": "3200.00",
+    "tax_rate": "7.5%",
+    "tax": "240.00",
+    "total": "3440.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 33",
+    "supplier_tax_id": "SUPPLIER-033",
+    "invoice_number": "INV-033",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 33",
+        "quantity": "33",
+        "unit_price": "100.00",
+        "amount": "3300.00"
+      }
+    ],
+    "subtotal": "3300.00",
+    "tax_rate": "7.5%",
+    "tax": "247.50",
+    "total": "3547.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 34",
+    "supplier_tax_id": "SUPPLIER-034",
+    "invoice_number": "INV-034",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 34",
+        "quantity": "34",
+        "unit_price": "100.00",
+        "amount": "3400.00"
+      }
+    ],
+    "subtotal": "3400.00",
+    "tax_rate": "7.5%",
+    "tax": "255.00",
+    "total": "3655.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 35",
+    "supplier_tax_id": "SUPPLIER-035",
+    "invoice_number": "INV-035",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 35",
+        "quantity": "35",
+        "unit_price": "100.00",
+        "amount": "3500.00"
+      }
+    ],
+    "subtotal": "3500.00",
+    "tax_rate": "7.5%",
+    "tax": "262.50",
+    "total": "3762.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 36",
+    "supplier_tax_id": "SUPPLIER-036",
+    "invoice_number": "INV-036",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 36",
+        "quantity": "36",
+        "unit_price": "100.00",
+        "amount": "3600.00"
+      }
+    ],
+    "subtotal": "3600.00",
+    "tax_rate": "7.5%",
+    "tax": "270.00",
+    "total": "3870.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 37",
+    "supplier_tax_id": "SUPPLIER-037",
+    "invoice_number": "INV-037",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 37",
+        "quantity": "37",
+        "unit_price": "100.00",
+        "amount": "3700.00"
+      }
+    ],
+    "subtotal": "3700.00",
+    "tax_rate": "7.5%",
+    "tax": "277.50",
+    "total": "3977.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 38",
+    "supplier_tax_id": "SUPPLIER-038",
+    "invoice_number": "INV-038",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 38",
+        "quantity": "38",
+        "unit_price": "100.00",
+        "amount": "3800.00"
+      }
+    ],
+    "subtotal": "3800.00",
+    "tax_rate": "7.5%",
+    "tax": "285.00",
+    "total": "4085.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 39",
+    "supplier_tax_id": "SUPPLIER-039",
+    "invoice_number": "INV-039",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 39",
+        "quantity": "39",
+        "unit_price": "100.00",
+        "amount": "3900.00"
+      }
+    ],
+    "subtotal": "3900.00",
+    "tax_rate": "7.5%",
+    "tax": "292.50",
+    "total": "4192.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 40",
+    "supplier_tax_id": "SUPPLIER-040",
+    "invoice_number": "INV-040",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 40",
+        "quantity": "40",
+        "unit_price": "100.00",
+        "amount": "4000.00"
+      }
+    ],
+    "subtotal": "4000.00",
+    "tax_rate": "7.5%",
+    "tax": "300.00",
+    "total": "4300.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 41",
+    "supplier_tax_id": "SUPPLIER-041",
+    "invoice_number": "INV-041",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 41",
+        "quantity": "41",
+        "unit_price": "100.00",
+        "amount": "4100.00"
+      }
+    ],
+    "subtotal": "4100.00",
+    "tax_rate": "7.5%",
+    "tax": "307.50",
+    "total": "4407.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 42",
+    "supplier_tax_id": "SUPPLIER-042",
+    "invoice_number": "INV-042",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 42",
+        "quantity": "42",
+        "unit_price": "100.00",
+        "amount": "4200.00"
+      }
+    ],
+    "subtotal": "4200.00",
+    "tax_rate": "7.5%",
+    "tax": "315.00",
+    "total": "4515.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 43",
+    "supplier_tax_id": "SUPPLIER-043",
+    "invoice_number": "INV-043",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 43",
+        "quantity": "43",
+        "unit_price": "100.00",
+        "amount": "4300.00"
+      }
+    ],
+    "subtotal": "4300.00",
+    "tax_rate": "7.5%",
+    "tax": "322.50",
+    "total": "4622.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 44",
+    "supplier_tax_id": "SUPPLIER-044",
+    "invoice_number": "INV-044",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 44",
+        "quantity": "44",
+        "unit_price": "100.00",
+        "amount": "4400.00"
+      }
+    ],
+    "subtotal": "4400.00",
+    "tax_rate": "7.5%",
+    "tax": "330.00",
+    "total": "4730.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 45",
+    "supplier_tax_id": "SUPPLIER-045",
+    "invoice_number": "INV-045",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 45",
+        "quantity": "45",
+        "unit_price": "100.00",
+        "amount": "4500.00"
+      }
+    ],
+    "subtotal": "4500.00",
+    "tax_rate": "7.5%",
+    "tax": "337.50",
+    "total": "4837.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 46",
+    "supplier_tax_id": "SUPPLIER-046",
+    "invoice_number": "INV-046",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 46",
+        "quantity": "46",
+        "unit_price": "100.00",
+        "amount": "4600.00"
+      }
+    ],
+    "subtotal": "4600.00",
+    "tax_rate": "7.5%",
+    "tax": "345.00",
+    "total": "4945.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 47",
+    "supplier_tax_id": "SUPPLIER-047",
+    "invoice_number": "INV-047",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 47",
+        "quantity": "47",
+        "unit_price": "100.00",
+        "amount": "4700.00"
+      }
+    ],
+    "subtotal": "4700.00",
+    "tax_rate": "7.5%",
+    "tax": "352.50",
+    "total": "5052.50",
+    "category": "IT and Software",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 48",
+    "supplier_tax_id": "SUPPLIER-048",
+    "invoice_number": "INV-048",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "NGN",
+    "line_items": [
+      {
+        "description": "Service Item 48",
+        "quantity": "48",
+        "unit_price": "100.00",
+        "amount": "4800.00"
+      }
+    ],
+    "subtotal": "4800.00",
+    "tax_rate": "7.5%",
+    "tax": "360.00",
+    "total": "5160.00",
+    "category": "Professional Services",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 49",
+    "supplier_tax_id": "SUPPLIER-049",
+    "invoice_number": "INV-049",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Service Item 49",
+        "quantity": "49",
+        "unit_price": "100.00",
+        "amount": "4900.00"
+      }
+    ],
+    "subtotal": "4900.00",
+    "tax_rate": "7.5%",
+    "tax": "367.50",
+    "total": "5267.50",
+    "category": "Materials and Stock",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  },
+  {
+    "supplier_name": "Supplier Company 50",
+    "supplier_tax_id": "SUPPLIER-050",
+    "invoice_number": "INV-050",
+    "invoice_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Service Item 50",
+        "quantity": "50",
+        "unit_price": "100.00",
+        "amount": "5000.00"
+      }
+    ],
+    "subtotal": "5000.00",
+    "tax_rate": "7.5%",
+    "tax": "375.00",
+    "total": "5375.00",
+    "category": "Office Supplies",
+    "missing_fields": [],
+    "ambiguous_fields": [],
+    "review_required": false,
+    "review_reasons": []
+  }
+]
