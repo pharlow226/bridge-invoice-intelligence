@@ -1,13 +1,17 @@
 ---
 name: invoice-validation
-description: Invoice intelligence: Validation + PO Matching + Expense Categorization. Check invoices (16-field schema), match against POs, categorize expenses, verify policy compliance. Deterministic, auditable, production-ready.
+description: Deterministic invoice validation engine. Validate 16-field invoices, verify arithmetic, detect duplicates, enforce policies. $15 one-time, unlimited monthly. Part of the Bridge financial intelligence platform.
 ---
 
-# Automatrik Invoice Intelligence: Bridge v2.1
+# Automatrik Invoice Intelligence - Agent Skill (Release 1)
 
-**Invoice Validation + PO Matching + Expense Categorization**
+**Deterministic Invoice Validation**
 
-Intelligent financial processing with deterministic validation, PO matching, and expense categorization. Also available as Claude Desktop MCP server.
+Production-grade invoice validation for Claude and AI agents. Validates 16-field invoices, verifies arithmetic, detects duplicates, enforces policies.
+
+Part of the **Bridge** financial intelligence platform. 
+- Release 2 (MCP): Adds PO matching & expense categorization
+- Release 3 (Cloud): Full SaaS with reconciliation & ERP integration
 
 **Built by Faloye Samuel Oluwaseun**  
 Trading as Automatrik Solutions  
@@ -37,35 +41,19 @@ The validator does **NOT** authorize payment, approve invoices, or claim regulat
 
 ---
 
-## New in v2.1: Bridge Intelligence Features
+## Release 1 Features (This Product)
 
-**Invoice validation is now expanded with intelligent business logic:**
+**Core invoice validation for Claude and AI agents:**
 
-### 1. PO Matching (New)
-Check invoices against your purchase orders:
-- Exact PO number match
-- Supplier + amount matching
-- Variance detection (flag if >5% over)
-- Recommendation: APPROVE | REVIEW | REJECT
+- ✅ 16-field invoice schema validation
+- ✅ Deterministic Decimal arithmetic (no floating-point errors)
+- ✅ Tax calculation verification
+- ✅ Line-item matching
+- ✅ Missing field detection
+- ✅ Duplicate detection
+- ✅ Policy enforcement
 
-### 2. Expense Categorization (New)
-Automatically categorize and validate expenses:
-- Meal, Taxi, Hotel, Travel, Office categories
-- Policy limit checking
-- Compliance verification
-- Recommendation: APPROVE | ESCALATE
-
-### 3. Unified CLI Commands
-```bash
-# Traditional: Validate invoice
-automatrik-mcp validate invoice.json
-
-# New: Validate invoice + check PO
-automatrik-mcp check-po invoice.json --po-database pos.json
-
-# New: Categorize expense + check policy
-automatrik-mcp categorize "Team lunch at XYZ" 45000
-```
+**Note:** PO matching and expense categorization are in Release 2 (MCP server), not this Agent Skill.
 
 ---
 
@@ -91,15 +79,19 @@ automatrik-mcp categorize "Team lunch at XYZ" 45000
 - Zero per-invoice charges
 - Local execution only
 
-**MCP Server (future Release 2):** $39-$99 one-time
+**MCP Server Release 2 ($39-$99 one-time):**
+- 6 intelligent tools (invoice validation + PO matching + expense categorization)
 - Self-hosted on your server
 - Unlimited invoices
-- Developer integration
+- 50-100 invoices/sec throughput
 
-**Cloud (future Release 3):** $29-$99/month
-- Hosted solution with dashboard
+**Cloud Release 3 ($29-$99/month):**
+- Full SaaS platform with dashboard
+- Purchase order matching (3-way reconciliation)
+- Expense processing with OCR
+- Financial reconciliation
+- ERP/Accounting integrations
 - 1,000-10,000 invoices/month depending on tier
-- Team collaboration
 
 👉 **See [docs/PRICING_AND_LIMITS.md](../docs/PRICING_AND_LIMITS.md) for complete pricing breakdown.**
 
@@ -153,12 +145,12 @@ If the user provides an invoice PDF, image, or email, extract it into this JSON 
 
 Single invoice:
 ```bash
-python cli.py invoice.json
+python skill/cli.py invoice.json
 ```
 
 Batch (100 invoices):
 ```bash
-python cli.py invoices_batch_1.json invoices_batch_2.json invoices_batch_3.json
+python skill/cli.py skill/examples/valid_invoice.json
 # Or call in parallel from your agent
 ```
 
