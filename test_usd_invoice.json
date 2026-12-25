@@ -1,0 +1,31 @@
+﻿{
+    "supplier_tax_id":  "GLOBAL-001",
+    "tax":  "100.00",
+    "due_date":  "2026-12-31",
+    "line_items":  [
+                       {
+                           "unit_price":  "1000.00",
+                           "description":  "Service",
+                           "amount":  "1000.00",
+                           "quantity":  "1"
+                       }
+                   ],
+    "subtotal":  "1000.00",
+    "invoice_date":  "2026-12-01",
+    "review_reasons":  [
+
+                       ],
+    "category":  "Professional Services",
+    "currency":  "USD",
+    "missing_fields":  [
+
+                       ],
+    "supplier_name":  "Global Corp",
+    "invoice_number":  "INV-2026-001",
+    "tax_rate":  "10%",
+    "ambiguous_fields":  [
+
+                         ],
+    "review_required":  false,
+    "total":  "1100.00"
+}

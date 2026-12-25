@@ -167,10 +167,10 @@ class APIKey(Base):
     workspace = relationship("Workspace", back_populates="api_keys")
 
 
-class AuditLog(Base):
-    """Audit trail for all actions"""
+class ActivityLog(Base):
+    """Activity log for all actions"""
 
-    __tablename__ = "audit_logs"
+    __tablename__ = "activity_logs"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     workspace_id = Column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Sidebar, SidebarTrigger, SidebarContent, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Check, FileText, Settings, BarChart3, Users, LogOut } from "lucide-react";
+import { Check, FileText, Settings, BarChart3, Users, LogOut, Clock } from "lucide-react";
 
 interface LayoutProps {
   children: ReactNode;
@@ -28,6 +28,7 @@ export function AppLayout({ children }: LayoutProps) {
               { icon: FileText, label: "Invoices", href: "/invoices" },
               { icon: BarChart3, label: "Analytics", href: "/analytics" },
               { icon: Users, label: "Team", href: "/team" },
+              { icon: Clock, label: "Activity Log", href: "/activity" },
               { icon: Settings, label: "Settings", href: "/settings" },
             ].map((item) => (
               <SidebarMenuItem key={item.label}>

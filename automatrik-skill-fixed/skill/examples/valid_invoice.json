@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Automatrik Solutions Ltd",
+  "supplier_tax_id": "AUTOMATRIK-2026-001",
+  "invoice_number": "AUTO-2026-12-001",
+  "invoice_date": "2026-12-24",
+  "due_date": "2027-01-07",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Financial validation service - December 2026",
+      "quantity": "1",
+      "unit_price": "50000.00",
+      "amount": "50000.00"
+    },
+    {
+      "description": "Invoice processing (100 documents)",
+      "quantity": "100",
+      "unit_price": "500.00",
+      "amount": "50000.00"
+    }
+  ],
+  "subtotal": "100000.00",
+  "tax_rate": "7.5%",
+  "tax": "7500.00",
+  "total": "107500.00",
+  "category": "Professional Services",
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

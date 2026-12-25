@@ -1,0 +1,20 @@
+{
+  "supplier_name": "ABC Industrial",
+  "supplier_tax_id": "12345678",
+  "invoice_number": "INV-001",
+  "invoice_date": "2026-12-01",
+  "due_date": "2026-12-31",
+  "currency": "NGN",
+  "line_items": [
+    {"description": "Item 1", "quantity": "10", "unit_price": "100.00", "amount": "1000.00"}
+  ],
+  "subtotal": "1000.00",
+  "tax_rate": "7.5%",
+  "tax": "75.00",
+  "total": "1075.00",
+  "category": "Materials and Stock",
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

@@ -1,0 +1,25 @@
+{
+  "supplier_name": "Global Supplier JPY",
+  "supplier_tax_id": "TAX-JPY-001",
+  "invoice_number": "INV-JPY-2026-001",
+  "invoice_date": "2026-12-15",
+  "due_date": "2027-01-15",
+  "currency": "JPY",
+  "line_items": [
+    {
+      "description": "Service in JPY",
+      "quantity": "1",
+      "unit_price": "150000.00",
+      "amount": "150000.00"
+    }
+  ],
+  "subtotal": "150000.00",
+  "tax_rate": "7.5%",
+  "tax": "11250.00",
+  "total": "161250.00",
+  "category": "Professional Services",
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

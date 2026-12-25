@@ -1,0 +1,25 @@
+{
+  "supplier_name": "Global Supplier GBP",
+  "supplier_tax_id": "TAX-GBP-001",
+  "invoice_number": "INV-GBP-2026-001",
+  "invoice_date": "2026-12-15",
+  "due_date": "2027-01-15",
+  "currency": "GBP",
+  "line_items": [
+    {
+      "description": "Service in GBP",
+      "quantity": "1",
+      "unit_price": "1200.00",
+      "amount": "1200.00"
+    }
+  ],
+  "subtotal": "1200.00",
+  "tax_rate": "7.5%",
+  "tax": "90.00",
+  "total": "1290.00",
+  "category": "Professional Services",
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}

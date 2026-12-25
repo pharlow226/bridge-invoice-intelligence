@@ -1,0 +1,31 @@
+{
+  "supplier_name": "Example Corp",
+  "supplier_tax_id": "EXC-TAX-123",
+  "invoice_number": "EXC-2026-001",
+  "invoice_date": "2026-12-01",
+  "due_date": "2026-12-15",
+  "currency": "NGN",
+  "line_items": [
+    {
+      "description": "Product A",
+      "quantity": "10",
+      "unit_price": "1000.00",
+      "amount": "10000.00"
+    },
+    {
+      "description": "Product B",
+      "quantity": "5",
+      "unit_price": "2000.00",
+      "amount": "10000.00"
+    }
+  ],
+  "subtotal": "20000.00",
+  "tax_rate": "7.5%",
+  "tax": "1500.00",
+  "total": "22500.00",
+  "category": "Materials and Stock",
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": true,
+  "review_reasons": ["Total calculation appears incorrect"]
+}

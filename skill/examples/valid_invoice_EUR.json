@@ -1,0 +1,25 @@
+{
+  "supplier_name": "Global Supplier EUR",
+  "supplier_tax_id": "TAX-EUR-001",
+  "invoice_number": "INV-EUR-2026-001",
+  "invoice_date": "2026-12-15",
+  "due_date": "2027-01-15",
+  "currency": "EUR",
+  "line_items": [
+    {
+      "description": "Service in EUR",
+      "quantity": "1",
+      "unit_price": "1500.00",
+      "amount": "1500.00"
+    }
+  ],
+  "subtotal": "1500.00",
+  "tax_rate": "7.5%",
+  "tax": "112.50",
+  "total": "1612.50",
+  "category": "Professional Services",
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}
