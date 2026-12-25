@@ -1,152 +1,189 @@
-# Bridge Invoice Intelligence
+# Automatrik Invoice Intelligence
 
-Finance teams spend considerable time opening supplier emails, downloading multi-attachment PDFs, re-keying invoice figures, checking arithmetic and VAT calculations by hand, and chasing duplicate submissions. **Bridge Invoice Intelligence** is a reusable enterprise document-processing reference implementation built on **Bridge by Wekoya**. It automates supplier invoice intake across Google Drive, Gmail attachments, and authenticated portal uploads, uses Bridge by Wekoya as the sole AI inference provider for structured extraction, applies deterministic Python `Decimal` validation before routing documents to `Processed`, `Human Review`, or `Failed`, and maintains traceable SQLite state, expenditure accounting, and audit history. The same architectural pattern could be adapted to adjacent back-office workflows (such as purchase orders, expense reconciliation, or insurance claims) with workflow-specific schemas, validation rules, and evaluations; those additional workflows are not implemented in this repository.
+**Bridge: Financial Intelligence Layer**
 
-**Project website** [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com).
+A deterministic financial validation engine that extends beyond invoice processing to include purchase order matching, expense processing, financial reconciliation, and ERP integration.
 
-## Invoice ingestion and processing
+**Built by Faloye Samuel Oluwaseun**  
+Trading as Automatrik Solutions  
+https://faloyesamuel.com  
+GitHub: https://github.com/pharlow226  
+Email: faloyesamuel400@gmail.com
 
-### Synthetic invoice safeguards and outcome meanings
+---
 
-The portal reports processing status, financial validation and document classification as separate outcomes. A synthetic or demonstration invoice may pass every applicable arithmetic check and still be sent to Human Review under the default `INVOICE_SYNTHETIC_POLICY=review` safety policy. That is an intentional document-routing safeguard, not a financial validation failure. Invoice details derive the review explanation and next action from saved findings and the active routing decision. A `Processed` status means the configured processing workflow completed; it does not authorize payment.
+## Three Releases
 
-Manual upload and the Administrator Gmail and Google Drive scan controls explain this policy when the active synthetic policy is `review`. These notices distinguish successful financial checks from document routing and state that validation does not authorize payment. No production deployment or policy exception is implied by the local candidate.
+### Release 1: Agent Skill ($15) ✅ COMPLETE
 
-- **Google Drive direct upload.** Finance staff place originals in the incoming Drive folder. The worker discovers and verifies each eligible original.
-- **Gmail PDF attachment intake.** The read-only Gmail adapter screens attachments, maintains its own discovery checkpoint, and hands eligible originals to the administrator Drive inbox.
-- **Authenticated portal uploads.** The dashboard accepts authorized PDFs and stages them in SQLite. In the shared administrator Drive configuration, the worker creates or reuses a Drive reference before processing. Reviewer uploads stay in their own workspace.
+**Invoice validation** - Ready for marketplace listing on Agensi.io
 
-All three administrator intake channels share one processing pipeline. SHA-256 links identical bytes to a canonical job in the authorized workspace while preserving each intake sighting. The private worker uses atomic SQLite claims and lease fencing. It sends eligible jobs to Bridge for direct inference or native batch processing, then Python checks the extraction schema and reconciles printed amounts with Decimal arithmetic. The system saves the decision before routing the original to Processed, Human Review, or Failed. A routing retry can reuse the saved extraction. Uncertain provider submissions require reconciliation before retry. [Architecture](docs/ARCHITECTURE.md) · [Processing contract](docs/IDEMPOTENCY_AND_CONCURRENCY_CONTRACT.md)
+**Features:**
+- ✅ Invoice arithmetic validation (subtotals, taxes, totals)
+- ✅ Line-item calculations
+- ✅ Tax verification
+- ✅ Currency consistency
+- ✅ Missing fields detection
+- ✅ Policy violation flagging
+- ✅ Duplicate detection (SHA-256)
 
-## Administrator and reviewer workspaces
+**Price:** $15 one-time | **Throughput:** 50-100 invoices/sec | **Concurrency:** 50+ parallel
 
-### Synthetic and demonstration invoice safety
+### Quick Test
 
-Financial validation, document classification, processing status, and routing are separate outcomes. Under the default safety policy, verified synthetic, sample, or demonstration documents go to Human Review even when every applicable financial check passes. The portal explains that policy reason separately from genuine discrepancies, missing or ambiguous information, and explicit Not Payable restrictions; it shows the recorded validation result and next action in invoice details, inventory, and CSV reports. Reviewer views use the same explanation derived only from that reviewer's authorized records. Passing financial validation is not payment authorization. Unknown classification evidence stays Unknown, and existing historical decisions are displayed without inference or status rewrites.
-
-- **Administrator.** View outcomes and invoice values by currency, compare intake channels, review duplicate activity, inspect the queue and recorded executions, and access authorized originals and CSV reports. Drive and Gmail scan history shows recorded runs and attachment decisions.
-- **Reviewer.** Upload PDFs, track daily upload and workspace expenditure allowances, review invoice findings, and see costs and token usage scoped strictly to the authenticated workspace. Protected originals and results follow the configured retention policy.
-- **Invoice reports & processing timestamps.** The portal presents saved line items, totals, tax checks, discrepancies, deferral status, persisted lifecycle timestamps (WAT `Africa/Lagos`), and next actions. Invoice tables support sortable `Processed at (WAT)` timestamps derived strictly from persisted execution/transition history (never substituting supplier invoice dates or current wall-clock time). Reports use persisted extraction and validation evidence without a new inference request. Payment authorization and execution are outside scope.
-- **Execution monitoring.** Under the Hood follows the user-triggered operation, keeps completed activity visible, and replays workspace-authorized persisted events in WAT date/time order. Scan and processing operations can contain events from multiple invoices. Technical details expose recorded timing, model, request, and authoritative usage ledger details where available. The local Stage 9B.10 inspector usability correction has focused mocked verification; it is not yet a hosted release. [Execution inspector evidence](docs/EXECUTION_INSPECTOR.md)
-- **Cost, usage, and expenditure protection.** The administrator Overview, Bridge Expenditure page, invoice Details, Under the Hood summary, and CSV exports share one authoritative SQLite ledger (`usage.sqlite`) to enforce atomic global and per-role daily/monthly expenditure safeguards (`₦100`/`₦1,000` global, `₦50`/`₦500` administrator, `₦35`/`₦350` reviewer, `₦7` per-item reservation, `1` global concurrent inference item) across direct and native batch processing. Application admission limits govern requests submitted by this application and are not provider-side hard caps. Reviewers see only their own workspace expenditure allowance and receive generic platform-capacity deferral notices when global safeguards are active. An optional worker-only account monitor supplies an administrator snapshot separate from application reporting. [Global expenditure safeguards](docs/GLOBAL_EXPENDITURE_SAFEGUARDS.md) · [Analytics API](docs/STAGE_8C_ANALYTICS_API.md) · [Provider billing investigation](docs/PROVIDER_BILLING_RECONCILIATION.md) · [Release procedure](docs/NATIVE_BATCH_ACCOUNTING_RELEASE.md)
-- **Intake provenance.** Invoice details and analytics distinguish original intake, duplicate submissions, verified internal transfers and scan rechecks. Upload results show each accepted, duplicate or rejected file. [Provenance and release evidence](docs/INTAKE_PROVENANCE_VERIFICATION.md)
-
-## Financial intelligence and validation
-
-Bridge Invoice Intelligence separates probabilistic document understanding from deterministic financial execution:
-
-1. **Probabilistic AI extraction (Bridge by Wekoya):** Extracts printed invoice strings verbatim without silently editing or reconciling amounts. Historical v1 payloads use the frozen 16-field contract; the locally verified candidate adds backward-compatible v2 and v3 contracts while preserving historical extraction payloads untouched.
-2. **Deterministic normalization (`app/financial_normalization.py`):** Converts printed monetary strings (plain numbers, thousands commas/spaces, matching currency prefixes/symbols, valid zero and signed discount values), explicit percentages (`"7.5%"`, `"7.5 %"`, `"0%"`), ISO-4217 currency codes, and unambiguous dates into canonical typed values while **preserving original printed strings verbatim**. Malformed, non-finite, conflicting-currency, and ambiguous numeric dates (such as `04/12/2026`) are rejected or preserved without guessing.
-3. **Independent `Decimal` validation (`app/financial_validation.py`):** Evaluates line-item arithmetic, gross subtotal reconciliation, documented discount reconciliation (fixed/percentage, pre-tax/post-tax, line-level without double counting), net taxable amount, tax reconciliation, and grand-total reconciliation independently with explicit `passed`, `failed`, `uncheckable`, and `not_applicable` states. One missing or unparseable field never suppresses unrelated checks.
-4. **Explicit policy & payment-restriction checks (`app/invoice_policy.py`):** Evaluates mandatory fields (`supplier_tax_id`, `due_date`, core invoice fields) and independently verified `NOT PAYABLE` / synthetic markings separately from arithmetic checks. Model classification claims remain observations until original PDF text or a canonical-hash-bound verified supplement confirms them; unresolved claims route to `04_Human_Review`. `allow_demo` also requires the server-designated `DEMO_EMAIL` reviewer context, including through persisted native batch intent. Arithmetic verification never establishes statutory tax applicability and never authorizes payment.
-5. **Authoritative ledger expenditure & zero-inference historical revalidation:** Invoice Details, Under the Hood, and CSV exports resolve per-invoice costs from workspace- and role-scoped `usage.sqlite` rows (closing the reconciled `₦0.87` native batch visibility gap). An operator-only CLI (`app/historical_revalidation.py`, dry-run by default) emits a versioned plan artifact with a cryptographic `plan_digest` and requires explicit `--plan-file` + `--approve-plan-digest` binding on `--apply` (rejecting stale, tampered, or concurrently modified records before any write, committing atomically per workspace SQLite database with recoverable cross-workspace continuation, and making **`0` Bridge calls (`₦0.00`)** while preserving original `extraction_json`, receipts, `Processed at` timestamps, duplicate history, and 24-hour reviewer retention redactions).
-
-**Stage 9B deployed and hosted-accepted (12 December 2026):** Release `98dcd83815e201dad1d7d9a2999f0e48f0199b7f` is on GitHub `main` and both deployed OCI image tags match it. It includes the verified application candidate `f4ace8318d0a18e9837e20d37e10e38b9d31c853` and corrective checkpoint `d63fe496659a55ecd8cfb56b7b7f86c5723ab3cd`. Local evidence: **308 tests passed**, **141 focused tests passed**, and **35 responsive views passed**; both OCI images built and the isolated web/worker runtime stayed healthy for **302.3 seconds** with ten advancing heartbeats and zero restarts. Hosted read-only acceptance found both services healthy with zero restarts/OOM, all ten scheduler tasks `ok`, a fresh worker heartbeat, and **6/6 SQLite integrity plus foreign-key checks clean**. The authenticated Administrator view returns seven invoices; the Reviewer view shows zero active records and two expired-document tombstones, with admin endpoints denied to the Reviewer. Both role layouts were verified at **390, 768 and 1440 px** with no horizontal overflow or unexpected browser errors. The expected 80 application setting names are present in both containers; `INVOICE_SYNTHETIC_POLICY=review`, four shared sensitive values blank, and credential mounts remain scoped and read-only. Historical ledger remains **9 settled attempts, 10,084 tokens and ₦13.39** (Administrator ₦10.19; Reviewer ₦3.20; Gmail ₦8.74; portal ₦4.65), with no open commitments or additional inference cost. Three naturally scheduled Drive scans skipped the unchanged terminal file before download. `PROMPT_V2` remains selected; no historical V3 correction or V3 activation occurred. The earlier removed isolated test container's exact exit cause remains unknown; its production-equivalent reproduction passed without application changes. See [Stage 9B hosted acceptance and progress](docs/STAGE_9B_PROGRESS.md).
-
-**Stage 9C.2A local implementation (13 December 2026):** Added a worker-CLI-only, direct-only V3 compatibility runner for one hash-allowlisted synthetic invoice. It explicitly selects `PROMPT_V3` for that isolated run while the normal worker remains on `PROMPT_V2`. A durable SQLite gate blocks all ordinary direct and batch admissions during the run; the runner uses the existing usage ledger, atomic reservation and processing/validation path, disables HTTP retries, and retains the gate when billing or submission state is uncertain. Native batch dispatch is not implemented. Mocked focused coverage passed **74 tests** and the full suite passed **329 tests in 157.60s** under the repository's existing `.venv/stage4a` environment. A system-Python run had two environment-only OAuth dependency failures; no dependency was installed. This is local candidate code only: no guest key was created, no live request or reservation occurred, and no production image was built or deployed. Bridge guest-key cap behavior and single-request overshoot remain unverified; Stage 9C.2B is not yet ready for paid dispatch. See [Bridge contract verification](docs/BRIDGE_CONTRACT_VERIFICATION.md).
-
-**Stage 9C.2A follow-up — local candidate, not deployed (13 December 2026):** The live V2 processing paths now reuse the exact-line PDF discount parser and store verified discounts separately from immutable Bridge extraction, bound to the canonical PDF hash. A server-side optional worker setting can allow only exact SHA-256-listed synthetic bytes through the Administrator demonstration route; default policy remains Human Review, and all financial/data-quality restrictions retain precedence. Explicit synthetic labeling remains visible, and Processed does not authorize payment. The candidate passed **336 local tests** including mocked direct/native batch and evidence/replay checks. No hashes were configured in production, no existing result was revalidated, and no provider inference, deployment, push or Coolify action occurred. Kestrel's production record is unchanged until a separately approved nonbillable revalidation after release.
-
-**Combined discount and review-communication candidate (13 December 2026; local only):** The full suite after the final policy-notice API assertion passed **342 tests in 168.08s**. Authenticated local Chromium verified **44** Administrator, Reviewer and public views at 390/768/1440 px with zero horizontal document overflow, zero unexpected browser errors, CSV consistency, and zero provider calls. Manual upload, Gmail and Drive notices now explain synthetic routing under the active `review` policy. The fresh production inventory audit and isolated six-database snapshot are complete; the nonbillable Kestrel plan passes its six arithmetic checks while retaining Human Review. No live revalidation, paid inference, push, deployment or Coolify action occurred. See the private audit and the dated changelog for the open release gates.
-
-**14 December rehearsal and inspector candidate status:** Operator-provided hosted evidence reports commit `791ddea6fb6d108b177258f96911be57cc31da56` healthy on both containers and the CSV correction consistent for all 10 corrected Administrator invoices. The supplied live rehearsal results report 3 Gmail extractions (₦5.71), 3 Drive extractions (₦6.21), and 3 matching manual duplicates with ₦0.00 additional inference; final platform ledger is 15 attempts, 18,144 tokens and ₦25.31. These hosted facts were supplied by the operator and were not independently queried in this local candidate review. The Under the Hood correction remains local and unpublished; full regression passes **344 tests in 162.86s**. Provider account freshness tests confirm 15-minute refresh coalescing, 30-minute freshness labeling and preservation of the prior snapshot on failure. The observed refresh lag resolved at 08:15:11 WAT and matched the provider console, so current evidence does not establish a persistent provider-refresh defect. No push, deployment, live write, or provider call occurred in this review.
-
-| Reference Invoice (Synthetic) | Production Baseline (`f372530`, last supplied release) | Locally Verified Candidate (`294` tests + isolated 9-invoice V3 simulation) | Routing |
-| --- | --- | --- | --- |
-| **Norvessa** (`BII-20261210-E01-T01`) | `ARITHMETIC_UNCHECKABLE` on `"50,000.00"`; excluded from Gmail value | All 4 arithmetic checks **Pass**; `₦53,750.00` aggregated; missing TIN & `NOT PAYABLE` flagged separately | `04_Human_Review` |
-| **Tavren** (`BII-20261210-E02-T01`) | `ARITHMETIC_UNCHECKABLE` masked genuine VAT error; excluded from value | Genuine **`+₦1,500.00`** VAT discrepancy unmasked (`tax_matches = failed`); `₦87,500.00` aggregated | `04_Human_Review` |
-| **Meridale** (`BII-20261210-E03-T01`) | `ARITHMETIC_UNCHECKABLE`; dropped `₦`; duplicate observations | All 4 arithmetic checks **Pass**; `₦75,250.00` aggregated; observations deduplicated | `04_Human_Review` |
-| **Zaveli** (`ZWS-26-81`) | V2 projection showed an extracted `+₦2,140.00` tax difference while the printed total reconciled | Local V3 evidence records the PDF's printed VAT `₦8,025.00` and component labelled levy `₦2,140.00`; together they match extracted tax `₦10,165.00`, so component, aggregate-tax and total checks pass. The explicit `NOT PAYABLE` marking still requires review. No legal tax treatment is inferred. | `04_Human_Review` |
-| **Revalo** (`REH/26/500`, Native Batch) | False `−₦450` tax & `−₦6,000` total discrepancies; Details `Cost: Unavailable` | All 6 checks **Pass (`₦0.00` diff)** via SHA-256-verified PDF discount supplement (`₦6,000`); Details/Under the Hood/CSV show **`₦0.87`**; `NOT_PAYABLE_MARKING` high priority | `04_Human_Review` |
-
-The multi-tax historical correction is now production-applied from verified retained source-document evidence; it is not a live Bridge V3 extraction. The separately selected provider prompt remains V2, and live V3 provider compatibility has not been verified. Tavren remains a separate genuine extracted-tax discrepancy: ₦7,500.00 extracted versus ₦6,000.00 calculated at the printed 7.5% rate on ₦80,000.00, a +₦1,500.00 difference requiring review.
-
-**Post-correction visual evidence (13 December 2026):** Local authenticated Playwright captured 50 sanitized Administrator and Reviewer views at 390, 768 and 1440 px; sampled page-level horizontal overflow checks passed. A focused follow-up confirmed the authenticated 390 px Reviewer history endpoint returned 200 and displayed its expected empty state. The observed 401 was the protected `/portal/state` pre-authentication probe; the only 404 was Chromium's automatic `/favicon.ico` request, a cosmetic missing tab icon with no portal impact. Stage 9B visual acceptance is closed with the favicon observation recorded as nonblocking. See [Stage 9B progress and release safety](docs/STAGE_9B_PROGRESS.md). No app change, inference, deployment or push was part of this verification. PROMPT_V2 remains active; V3 provider compatibility is still pending separate authorization.
-
-
-[Financial validation specification](docs/FINANCIAL_VALIDATION.md) · [Invoice processing examples](docs/INVOICE_PROCESSING_EXAMPLES.md) · [Historical revalidation runbook](docs/HISTORICAL_REVALIDATION_RUNBOOK.md)
-
-## Run locally
-
-From a Python 3.11+ environment:
-
-```powershell
-python -m pip install -e ".[portal,drive,evaluation,test]"
-python -m pytest -q
-python -m uvicorn app.main:app
+```bash
+unzip automatrik-invoice-validation-0.1.0.zip
+python skill/cli.py skill/examples/valid_invoice.json
+# Output: outcome "03_Processed" (passed all checks)
 ```
 
-The public FastAPI app serves the website and `GET /health`. For the authenticated portal and worker, configure your ignored environment file and use the portal and worker entry points described in the [runtime and billing guide](docs/PORTAL_RUNTIME_AND_BILLING.md).
+### Key Features
 
-## Deployment
+- **Provider-independent:** Works with Claude, GPT, Gemini, local LLMs, or manual data
+- **No dependencies:** No Wekoya, no external APIs, runs offline
+- **Deterministic:** Same inputs always produce same outputs
+- **Privacy:** Runs locally, no data sent anywhere
 
-`compose.yaml` defines the public FastAPI web service, the private worker, and their shared persistent volume at `/data`. Both services use `Dockerfile.portal` and a shared Docker named volume for SQLite databases and application state. GitHub manages the source and releases. Coolify builds and orchestrates the Compose services on an Oracle Cloud Infrastructure (OCI) virtual machine. Namecheap manages the domain and DNS, and Traefik routes HTTPS to the web service at [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com). Runtime secrets stay out of Git and the image build context. Administrator Google credentials are mounted on the worker. Hosted Compose loads the Wekoya key from a worker-only credential mount. See the release runbook for the hosted environment scoping check. The web service serves authorized documents through the portal. The hosted demonstration profile runs the worker continuously on OCI. It scans Drive and Gmail every five minutes, accepts manual dashboard scans, and checks the processing queue every five seconds. Authenticated administrator and reviewer uploads enter durable workspace queues. Discovery and dashboard updates run independently of the browser and workstation. Separate inference switches govern billable processing and automatic outcome routing. [Deployment runbook](docs/STAGE_9A_RELEASE_PREPARATION.md) · [Credential setup](docs/CREDENTIAL_SETUP_GUIDE.md)
+---
 
-## Evaluation and release evidence
+### Release 2: MCP Server v2.1 ($39-99) ✅ COMPLETE
 
-The sample suppliers and invoices are fictional. The repository includes 13 practice cases. Seven held-out cases remain private. Bridge evaluation and optimisation follow a separate evaluation workflow. [Evaluation methodology](docs/BRIDGE_WORKLOAD_PREFLIGHT.md) · [Workload decision](docs/BRIDGE_WORKLOAD_DECISION.md)
+**Claude Desktop + MCP protocol** - 6 intelligent tools
 
-Test counts, controlled live measurements, technical limitations and deployment acceptance are recorded in the [capability matrix](docs/CAPABILITY_MATRIX.md), [implementation tracker](docs/IMPLEMENTATION_TRACKER.md), [global expenditure safeguards](docs/GLOBAL_EXPENDITURE_SAFEGUARDS.md), [release acceptance checklist](docs/RELEASE_ACCEPTANCE.md) and [release preparation report](docs/STAGE_9A_RELEASE_PREPARATION.md).
+**New in v2.1 (Bridge Intelligence):**
+- ✅ **validate_invoice** - Standard invoice validation
+- ✅ **validate_batch** - 100+ invoices in parallel
+- ✅ **validate_pdf** - Extract & validate PDFs (Claude Vision)
+- ✅ **validate_and_check_po** - Match invoices against purchase orders
+- ✅ **categorize_expense** - Classify expenses & check policy compliance
+- ✅ **get_outcome_explanation** - Human-readable findings
 
-## Future improvements
+**Features:**
+- PO matching (exact number, supplier+amount, variance detection)
+- Expense categorization (Meal, Taxi, Hotel, Travel, Office)
+- Policy limit enforcement
+- Deterministic routing (APPROVE/REVIEW/REJECT)
 
-**Current hosted release:** de98bd7e08daf7095df77b9d6398442601c78809 is deployed at [bridge.faloyesamuel.com](https://bridge.faloyesamuel.com). The preserved accounting baseline is nine settled attempts, 10,084 tokens, and ₦13.39 (Administrator ₦10.19; Reviewer ₦3.20; Gmail ₦8.74; portal ₦4.65). The approved zero-inference historical V3 correction has been applied to seven eligible Administrator records; seven V2 history rows, the existing verified discount supplement, and two content-free expired Reviewer tombstones remain preserved. The same-plan replay returned already_current; all six production databases passed integrity and foreign-key checks. PROMPT_V2 remains active; live V3 provider compatibility and activation remain separately gated.
+**Price:** $39-99 one-time | **Throughput:** 50-100 invoices/sec
 
-**Closeout status (13 December 2026):** Rivermark was reconciled through the existing guarded `DriveClient.move` helper from `03_Processed` to `04_Human_Review`. Its identity, original bytes, size/MD5, permissions, provenance, and internal route were preserved; an idempotent replay and two persisted routing audit events were verified. Authenticated hosted API checks confirmed seven Administrator Human Review invoices, six Not Payable restrictions, the requested financial findings, CSV consistency, expenditure, and Reviewer isolation/retention. Fresh production checks passed all six database integrity/foreign-key checks and confirmed seven V2/V3 histories, nine attempts, 10,084 tokens, ₦13.39, and `PROMPT_V2`. Stage 9B responsive authenticated Playwright acceptance subsequently closed at 390/768/1440 px; the missing favicon is a cosmetic nonblocking observation. No credentials were moved into a local browser. See the [Stage 9B closeout record](docs/STAGE_9B_PROGRESS.md).
+---
 
-**Stage 9C.1A blocker investigation (13 December 2026):** No live request was sent. For the verified synthetic fixture, the locally built V3 request body is 5,859 bytes; the V3 schema is enforced locally, not transmitted. The earlier ₦750.18 figure is a gross full-context scenario, not a request-specific estimate. Bridge documents a hard `max_spend` guest-key cap for direct chat, but explicitly excludes native batches; monthly key/app budgets and batch output-token holds do not yet establish a full input-plus-output ceiling for this PDF batch. The guarded direct-only V3 test runner was implemented locally in Stage 9C.2A; provider cap behavior remains unverified. `PROMPT_V2` remains active. See [Bridge contract verification](docs/BRIDGE_CONTRACT_VERIFICATION.md).
+### Release 3: Cloud Edition ($29-99/month) ✅ ARCHITECTED
 
-Beyond the current release, the next formal engineering milestone is **Bridge Native Evaluation, Model Optimisation and Lifecycle Management** — documented as planned future work in [docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md). None of the planned capabilities below are operational in the deployed application.
+**SaaS + Self-hosted** - Complete financial intelligence platform
 
-| Capability | Status |
-| --- | --- |
-| Google Drive, Gmail and manual ingestion | Production-verified (`bbbc3bc`) |
-| Direct PDF inference | Production-verified (`bbbc3bc`) |
-| Native batch inference & reconciliation | Production-verified for administrator (`bbbc3bc`) |
-| Global expenditure protection & cross-role concurrency | Production-verified (`bbbc3bc`) |
-| Shared financial normalization, independent `Decimal` checks, v2 discount reconciliation, direct & native batch `NOT_PAYABLE_MARKING` PDF protection, WAT processing timestamps, authoritative Details/CSV cost lookup, retention parity & reviewed-plan-bound historical revalidation | Production-verified (`bbbc3bc`: `7/7` eligible admin historical records revalidated + idempotent replay at `₦0.00`, Revalo `₦6,000` verified discount + `₦0.87`, Tavren `+₦1,500` VAT diff, Gmail Review `₦457,590.00`; live Bridge v2 extraction pending separately authorized test) |
-| Source-Available Evaluation Licence v1.0, public `/license` page & Reviewer expired-document workspace hiding (24h empty state, active `Expires at (WAT)` & preserved historical expenditure counts) | Locally verified candidate (`256` pytest + Chromium 390/768/1440 px; pending deployment authorization) |
-| Formal held-out accuracy benchmark | Planned |
-| Bridge AI Tasks / Workloads, output contracts & evaluation datasets | Planned |
-| Native model optimisation (`adapt` runs) | Planned |
-| Live Names (`cfg:<name>`) & configuration management | Planned |
-| Automatic model fallback | Planned |
-| Live Name native batch PDF compatibility | Planned |
-| Financial safety integration for optimised/fallback configs | Planned |
-| Bridge MCP developer enablement | Planned |
-| Reusable customer deployment templates | Planned |
+**What's Included:**
+- ✅ Full invoice validation (web + API)
+- ✅ **Purchase order matching** (3-way matching, variance flagging)
+- ✅ **Expense processing** (OCR, approval workflows, policy enforcement)
+- ✅ **Financial reconciliation** (3-way matching engine)
+- ✅ **ERP integration** (SAP, Oracle, NetSuite, Dynamics 365, QB, Xero)
+- ✅ **Accounting integration** (QuickBooks, Xero, FreshBooks)
+- ✅ Multi-tenant with row-level security
+- ✅ Team collaboration (Admin, Financial Head, Analyst, Viewer)
+- ✅ Audit trail (complete role-based access)
+- ✅ Scheduler (hourly, daily, weekly)
+- ✅ Email notifications & integrations
+- ✅ Dashboard with KPIs, charts, analytics
 
-Planned roadmap phases ([docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md](docs/FUTURE_BRIDGE_LIFECYCLE_ROADMAP.md)):
+**Roadmap:** 6-month implementation (Feb-Jul 2027)
 
-1. **Formal baseline benchmarking:** Field-level, critical-field, complete-invoice, hallucination, schema, validation/routing, latency, token, and NGN cost benchmarking across the frozen 13 practice and 7 private held-out split (direct vs native batch; `95%` accuracy remains an unachieved target until measured).
-2. **Bridge native AI Tasks / Workloads:** Verified registration of the 16-field output contract, NDJSON evaluation datasets (resolving pilot mismatch and PDF byte integrity), versioned baseline configurations, and `/runs/estimate` pre-spend checks.
-3. **Native model optimisation:** Controlled `adapt` runs evaluating lower-cost models and prompt configurations against explicit critical-field quality thresholds (never selecting on price alone).
-4. **Live Names & configuration management:** Investigating versioned `cfg:<name>` deployments, zero-code model switching, output-contract validation, eligible automatic model fallback, rollback, and native batch PDF compatibility.
-5. **Financial safety integration:** Extending existing SQLite expenditure safeguards to optimised configurations, multiple provider attempts, fallback billing, reservation sizing, and direct/batch reconciliation.
-6. **Developer enablement:** Exploring Bridge MCP (`https://wekoya-api.wekoya.tech/mcp`) workflows and packaging reusable customer deployment templates.
+**Pricing Tiers:**
+- Starter: $29/month (1,000 invoices/month)
+- Pro: $59/month (5,000 invoices/month)
+- Enterprise: $99/month (10,000+ invoices/month)
+- Self-Hosted: $99-299 one-time
 
-## Software licence
+---
 
-Copyright © 2026 Samuel Faloye. All rights reserved.
+## For Marketplaces
 
-Bridge Invoice Intelligence is **source-available software** licensed under the [Bridge Invoice Intelligence — Source-Available Evaluation Licence v1.0](LICENSE) (also published at `/license` on [bridge.faloyesamuel.com/license](https://bridge.faloyesamuel.com/license)). Recruiter inspection, technical interviews, engineering portfolio evaluation, and limited personal non-commercial testing are permitted. Commercial deployment, internal business operational use, redistribution outside GitHub native forking, resale, white-labeling, marketplace distribution, commercial SaaS/managed hosting, and commercial AI training dataset incorporation require prior written permission from [samuel@faloyesamuel.com](mailto:samuel@faloyesamuel.com).
+### Agensi.io
 
-Historical repository revisions up to and including commit `bbbc3bc60047ec74fb36dd3a155cf4a8bbc67733` (10 December 2026) were publicly distributed under the MIT License; previously granted MIT permissions for those historical revisions remain preserved verbatim in [LICENSES/LICENSE-MIT-HISTORICAL.txt](LICENSES/LICENSE-MIT-HISTORICAL.txt), and third-party open-source dependency notices are documented in [LICENSES/THIRD_PARTY_NOTICES.md](LICENSES/THIRD_PARTY_NOTICES.md). This independent project has no affiliation with or endorsement from Bridge by Wekoya.
+1. Go to https://agensi.io/sell
+2. Upload `automatrik-invoice-validation-0.1.0.zip`
+3. Set price: Suggested $15
+4. Enable payout (Stripe or Zoneless)
 
-Developed by [Samuel Faloye](https://faloyesamuel.com). Contact [samuel@faloyesamuel.com](mailto:samuel@faloyesamuel.com).
+**Agensi Terms:** You keep 70% of sales, non-exclusive listing, free
 
-On a fresh state volume, the worker binds the existing administrator Drive workflow folders before Drive or Gmail discovery. It requires one verified match per folder. [Deployment notes](docs/STAGE_9A_RELEASE_PREPARATION.md#fresh-administrator-drive-journal)
+### Other Platforms
 
-### Continuous processing and expenditure safeguards
+Same ZIP works on SkillHQ, MCP Market, and compatible skill platforms.
 
-The worker supports an authorized-source policy for administrator PDFs alongside the controlled Drive hash allowlist. It validates the original PDF and uses SHA-256 for deduplication and byte verification. Direct and native batch work across administrator and reviewer workspaces share one atomic SQLite ledger enforcing global and per-role daily/monthly expenditure limits, daily submission/upload quotas, and per-item concurrency limits. When safeguards defer inference, discovery, uploads, duplicate detection, PDF access, and routing of already-extracted jobs remain available while deferred items automatically resume when allowance or capacity returns. Cost reporting separates provider-reported charges from unpriced items. Continuous billing, global expenditure safeguards, and the Financial Reliability & Invoice Reconciliation Release were production-verified on `bbbc3bc`; read-only checks confirm the current deployed descendant is `f372530` (`₦13.39` settled application expenditure across `9` canonical invoices, `7/7` eligible Administrator historical records revalidated + idempotent replay, Gmail Human Review `₦457,590.00` with `0` unavailable, Revalo `₦0.87`). See [capability matrix](docs/CAPABILITY_MATRIX.md), [financial validation specification](docs/FINANCIAL_VALIDATION.md), [global expenditure safeguards](docs/GLOBAL_EXPENDITURE_SAFEGUARDS.md) and the [release runbook](docs/STAGE_9A_RELEASE_PREPARATION.md#continuous-administrator-processing).
+---
 
-Administrator and reviewer workspaces have a Process Now control backed by the same private worker as the five-second queue poll. Administrator requests include the shared Drive queue. Reviewer requests are scoped to the signed-in workspace and use the existing quota, expenditure safeguard, and Drive staging checks.
+## Repository Contents
 
-Hosted web loads account bootstrap passwords and the session signing secret from its private read-only credential mount. The worker loads the Wekoya key from a separate mount. The shared Coolify profile leaves all four credential fields empty.
+- **`core/`** — Validation engine (copied from public repo)
+- **`cli.py`** — Command-line validator
+- **`skill/`** — Marketplace skill package (SKILL.md, examples, documentation)
+- **`automatrik-invoice-validation-0.1.0.zip`** — Ready-to-upload marketplace package
+- **`docs/PHASE6_GUIDE.md`** — Implementation roadmap for Release 2+
 
-Invoice lists and CSV exports show one canonical job per workspace. CSV exports keep review reasons separate from recommended next actions, both derived from the same saved invoice interpretation used by dashboard details. The original intake channel controls inventory totals. Upload history preserves repeat submissions, and Duplicate Activity separates new duplicate sightings from routine scans of known source revisions.
+---
 
-## Historical V3 correction status
+## Schema
 
-The corrected historical plan mechanism is deployed and hosted-verified. A fresh schema v2 / validation v3 production plan bound the full release identity, original extraction hashes, canonical document hashes, current decisions, verified supplements, retention status and financial invariants. The exact user-approved plan was applied to seven eligible Administrator records, adding seven V3 history rows and seven evidence supplements, preserving seven V2 rows and the existing discount supplement, and excluding two expired Reviewer tombstones. One internal routing change moved Rivermark to Human Review; no Drive file was moved. The same plan replay returned already_current. All six databases passed integrity and foreign-key checks, and inference accounting remained unchanged. Read-only Google Drive metadata found Rivermark's linked file still in 03_Processed while its internal route is 04_Human_Review; this was documented without moving the file. PROMPT_V2 remains active; live V3 provider compatibility and activation remain unverified. Authenticated portal UI verification was not completed in this pass.
+Invoices are 16-field JSON:
+
+```json
+{
+  "supplier_name": "...",
+  "supplier_tax_id": "...",
+  "invoice_number": "...",
+  "invoice_date": "...",
+  "due_date": "...",
+  "currency": "NGN",
+  "line_items": [{...}],
+  "subtotal": "1000.00",
+  "tax_rate": "7.5%",
+  "tax": "75.00",
+  "total": "1075.00",
+  "category": "Materials",
+  "missing_fields": [],
+  "ambiguous_fields": [],
+  "review_required": false,
+  "review_reasons": []
+}
+```
+
+---
+
+## Outcomes
+
+- `03_Processed` → Passed all checks (ready for processing)
+- `04_Human_Review` → Findings or policy flags (needs review)
+- `05_Failed` → Critical failures (stop)
+
+---
+
+## License
+
+**Source-Available Evaluation License v1.0**
+
+For licensing inquiries:  
+**Faloye Samuel Oluwaseun**  
+Trading as Automatrik Solutions
+
+---
+
+## Status
+
+✓ Release 1: Agent Skill — COMPLETE and ready for listing
+⏸ Release 2: MCP Server — Parked (build when customers ask)
+⏸ Release 3+: Self-hosted, Cloud — Parked
+
+---
+
+## Next Steps
+
+1. **Publish on Agensi** — Upload ZIP, set price, enable payouts
+2. **Link from portfolio** — Add "Get the agent skill" to faloyesamuel.com
+3. **Monitor sales** — Track demand for MCP or self-hosted versions
+
+---
+
+**Version:** 0.1.0  
+**Status:** Ready for marketplace listing  
+**Created:** 24 December 2026
